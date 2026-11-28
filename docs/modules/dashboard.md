@@ -73,6 +73,6 @@ Loading skeleton · Live · Reconnecting (frozen charts + banner) · Provider un
 
 ## Implementation notes (backend)
 
-- Source: `/proc` and `/sys` as the unprivileged daemon (`internal/metrics/proc.go`): CPU total/per-thread, memory (+ZFS ARC), network, block devices, load, uptime. Temperatures, GPU and power need extra providers and are not collected yet.
-- History: one-hour in-memory ring (1 s resolution); per-minute rollups in `metrics_rollup` (30 days) for 24h/7d/30d, never finer than 60 s.
-- Live: `GET /ws/metrics` pushes `{t,v}` once per second; the UI falls back to polling `/metrics/snapshot` when the socket fails.
+- Providers (`internal/metrics/*.go`): CPU, memory, network, disks, NVIDIA GPU and RAPL power each run in their own collector goroutine and write into a one-hour in-memory store; `--demo` uses a deterministic mock provider.
+- History: the store answers up to one hour; per-minute min/avg/max rows in `metrics_rollup` (30 days, written by `Rollup`) answer 24h/7d/30d, never finer than one minute.
+- Live: `GET /ws/metrics` pushes `{t,v}` frames (see ADR-0019); the UI falls back to polling `/metrics/snapshot` when the socket fails.

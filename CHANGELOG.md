@@ -5,12 +5,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 ## [Unreleased]
 
 ### Added (Phase 2 backend slice + Add-ons list)
-- `GET /api/v1/metrics/{catalog,snapshot,history}`: real host metrics from `/proc` (CPU, memory incl. ZFS ARC, network, disks, load, uptime), one-hour ring buffer; mock data in `--demo`. Per-minute min/avg/max rollups are kept in SQLite (`metrics_rollup`, migration 0002, 30 days) and answer the 24h/7d/30d ranges.
-- `GET /ws/metrics` (WebSocket, one `{t,v}` frame per second, optional `?series=` filter; Origin-checked, closes when the session ends, capped at 64 connections). Hand-written RFC 6455 server, no new dependency.
-- `GET/PUT /api/v1/me/preferences` (validated, stored in `settings`), `GET /api/v1/auth/factors`, `GET /api/v1/security/remote-status`.
-- Add-ons panel: `GET /api/v1/addons` lists Yubeos-managed compose apps (read-only `compose.list` in `yubeos-priv`) and returns a safe URL per ADR-0018 (isolated `<id>.<addons.baseDomain>` origin or a LAN-IP direct link; same-host links are refused). The UI opens it with `target="_blank" rel="noopener noreferrer"`.
-- Second factors (Phase 1c, first part): TOTP enrolment/confirm/remove, recovery codes (10, single use, regenerate), the 202 login challenge + `POST /auth/2fa/verify`, and step-up (`/auth/stepup/begin`, `/auth/stepup`, 5-minute window; required to remove TOTP or regenerate recovery codes). Secrets and verification live in `yubeos-priv` (`secret.key`, migration 0002 of `credentials.db`, per-user rate limit inside the helper). A user who enrolled TOTP is always asked for it, even where policy would not require it.
-- Not yet: passkeys (WebAuthn), trusted devices, signed step-up tickets, lockdown — these answer `501 Not Implemented` instead of 404. The login/step-up challenge store is in memory (a daemon restart makes people sign in again).
+- Add-ons panel: `GET /api/v1/addons` lists Yubeos-managed compose apps (read-only `compose.list` in `yubeos-priv`, built on `docker inspect`) and returns a safe URL per ADR-0018 (isolated `<id>.<addons.baseDomain>` origin or a LAN-IP direct link; same-host links are refused). The UI opens it with `target="_blank" rel="noopener noreferrer"`.
+- Sidebar entries for installed add-ons; `--demo` ships three mock add-ons.
+- `server.tls.mode=acme` (Let's Encrypt) is accepted and wired: it needs `server.tls.acmeDomains` and cannot be combined with `behindProxy`.
 
 ### Changed
 - Repository identity: `github.com/serpis172/Yubeos`, Apache-2.0 confirmed. `auth.require2faForAdmins` replaced by `auth.require2fa: none|admins|all`. ADR-0010 superseded by ADR-0016.

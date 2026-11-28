@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/serpis172/Yubeos/internal/auth"
@@ -39,7 +41,17 @@ func (s *Server) client(r *http.Request) auth.Client {
 	if ip != nil {
 		ips = ip.String()
 	}
-	return auth.Client{IP: ips, Origin: origin, UserAgent: r.UserAgent(), ReqID: RequestID(r.Context())}
+	c := auth.Client{IP: ips, Origin: origin, UserAgent: r.UserAgent(), ReqID: RequestID(r.Context())}
+	// WebAuthn binds credentials to the host name the browser used (RP ID) and the exact origin.
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	c.RPID, c.RPOrigin = strings.Trim(host, "[]"), "https://"+r.Host
+	if ck, err := r.Cookie(deviceCookieName); err == nil {
+		c.DeviceToken = ck.Value
+	}
+	return c
 }
 
 // decodeJSON strictly decodes a small JSON body into v; it writes the problem response and returns false on failure.
@@ -97,18 +109,6 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err erro
 		problem.Write(w, r, http.StatusForbidden, "ip-banned", "Address temporarily blocked", "too many failed attempts from this address")
 	case errors.Is(err, auth.ErrEnrollmentRequiredLocal):
 		problem.Write(w, r, http.StatusForbidden, "enrollment-required-local", "Second factor required", "enrol a second factor from a local network before signing in remotely")
-	case errors.Is(err, auth.ErrInvalidCode):
-		problem.Write(w, r, http.StatusUnauthorized, "invalid-code", "Invalid code", "check the code and try again")
-	case errors.Is(err, auth.ErrInvalidChallenge):
-		problem.Write(w, r, http.StatusUnauthorized, "challenge-invalid", "Sign-in step expired", "start the sign-in again")
-	case errors.Is(err, auth.ErrMethodNotAllowed):
-		problem.Write(w, r, http.StatusBadRequest, "method-not-allowed", "Method not available", "use one of the methods offered for this step")
-	case errors.Is(err, auth.ErrStepUpRequired):
-		problem.Write(w, r, http.StatusForbidden, "step-up-required", "Confirmation required", "confirm with a second factor, then retry")
-	case errors.Is(err, auth.ErrAlreadyEnrolled):
-		problem.Write(w, r, http.StatusConflict, "already-enrolled", "Already enabled", "remove the current authenticator first")
-	case errors.Is(err, auth.ErrNotEnrolled):
-		problem.Write(w, r, http.StatusConflict, "not-enrolled", "Not enabled", "enable an authenticator first")
 	case errors.Is(err, auth.ErrSecondFactorUnavailable):
 		problem.Write(w, r, http.StatusNotImplemented, "second-factor-unavailable", "Second factor not available in this build", "")
 	case errors.Is(err, auth.ErrPrivUnavailable):
@@ -148,15 +148,18 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.opts.Auth.Login(r.Context(), req.Username, req.Password, s.client(r))
 	if err != nil {
-		s.writeAuthError(w, r, err)
+		s.writeFactorError(w, r, err)
 		return
 	}
-	if res.Challenge != nil { // password accepted, second factor needed
-		writeJSON(w, http.StatusAccepted, map[string]any{"needs2fa": true, "methods": res.Challenge.Methods, "challengeId": res.Challenge.ID})
+	if res.Challenge != nil { // password accepted, a second factor is still needed
+		body := map[string]any{"needs2fa": true, "methods": res.Challenge.Methods, "challengeId": res.Challenge.ID}
+		if res.Challenge.WebAuthn != nil {
+			body["webauthn"] = res.Challenge.WebAuthn
+		}
+		writeJSON(w, http.StatusAccepted, body)
 		return
 	}
-	setSessionCookie(w, res.Token, res.Session.ExpiresAt)
-	writeJSON(w, http.StatusOK, meOf(res.Session, string(res.Role)))
+	s.writeLoginResult(w, res)
 }
 
 func meOf(sess auth.Session, role string) meResponse {
@@ -255,7 +258,7 @@ type deviceDTO struct {
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	if p.Session == nil {
+	if p.Session == nil { // demo: nothing exists
 		writeJSON(w, http.StatusOK, map[string]any{"items": []deviceDTO{}})
 		return
 	}
@@ -270,12 +273,23 @@ func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) {
 		out = append(out, deviceDTO{ID: si.SID, Kind: "session", Label: b + " on " + o, Browser: b, OS: o, LastIP: si.IP,
 			Current: si.SID == p.Session.SID, CreatedAt: si.CreatedAt, LastUsedAt: si.LastSeenAt, ExpiresAt: si.ExpiresAt})
 	}
+	trusted, err := s.opts.Auth.ListDevices(r.Context(), p.Username, p.Session.DeviceID)
+	if err != nil {
+		problem.Internal(w, r)
+		return
+	}
+	for _, d := range trusted {
+		out = append(out, deviceDTO{ID: d.ID, Kind: "trusted-device", Label: d.Label, Browser: d.Browser, OS: d.OS, LastIP: d.LastIP,
+			Current: d.Current, CreatedAt: d.CreatedAt, LastUsedAt: d.LastUsedAt, ExpiresAt: d.ExpiresAt})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }
 
+// revokeDevice ends one of the caller's own sessions or trusted devices (a revoked trusted device also ends the
+// sessions it opened).
 func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	if p.Session == nil { // demo: no sessions exist
+	if p.Session == nil { // demo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -286,22 +300,33 @@ func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
+		if ok, err = s.opts.Auth.RevokeDevice(r.Context(), p.Username, id, s.client(r)); err != nil {
+			problem.Internal(w, r)
+			return
+		}
+	}
+	if !ok {
 		problem.NotFound(w, r)
 		return
 	}
-	if p.Session != nil && id == p.Session.SID {
+	if id == p.Session.SID || id == p.Session.DeviceID {
 		clearSessionCookie(w)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// revokeAll signs the user out everywhere and forgets every trusted device.
 func (s *Server) revokeAll(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	if p.Session == nil { // demo: no sessions exist
+	if p.Session == nil { // demo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if _, err := s.opts.Auth.Sessions.RevokeUser(r.Context(), p.Username, ""); err != nil {
+		problem.Internal(w, r)
+		return
+	}
+	if err := s.opts.Auth.RevokeAllDevices(r.Context(), p.Username, "user"); err != nil {
 		problem.Internal(w, r)
 		return
 	}

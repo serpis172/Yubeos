@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/serpis172/Yubeos/internal/addons"
@@ -16,32 +15,42 @@ import (
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
+	"github.com/serpis172/Yubeos/internal/prefs"
 	"github.com/serpis172/Yubeos/internal/problem"
 )
 
 // Options are the dependencies of the API server.
 type Options struct {
-	Config  config.Config
-	Log     *slog.Logger
-	Clock   clock.Clock
-	Demo    bool
-	UI      fs.FS            // embedded web build; may be empty
-	Auth    *auth.Service    // nil: every authenticated route answers 401 (no login configured)
-	Net     *netx.Classifier // client IP / origin classification (default: no trusted proxies)
-	Metrics *metrics.Hub     // nil: /metrics/* answer 503
-	Prefs   PrefsStore       // nil: in-memory (lost on restart)
-	Addons  addons.Service   // nil: the add-ons list is empty
+	Config config.Config
+	Log    *slog.Logger
+	Clock  clock.Clock
+	Demo   bool
+	UI     fs.FS            // embedded web build; may be empty
+	Auth   *auth.Service    // nil: every authenticated route answers 401 (no login configured)
+	Net    *netx.Classifier // client IP / origin classification (default: no trusted proxies)
+	// Metrics is the in-memory 1 h store the dashboard reads (nil: /metrics/* and /ws/metrics answer 503).
+	Metrics *metrics.Store
+	// Rollup answers history ranges beyond the ring from per-minute rows in SQLite (nil: ring only).
+	Rollup *metrics.Rollup
+	// Prefs persists per-user interface preferences (nil: in memory, lost on restart).
+	Prefs prefs.Store
+	// Addons lists installed add-ons (nil: empty list).
+	Addons addons.Service
+	// LockdownFile is the flag file shared with `yubeosctl lockdown` ("" disables the switch).
+	LockdownFile string
 	// HostFacts overrides host probing (tests). Default: real probing, cached for factsTTL.
 	HostFacts func() hostFacts
 }
 
 // Server holds shared state for handlers.
 type Server struct {
-	opts   Options
-	start  time.Time
-	cls    *netx.Classifier
-	prefs  PrefsStore
-	wsOpen atomic.Int32 // live WebSocket connections (capped)
+	opts  Options
+	start time.Time
+	cls   *netx.Classifier
+
+	ld       *lockdown
+	ws       wsLimiter
+	memPrefs *prefs.Mem
 
 	factsMu  sync.Mutex
 	facts    hostFacts
@@ -63,16 +72,15 @@ func New(o Options) http.Handler {
 	if o.Net == nil {
 		o.Net = &netx.Classifier{}
 	}
-	if o.Prefs == nil {
-		o.Prefs = &MemPrefs{}
-	}
-	s := &Server{opts: o, start: o.Clock.Now(), cls: o.Net, prefs: o.Prefs}
+	s := &Server{opts: o, start: o.Clock.Now(), cls: o.Net, ld: &lockdown{path: o.LockdownFile}, memPrefs: &prefs.Mem{}}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("GET /api/v1/system/info", s.require(RoleUser, s.systemInfo))
 	s.registerAuthRoutes(mux)
-	s.registerPhase2Routes(mux)
+	s.registerFactorRoutes(mux)
+	s.registerMetricsRoutes(mux)
+	s.registerPrefsRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { problem.NotFound(w, r) })
@@ -85,6 +93,7 @@ func New(o Options) http.Handler {
 		recoverer(o.Log),
 		securityHeaders,
 		accessGuard(o.Net),
+		lockdownGuard(s.ld, o.Net),
 		hsts(o.Config.Server.Exposure == "remote"),
 		hostGuard(o.Config.Server.AllowedHosts),
 		limitBody,

@@ -256,20 +256,16 @@ func TestAccessAllowsBareIP(t *testing.T) {
 }
 
 func TestWarningsFlagUnenforcedSettings(t *testing.T) {
-	if w := Default().Warnings(); len(w) != 1 || !strings.Contains(w[0], "Phase 1c") {
-		t.Fatalf("defaults (require2fa=admins) should only carry the 1c second-factor note: %v", w)
+	if w := Default().Warnings(); len(w) != 0 {
+		t.Fatalf("defaults must not carry warnings (second factors and trusted devices are implemented): %v", w)
 	}
 	c := Default()
-	c.Auth.Require2FA = "none"
-	if w := c.Warnings(); len(w) != 0 {
-		t.Fatalf("with 2FA off and defaults nothing is pending: %v", w)
-	}
 	c.Terminal.AllowUsers = true
-	c.Auth.TrustedDeviceDays = 7
+	c.Auth.BreachCheck = true
 	c.Auth.Mode = "pam"
 	c.Server.TrustedProxies = []string{"10.0.0.0/8"}
 	joined := strings.Join(c.Warnings(), "\n")
-	for _, want := range []string{"terminal.*", "trustedDeviceDays", "not implemented: native", "very broad"} {
+	for _, want := range []string{"terminal.*", "breachCheck", "not implemented: native", "very broad"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}

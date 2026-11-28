@@ -96,6 +96,5 @@ func Register(srv *privd.Server, st *Store) {
 			Username string `json:"username"`
 		}{u}, nil
 	}})
-
-	registerSecondFactors(srv, st)
+	RegisterFactors(srv, st) // TOTP, recovery codes, passkeys, trusted devices
 }

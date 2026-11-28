@@ -18,6 +18,7 @@ import (
 
 	"github.com/serpis172/Yubeos/internal/privd"
 	"github.com/serpis172/Yubeos/internal/privd/credstore"
+	"github.com/serpis172/Yubeos/internal/privd/hw"
 	"github.com/serpis172/Yubeos/internal/version"
 )
 
@@ -88,6 +89,7 @@ func run(args []string) int {
 	srv := privd.NewServer(log, allowed...)
 	privd.RegisterSystem(srv)
 	privd.RegisterCompose(srv) // read-only add-on discovery
+	hw.Register(srv, "/sys")   // rapl.read: CPU/package power (root-only sysfs)
 	credstore.Register(srv, store)
 
 	if err := os.MkdirAll(dirOf(*socket), 0o750); err != nil {

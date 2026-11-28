@@ -257,7 +257,12 @@ func (c Config) Validate() error {
 		bad("server.behindProxy=true requires server.trustedProxies (otherwise client IPs cannot be trusted)")
 	}
 	if c.Server.TLS.Mode == "acme" {
-		bad("server.tls.mode=acme is not implemented yet (planned Phase 1d): use tls.mode=files, or behindProxy=true behind a TLS-terminating proxy/tunnel")
+		if len(c.Server.TLS.ACMEDomains) == 0 {
+			bad("server.tls.acmeDomains is required when server.tls.mode=acme")
+		}
+		if c.Server.BehindProxy {
+			bad("server.tls.mode=acme cannot be combined with behindProxy=true: the proxy terminates TLS")
+		}
 	}
 	for _, h := range c.Server.AllowedHosts {
 		if !validHostEntry(h) {
@@ -298,8 +303,8 @@ func (c Config) Validate() error {
 		if len(c.Server.AllowedHosts) == 0 {
 			bad("server.exposure=remote requires server.allowedHosts (your public hostname) to defeat DNS rebinding")
 		}
-		if !c.Server.BehindProxy && c.Server.TLS.Mode != "files" {
-			bad("server.exposure=remote requires a trusted certificate: tls.mode=files, or behindProxy=true (built-in ACME is planned)")
+		if !c.Server.BehindProxy && c.Server.TLS.Mode != "files" && c.Server.TLS.Mode != "acme" {
+			bad("server.exposure=remote requires a trusted certificate: tls.mode=files or acme, or behindProxy=true")
 		}
 		if c.Auth.Mode != "native" {
 			bad("server.exposure=remote requires auth.mode=native (PAM mode is LAN-only)")
@@ -441,12 +446,8 @@ func (c Config) Warnings() []string {
 	if c.Auth.Mode == "pam" {
 		w = append(w, "auth.mode=pam is not implemented: native credentials are always used")
 	}
-	if c.Auth.TrustedDeviceDays != d.Auth.TrustedDeviceDays || c.Auth.AdminRemoteTrustedDeviceDays != d.Auth.AdminRemoteTrustedDeviceDays ||
-		c.Auth.AllowPasskeyAsSoleFactor != d.Auth.AllowPasskeyAsSoleFactor || c.Auth.BreachCheck {
-		w = append(w, "auth.trustedDeviceDays/adminRemoteTrustedDeviceDays/allowPasskeyAsSoleFactor/breachCheck are not used yet (second factors and trusted devices arrive in Phase 1c)")
-	}
-	if c.Auth.Require2FA != "none" || c.Server.Exposure == "remote" {
-		w = append(w, "second-factor verification (TOTP/passkeys) arrives in Phase 1c: until then local users without a second factor get an enrollment-only session, and remote-origin logins are refused")
+	if c.Auth.BreachCheck {
+		w = append(w, "auth.breachCheck is not used yet (the breached-password check is planned)")
 	}
 	for _, p := range c.Server.TrustedProxies {
 		if _, n, err := net.ParseCIDR(p); err == nil {

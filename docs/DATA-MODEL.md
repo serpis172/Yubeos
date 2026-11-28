@@ -116,7 +116,7 @@ CREATE TABLE fonts(id TEXT PRIMARY KEY, family TEXT NOT NULL, file TEXT NOT NULL
 Source of truth: `internal/privd/credstore/migrations/`. Tables: `settings` (calibrated Argon2id parameters), `credentials`
 (`username`, PHC hash over `HMAC-SHA256(pepper, NFKC(password))`, `epoch`, `pending_reset`), `setup_links` (SHA-256 of the
 token, purpose, expiry, `used_at`). The pepper is the 32-byte file `pepper.key` (`0600`) next to it. TOTP secrets, passkey
-public keys and recovery-code hashes join this store in Phase 1c.
+public keys and recovery-code hashes live in this store.
 
 The core daemon tables above are generated from `internal/db/migrations/0001_init.sql`, which is authoritative when they differ.
 

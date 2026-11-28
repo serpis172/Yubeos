@@ -68,7 +68,7 @@ make dev                   # hot reload: backend (plain HTTP) + Vite on http://l
 make test lint             # Go (race) + web tests, vet, tsc, eslint, schema checks
 ```
 
-Needs Go ≥ 1.26 and Node ≥ 22. `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available so far: the shell, login/password/sessions, the dashboard (live host metrics), appearance preferences, the Add-ons list (open an installed add-on in a new tab) and the security page. Two-factor sign-in with an authenticator app (TOTP), recovery codes and step-up work; passkeys, trusted devices and lockdown answer `501 Not Implemented` until the rest of Phase 1c; the other sections show the roadmap phase that delivers them. See [Development](docs/DEVELOPMENT.md).
+Needs Go ≥ 1.26 and Node ≥ 22. `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available so far: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), appearance preferences, the Add-ons list (open an installed add-on in a new tab), the security page with the remote-access checklist and lockdown, and built-in Let's Encrypt (ACME) certificates. The other sections show the roadmap phase that delivers them.
 
 ## License
 

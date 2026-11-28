@@ -15,11 +15,12 @@ Goal: a login system that is safe to expose to the internet, usable daily (passk
 | Origin classification, trusted proxies, `access.allowCidrs`, enrollment-only sessions | ✅ |
 | Credential epoch (reset/password change ends sessions within 60 s), role re-validation | ✅ |
 | TOTP (RFC 6238, secrets sealed with AES-256-GCM in the helper, replay-proof), recovery codes, login challenge (single use, 5 min, 5 attempts, bound to the browser), enrolment-only → full session upgrade, step-up window (5 min) for TOTP removal and recovery-code regeneration | ✅ implemented, tested end to end |
-| WebAuthn passkeys, trusted devices ("remember this device"; the flag is accepted and ignored), API tokens, signed step-up tickets verified by the helper | ⏳ Phase 1c (rest) — passkey endpoints answer `501` |
+| TOTP, recovery codes, WebAuthn passkeys, trusted devices, step-up windows | ✅ implemented (see `internal/auth/factors.go`, `devices.go`) |
+| API tokens | ⏳ later |
 | Global login cool-down, built-in ACME, `lockdown`, `doctor --remote` | ⏳ Phase 1d |
 | Enrollment wizard, trusted-device UI, i18n, theme editor | ⏳ Phase 1e (a minimal login and setup page exist) |
 
-Password change currently requires the **current password** as proof; the second-factor step-up replaces it in Phase 1c (TD-019).
+Password change requires the **current password** as proof; other sensitive actions use the second-factor step-up window (TD-019 tracks moving password change to it too).
 
 ## 1. Concepts
 

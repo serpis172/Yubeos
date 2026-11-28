@@ -48,7 +48,8 @@ type Session struct {
 	Factors            []string
 	EnrollmentRequired bool
 	CredEpoch          int64
-	ReauthUntil        time.Time // step-up window (zero = none); see docs/AUTHENTICATION.md §7
+	DeviceID           string    // trusted device that vouched for this login ("" = none)
+	ReauthUntil        time.Time // step-up window (zero = none); docs/AUTHENTICATION.md §7
 	CreatedAt          time.Time
 	LastSeenAt         time.Time
 	ExpiresAt          time.Time
@@ -94,6 +95,7 @@ type CreateParams struct {
 	Factors            []string
 	EnrollmentRequired bool
 	CredEpoch          int64
+	DeviceID           string
 }
 
 func (s *Sessions) idle(o netx.Origin) time.Duration {
@@ -108,7 +110,7 @@ func (s *Sessions) Create(ctx context.Context, p CreateParams) (string, Session,
 	now := s.clk.Now()
 	tok := newSecret(32)
 	sess := Session{SID: newSID(), Username: p.Username, CSRF: newSecret(32), IP: p.IP, UserAgent: truncate(p.UserAgent, 300),
-		Origin: p.Origin, Factors: p.Factors, EnrollmentRequired: p.EnrollmentRequired, CredEpoch: p.CredEpoch,
+		Origin: p.Origin, Factors: p.Factors, EnrollmentRequired: p.EnrollmentRequired, CredEpoch: p.CredEpoch, DeviceID: p.DeviceID,
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(s.cfg.MaxAge)}
 	factors, _ := json.Marshal(p.Factors)
 	err := s.db.InTx(ctx, func(tx *sql.Tx) error {
@@ -118,12 +120,52 @@ func (s *Sessions) Create(ctx context.Context, p CreateParams) (string, Session,
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO sessions(id_hash, sid, username, csrf, ip, user_agent, origin, factors, enrollment_required, cred_epoch,
-			created_at, rotated_at, last_seen_at, expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			created_at, rotated_at, last_seen_at, expires_at, device_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			hashTok(tok), sess.SID, p.Username, sess.CSRF, p.IP, sess.UserAgent, string(p.Origin), string(factors), b2i(p.EnrollmentRequired), p.CredEpoch,
-			now.UnixMilli(), now.UnixMilli(), now.UnixMilli(), sess.ExpiresAt.UnixMilli())
+			now.UnixMilli(), now.UnixMilli(), now.UnixMilli(), sess.ExpiresAt.UnixMilli(), nullStr(p.DeviceID))
 		return err
 	})
 	return tok, sess, err
+}
+
+func nullStr(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// SetReauth opens (or extends) the step-up window of a session.
+func (s *Sessions) SetReauth(ctx context.Context, sid string, until time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET reauth_until=? WHERE sid=?`, until.UnixMilli(), sid)
+	return err
+}
+
+// ClearEnrollment ends the enrollment-only state after a second factor was confirmed and records the factor.
+func (s *Sessions) ClearEnrollment(ctx context.Context, sid, factor string) error {
+	var raw string
+	if err := s.db.QueryRowContext(ctx, `SELECT factors FROM sessions WHERE sid=?`, sid).Scan(&raw); err != nil {
+		return err
+	}
+	var f []string
+	_ = json.Unmarshal([]byte(raw), &f)
+	for _, x := range f {
+		if x == factor {
+			factor = ""
+		}
+	}
+	if factor != "" {
+		f = append(f, factor)
+	}
+	b, _ := json.Marshal(f)
+	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET enrollment_required=0, factors=? WHERE sid=?`, string(b), sid)
+	return err
+}
+
+// RevokeByDevice ends every session that was opened through a trusted device (device revoked or reused).
+func (s *Sessions) RevokeByDevice(ctx context.Context, deviceID string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE device_id=?`, deviceID)
+	return err
 }
 
 func b2i(b bool) int {
@@ -161,11 +203,12 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (sess *Session, new
 		curHash      []byte
 		prevUntil    sql.NullInt64
 		reauth       sql.NullInt64
+		device       sql.NullString
 	)
 	row := s.db.QueryRowContext(ctx, `SELECT id_hash, sid, username, csrf, ip, user_agent, origin, factors, enrollment_required, cred_epoch,
-		created_at, rotated_at, last_seen_at, expires_at, prev_valid_until, reauth_until FROM sessions WHERE id_hash=? OR (prev_id_hash=? AND prev_valid_until>?)`,
+		created_at, rotated_at, last_seen_at, expires_at, prev_valid_until, reauth_until, device_id FROM sessions WHERE id_hash=? OR (prev_id_hash=? AND prev_valid_until>?)`,
 		h, h, now.UnixMilli())
-	if err := row.Scan(&curHash, &out.SID, &out.Username, &out.CSRF, &ip, &ua, &origin, &factors, &enr, &out.CredEpoch, &created, &rot, &seen, &exp, &prevUntil, &reauth); err != nil {
+	if err := row.Scan(&curHash, &out.SID, &out.Username, &out.CSRF, &ip, &ua, &origin, &factors, &enr, &out.CredEpoch, &created, &rot, &seen, &exp, &prevUntil, &reauth, &device); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, "", ErrNoSession
 		}
@@ -174,6 +217,7 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (sess *Session, new
 	viaPrev = string(curHash) != string(h)
 	out.IP, out.UserAgent = ip.String, ua.String
 	out.Origin = netx.Origin(origin)
+	out.DeviceID = device.String
 	if reauth.Valid {
 		out.ReauthUntil = time.UnixMilli(reauth.Int64)
 	}
@@ -279,18 +323,5 @@ func (s *Sessions) Purge(ctx context.Context) error {
 		idle = s.cfg.IdleRemote
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE last_seen_at<?`, now.Add(-idle).UnixMilli())
-	return err
-}
-
-// OpenReauth opens (or extends) the step-up window of a session.
-func (s *Sessions) OpenReauth(ctx context.Context, sid string, until time.Time) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET reauth_until=? WHERE sid=?`, until.UnixMilli(), sid)
-	return err
-}
-
-// CompleteEnrollment ends the enrollment-only state of a session after a second factor was confirmed.
-func (s *Sessions) CompleteEnrollment(ctx context.Context, sid string, factors []string) error {
-	f, _ := json.Marshal(factors)
-	_, err := s.db.ExecContext(ctx, `UPDATE sessions SET enrollment_required=0, factors=? WHERE sid=?`, string(f), sid)
 	return err
 }

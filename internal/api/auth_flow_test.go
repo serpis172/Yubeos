@@ -14,12 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/serpis172/Yubeos/internal/addons"
 	"github.com/serpis172/Yubeos/internal/audit"
 	"github.com/serpis172/Yubeos/internal/auth"
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/priv"
 	"github.com/serpis172/Yubeos/internal/privd"
@@ -34,6 +36,8 @@ type flow struct {
 	root priv.Caller
 	clk  *clock.Fake
 	d    *db.DB
+	lock string         // lockdown flag file
+	metr *metrics.Store // dashboard store served by /metrics/*
 }
 
 func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.Classifier)) *flow {
@@ -61,18 +65,22 @@ func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.
 		mutate(&cfg, cls)
 	}
 	svc := auth.NewService(auth.Deps{
-		Config: auth.Config{Require2FA: cfg.Auth.Require2FA}, Priv: privd.Direct{Server: srv, UID: 998},
+		Config: auth.Config{Require2FA: cfg.Auth.Require2FA, TrustedDeviceDays: cfg.Auth.TrustedDeviceDays,
+			AdminRemoteTrustedDeviceDays: cfg.Auth.AdminRemoteTrustedDeviceDays, AllowPasskeySole: cfg.Auth.AllowPasskeyAsSoleFactor, Issuer: "Yubeos"},
+		Priv: privd.Direct{Server: srv, UID: 998},
 		Identity: identity.Static{
 			"alice": {Username: "alice", UID: 1000, Role: identity.Admin},
 			"bob":   {Username: "bob", UID: 1001, Role: identity.User},
 		},
-		Factors:  auth.HelperFactors{Priv: privd.Direct{Server: srv, UID: 998}},
 		Sessions: auth.NewSessions(d, clk, auth.SessionConfig{IdleLocal: 30 * time.Minute, IdleRemote: 15 * time.Minute, MaxAge: 12 * time.Hour}),
 		Throttle: auth.NewThrottle(d, clk, auth.ThrottleConfig{}),
 		Audit:    audit.New(d, clk, quiet), Clock: clk, Log: quiet,
 	})
-	h := New(Options{Config: cfg, Log: quiet, Clock: clk, UI: testUI(), Auth: svc, Net: cls})
-	return &flow{t: t, h: h, root: privd.Direct{Server: srv, UID: 0}, clk: clk, d: d}
+	metr := metrics.NewStore(clk.Now)
+	lock := filepath.Join(t.TempDir(), "lockdown")
+	h := New(Options{Config: cfg, Log: quiet, Clock: clk, UI: testUI(), Auth: svc, Net: cls, Metrics: metr, LockdownFile: lock,
+		Addons: addons.Demo{}})
+	return &flow{t: t, h: h, root: privd.Direct{Server: srv, UID: 0}, clk: clk, d: d, lock: lock, metr: metr}
 }
 
 type reqOpt func(*http.Request)

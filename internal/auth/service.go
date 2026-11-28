@@ -47,9 +47,13 @@ type Client struct {
 	Origin    netx.Origin
 	UserAgent string
 	ReqID     string
+	// RPID and RPOrigin are the WebAuthn relying-party id and origin derived from the request host.
+	RPID, RPOrigin string
+	// DeviceToken is the trusted-device cookie value, if the browser sent one.
+	DeviceToken string
 }
 
-// FactorStatus tells whether a user has a second factor enrolled (implemented with TOTP/passkeys in Phase 1c).
+// FactorStatus tells whether a user has a second factor enrolled (TOTP, recovery codes and passkeys).
 type FactorStatus interface {
 	Has2FA(ctx context.Context, username string) (bool, error)
 }
@@ -60,7 +64,11 @@ func (noFactors) Has2FA(context.Context, string) (bool, error) { return false, n
 
 // Config of the service.
 type Config struct {
-	Require2FA string // none | admins | all
+	Require2FA                   string // none | admins | all
+	TrustedDeviceDays            int    // 0 disables "remember this device"
+	AdminRemoteTrustedDeviceDays int    // cap for administrators signing in from a remote origin
+	AllowPasskeySole             bool   // a passkey alone satisfies both factors
+	Issuer                       string // label shown by authenticator apps
 }
 
 // Service orchestrates login, sessions, throttling, audit and the helper.
@@ -74,7 +82,9 @@ type Service struct {
 	clk      clock.Clock
 	log      *slog.Logger
 	factors  FactorStatus
-	ch       challenges
+
+	chMu       sync.Mutex
+	challenges map[string]*pending
 
 	epochMu    sync.Mutex
 	epochCheck map[string]time.Time // sid → last epoch verification
@@ -94,7 +104,7 @@ type Deps struct {
 
 func NewService(d Deps) *Service {
 	s := &Service{cfg: d.Config, priv: d.Priv, ident: d.Identity, Sessions: d.Sessions, throttle: d.Throttle, audit: d.Audit,
-		clk: d.Clock, log: d.Log, factors: d.Factors, epochCheck: map[string]time.Time{}}
+		clk: d.Clock, log: d.Log, factors: d.Factors, epochCheck: map[string]time.Time{}, challenges: map[string]*pending{}}
 	if s.clk == nil {
 		s.clk = clock.Real{}
 	}
@@ -102,7 +112,7 @@ func NewService(d Deps) *Service {
 		s.log = slog.Default()
 	}
 	if s.factors == nil {
-		s.factors = noFactors{}
+		s.factors = liveFactors{s} // passkeys (daemon DB) + TOTP/recovery (helper store)
 	}
 	return s
 }
@@ -160,6 +170,8 @@ type LoginResult struct {
 	Role    identity.Role
 	// Challenge is set when the password was right but a second factor is still needed (HTTP 202).
 	Challenge *Challenge
+	// DeviceToken is a new or rotated trusted-device cookie value to send to the browser ("" = leave as is).
+	DeviceToken string
 }
 
 // Login verifies the password through the helper and applies lockout, ban and second-factor policy.
@@ -209,17 +221,26 @@ func (s *Service) Login(ctx context.Context, username, password string, c Client
 
 	// Password is correct from here on.
 	_ = s.throttle.Success(ctx, user, c.IP)
+	need := NeedsSecondFactor(s.cfg.Require2FA, info.Role, c.Origin)
 	has, err := s.factors.Has2FA(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	// Policy decides who MUST have a second factor; anyone who enrolled one is always asked for it.
-	need := NeedsSecondFactor(s.cfg.Require2FA, info.Role, c.Origin) || has
 	enrollOnly := false
 	switch {
 	case need && has:
-		ch := s.newChallenge(&pending{kind: kindLogin, user: user, uid: info.UID, role: info.Role, epoch: v.Epoch, c: c,
-			methods: []string{"totp", "recovery"}})
+		// A trusted device (docs/AUTHENTICATION.md §5) skips only the second-factor prompt, never the password.
+		if id, newTok, ok := s.checkDevice(ctx, user, c.DeviceToken, c); ok {
+			res, err := s.finishLogin(ctx, user, info, v.Epoch, []string{"password", "device"}, false, id, c)
+			if err == nil {
+				res.DeviceToken = newTok
+			}
+			return res, err
+		}
+		ch, err := s.beginLogin(ctx, user, info, v.Epoch, c)
+		if err != nil {
+			return nil, err
+		}
 		s.auditEv(ctx, c, user, info.Role, "auth.login.2fa-required", "", audit.OK, nil)
 		return &LoginResult{Challenge: ch, Role: info.Role}, nil
 	case need && !has && c.Origin == netx.Remote:
@@ -317,7 +338,7 @@ func (s *Service) Setup(ctx context.Context, token, newPassword string, c Client
 }
 
 // ChangePassword verifies the current password in the helper, sets the new one and revokes the user's other sessions.
-// (Step-up with a second factor is added in Phase 1c; until then the current password is the proof.)
+// (Second-factor step-up is separate: see Service.StepUp in factors.go.)
 func (s *Service) ChangePassword(ctx context.Context, a *Authenticated, current, next string, c Client) error {
 	user := a.Session.Username
 	if until, locked, _ := s.throttle.AccountLocked(ctx, user); locked {
@@ -347,6 +368,7 @@ func (s *Service) ChangePassword(ctx context.Context, a *Authenticated, current,
 	delete(s.epochCheck, a.Session.SID)
 	s.epochMu.Unlock()
 	s.auditEv(ctx, c, user, a.Role, "auth.password.change", "", audit.OK, nil)
+	_ = s.RevokeAllDevices(ctx, user, "password-changed") // trusted devices vouch for the old credential
 	return nil
 }
 

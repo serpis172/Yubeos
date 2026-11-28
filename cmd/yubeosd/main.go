@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"golang.org/x/crypto/acme/autocert"
 	"log/slog"
 	"net"
 	"net/http"
@@ -27,6 +28,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/identity"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
+	"github.com/serpis172/Yubeos/internal/prefs"
 	"github.com/serpis172/Yubeos/internal/priv"
 	"github.com/serpis172/Yubeos/internal/tlsutil"
 	"github.com/serpis172/Yubeos/internal/version"
@@ -135,24 +137,33 @@ func run(args []string, environ []string) int {
 		go purgeLoop(ctx, authSvc, log)
 	}
 
+	// Dashboard metrics: one collector goroutine per provider feeding a 1 h in-memory store; per-minute rollups go
+	// to SQLite for the longer ranges. --demo uses deterministic mock data.
+	store := metrics.NewStore(time.Now)
 	var (
-		hub      *metrics.Hub
-		addonSvc addons.Service
-		prefs    api.PrefsStore // nil in demo: in-memory
+		rollup   *metrics.Rollup
+		addonSvc addons.Service = addons.Demo{}
+		prefSt   prefs.Store    // nil in demo: in-memory
 	)
 	if *demo {
-		hub = metrics.NewHub(metrics.NewDemo(time.Now().UnixNano()))
-		addonSvc = addons.Demo{}
+		go metrics.NewCollector(store, log, metrics.NewMock(time.Now().UnixNano())).Run(ctx)
 	} else {
-		hub = metrics.NewHub(metrics.NewProc())
-		hub.SetStore(metrics.SQLRollups{DB: database.DB})
-		addonSvc = addons.Priv{Caller: priv.NewClient(*privSocket)}
-		prefs = api.SQLPrefs{DB: database.DB}
+		helper := priv.NewClient(*privSocket)
+		fsys := metrics.FS{}
+		providers := []metrics.Provider{metrics.NewCPU(fsys), metrics.NewMemory(fsys), metrics.NewSystem(fsys),
+			metrics.NewNetwork(fsys), metrics.NewDisks(fsys), metrics.NewRAPL(helper)}
+		if gpu := metrics.NewNVIDIA(); gpu != nil { // nil = no nvidia-smi: no GPU widget (a typed nil must not enter the slice)
+			providers = append(providers, gpu)
+		}
+		go metrics.NewCollector(store, log, providers...).Run(ctx)
+		rollup = metrics.NewRollup(database.DB, log, nil)
+		go rollup.Run(ctx, store)
+		addonSvc = addons.Priv{Caller: helper}
+		prefSt = prefs.DB{SQL: database.DB, Now: time.Now}
 	}
-	go hub.Run(ctx)
 
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
-		Metrics: hub, Addons: addonSvc, Prefs: prefs})
+		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           handler,
@@ -164,9 +175,16 @@ func run(args []string, environ []string) int {
 
 	scheme := "https"
 	var certs *tlsutil.Manager
-	if *noTLS {
+	var acmeMgr *autocert.Manager
+	switch {
+	case *noTLS:
 		scheme = "http"
-	} else {
+	case cfg.Server.TLS.Mode == "acme": // Let's Encrypt: TLS-ALPN-01 on the HTTPS port, HTTP-01 on the redirect port
+		acmeMgr = tlsutil.NewACME(filepath.Join(state, "tls", "acme"), cfg.Server.TLS.ACMEDomains, cfg.Server.TLS.ACMEEmail)
+		srv.TLSConfig = acmeMgr.TLSConfig()
+		srv.TLSConfig.MinVersion = tls.VersionTLS12
+		log.Info("tls certificates via ACME", "domains", cfg.Server.TLS.ACMEDomains)
+	default:
 		certs, err = newCertManager(cfg.Server, filepath.Join(state, "tls"))
 		if err != nil {
 			log.Error("tls setup failed", "err", err)
@@ -200,7 +218,7 @@ func run(args []string, environ []string) int {
 	if scheme == "https" && cfg.Server.HTTPRedirect != "" {
 		redirect = &http.Server{
 			Addr:              cfg.Server.HTTPRedirect,
-			Handler:           redirectHandler(cfg.Server.Listen, cfg.Server.AllowedHosts),
+			Handler:           withACMEChallenge(acmeMgr, redirectHandler(cfg.Server.Listen, cfg.Server.AllowedHosts)),
 			ReadHeaderTimeout: 5 * time.Second,
 		}
 		go func() {
@@ -247,8 +265,9 @@ func newClassifier(cfg config.Config) (*netx.Classifier, error) {
 func newAuthService(cfg config.Config, d *db.DB, p priv.Caller, log *slog.Logger) *auth.Service {
 	idle := time.Duration(cfg.Auth.SessionIdleMinutes) * time.Minute
 	return auth.NewService(auth.Deps{
-		Config: auth.Config{Require2FA: cfg.Auth.Require2FA},
-		Priv:   p,
+		Config: auth.Config{Require2FA: cfg.Auth.Require2FA, TrustedDeviceDays: cfg.Auth.TrustedDeviceDays,
+			AdminRemoteTrustedDeviceDays: cfg.Auth.AdminRemoteTrustedDeviceDays, AllowPasskeySole: cfg.Auth.AllowPasskeyAsSoleFactor, Issuer: "Yubeos"},
+		Priv: p,
 		Identity: &identity.Cached{TTL: 60 * time.Second, Inner: identity.Linux{
 			AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup, AllowRoot: cfg.Auth.AllowRoot}},
 		Sessions: auth.NewSessions(d, clock.Real{}, auth.SessionConfig{
@@ -287,6 +306,14 @@ func newLogger(c config.Logging) *slog.Logger {
 }
 
 // newCertManager selects the certificate source from config. "acme" is rejected by config validation until implemented.
+// withACMEChallenge lets the ACME manager answer HTTP-01 challenges on the redirect listener (nil: unchanged).
+func withACMEChallenge(m *autocert.Manager, next http.Handler) http.Handler {
+	if m == nil {
+		return next
+	}
+	return m.HTTPHandler(next)
+}
+
 func newCertManager(s config.Server, dir string) (*tlsutil.Manager, error) {
 	switch s.TLS.Mode {
 	case "files":

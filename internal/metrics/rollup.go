@@ -3,86 +3,119 @@ package metrics
 import (
 	"context"
 	"database/sql"
-	"sort"
+	"log/slog"
 	"strings"
+	"time"
 )
 
-// agg is the running min/avg/max of one series inside the current minute.
-type agg struct {
-	min, max, sum float64
-	n             int
+const rollupKeep = 30 * 24 * time.Hour
+
+// Rollup keeps one row per series and minute (min/avg/max/n) in SQLite (table metrics_rollup, migration 0004)
+// for 30 days, so the dashboard can show 24h/7d/30d beyond the one-hour in-memory ring.
+type Rollup struct {
+	db  *sql.DB
+	log *slog.Logger
+	now func() time.Time
 }
 
-func (a *agg) add(v float64) {
-	if a.n == 0 || v < a.min {
-		a.min = v
+func NewRollup(db *sql.DB, log *slog.Logger, now func() time.Time) *Rollup {
+	if now == nil {
+		now = time.Now
 	}
-	if a.n == 0 || v > a.max {
-		a.max = v
+	if log == nil {
+		log = slog.Default()
 	}
-	a.sum += v
-	a.n++
+	return &Rollup{db: db, log: log, now: now}
 }
 
-// Rollups persists one aggregated row per series and minute and answers long-range history queries.
-type Rollups interface {
-	// Write stores the minute starting at unix second ts (idempotent) and drops rows older than keepAfter.
-	Write(ctx context.Context, ts int64, rows map[string]agg, keepAfter int64) error
-	// Query returns the average per step-second bucket since from for series matching the patterns.
-	Query(ctx context.Context, patterns []string, from int64, step int) (map[string]Points, error)
+// Run folds the store into minute rows once per minute until ctx ends.
+func (r *Rollup) Run(ctx context.Context, s *Store) {
+	// wake up two seconds after every minute boundary, so the minute that just ended is complete
+	next := func() time.Duration {
+		n := r.now()
+		return n.Truncate(time.Minute).Add(time.Minute + 2*time.Second).Sub(n)
+	}
+	t := time.NewTimer(next())
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			t.Reset(next())
+			if err := r.Flush(ctx, s); err != nil {
+				r.log.Warn("metrics rollup failed", "err", err)
+			}
+		}
+	}
 }
 
-// SQLRollups is the SQLite implementation (table metrics_rollup, migration 0002).
-type SQLRollups struct{ DB *sql.DB }
-
-func (s SQLRollups) Write(ctx context.Context, ts int64, rows map[string]agg, keepAfter int64) error {
-	tx, err := s.DB.BeginTx(ctx, nil)
+// Flush aggregates the last completed minute of every series and prunes rows older than 30 days.
+func (r *Rollup) Flush(ctx context.Context, s *Store) error {
+	end := r.now().Truncate(time.Minute) // exclusive: the minute in progress is not written yet
+	start := end.Add(-time.Minute)
+	keys := s.Keys(nil)
+	data := s.History(keys, 3*time.Minute, 0)
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	st, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO metrics_rollup(series, ts_min, min, avg, max) VALUES(?,?,?,?,?)`)
+	st, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO metrics_rollup(series, ts, min, avg, max, n) VALUES(?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
-	for k, a := range rows {
-		if _, err := st.ExecContext(ctx, k, ts, a.min, a.sum/float64(a.n), a.max); err != nil {
+	for _, k := range keys {
+		p := data[k]
+		var n int
+		var sum, lo, hi float64
+		for i, ts := range p.T {
+			if ts < start.UnixMilli() || ts >= end.UnixMilli() {
+				continue
+			}
+			v := p.V[i]
+			if n == 0 || v < lo {
+				lo = v
+			}
+			if n == 0 || v > hi {
+				hi = v
+			}
+			sum += v
+			n++
+		}
+		if n == 0 {
+			continue
+		}
+		if _, err := st.ExecContext(ctx, k, start.UnixMilli(), lo, sum/float64(n), hi, n); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM metrics_rollup WHERE ts_min < ?`, keepAfter); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM metrics_rollup WHERE ts < ?`, end.Add(-rollupKeep).UnixMilli()); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// likeEscape makes a literal prefix safe for LIKE ... ESCAPE '\'.
-func likeEscape(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
-func (s SQLRollups) Query(ctx context.Context, patterns []string, from int64, step int) (map[string]Points, error) {
-	var conds []string
-	args := []any{step, step}
-	for _, p := range patterns {
-		p = strings.TrimSpace(p)
-		if strings.HasSuffix(p, ".*") {
-			conds = append(conds, `series LIKE ? ESCAPE '\'`)
-			args = append(args, likeEscape(p[:len(p)-1])+"%")
-		} else if p != "" {
-			conds = append(conds, `series = ?`)
-			args = append(args, p)
-		}
-	}
+// History returns the average per step bucket (never finer than one minute) of the given series keys.
+func (r *Rollup) History(ctx context.Context, keys []string, from, to time.Time, step time.Duration) (map[string]Points, error) {
 	out := map[string]Points{}
-	if len(conds) == 0 {
+	if len(keys) == 0 {
 		return out, nil
 	}
-	args = append(args, from)
-	q := `SELECT series, ts_min/?*? AS b, AVG(avg) FROM metrics_rollup WHERE (` + strings.Join(conds, " OR ") +
-		`) AND ts_min >= ? GROUP BY series, b ORDER BY series, b`
-	rows, err := s.DB.QueryContext(ctx, q, args...) // args order: bucket step twice, series conditions, from
+	if step < time.Minute {
+		step = time.Minute
+	}
+	ms := step.Milliseconds()
+	args := []any{ms, ms}
+	conds := make([]string, 0, len(keys))
+	for _, k := range keys {
+		conds = append(conds, `series = ?`)
+		args = append(args, k)
+	}
+	args = append(args, from.UnixMilli(), to.UnixMilli())
+	rows, err := r.db.QueryContext(ctx, `SELECT series, ts/?*? AS b, SUM(avg*n)/SUM(n) FROM metrics_rollup WHERE (`+
+		strings.Join(conds, " OR ")+`) AND ts >= ? AND ts < ? GROUP BY series, b ORDER BY series, b`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -95,18 +128,11 @@ func (s SQLRollups) Query(ctx context.Context, patterns []string, from int64, st
 			return nil, err
 		}
 		p := out[key]
-		p.T, p.V = append(p.T, float64(b*1000)), append(p.V, v)
+		if p.T == nil {
+			p = Points{T: []int64{}, V: []float64{}}
+		}
+		p.T, p.V = append(p.T, b), append(p.V, v)
 		out[key] = p
 	}
 	return out, rows.Err()
-}
-
-// sortedKeys is a small helper for tests and stable output.
-func sortedKeys(m map[string]Points) []string {
-	k := make([]string, 0, len(m))
-	for x := range m {
-		k = append(k, x)
-	}
-	sort.Strings(k)
-	return k
 }
