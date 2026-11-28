@@ -17,6 +17,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/prefs"
 	"github.com/serpis172/Yubeos/internal/problem"
+	"github.com/serpis172/Yubeos/internal/terminal"
 )
 
 // Options are the dependencies of the API server.
@@ -36,6 +37,8 @@ type Options struct {
 	Prefs prefs.Store
 	// Addons lists installed add-ons (nil: empty list).
 	Addons addons.Service
+	// Terminal owns browser terminal sessions (nil: /terminal/* answer 404).
+	Terminal *terminal.Manager
 	// LockdownFile is the flag file shared with `yubeosctl lockdown` ("" disables the switch).
 	LockdownFile string
 	// HostFacts overrides host probing (tests). Default: real probing, cached for factsTTL.
@@ -81,6 +84,7 @@ func New(o Options) http.Handler {
 	s.registerFactorRoutes(mux)
 	s.registerMetricsRoutes(mux)
 	s.registerPrefsRoutes(mux)
+	s.registerTerminalRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { problem.NotFound(w, r) })

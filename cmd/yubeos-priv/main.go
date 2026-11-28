@@ -91,6 +91,9 @@ func run(args []string) int {
 	privd.RegisterCompose(srv) // read-only add-on discovery
 	hw.Register(srv, "/sys")   // rapl.read: CPU/package power (root-only sysfs)
 	credstore.Register(srv, store)
+	ptySvc := privd.NewPTY(log) // pty.spawn/resize/kill: shells on real PTYs (docs/modules/terminal.md)
+	ptySvc.Register(srv)
+	defer ptySvc.CloseAll()
 
 	if err := os.MkdirAll(dirOf(*socket), 0o750); err != nil {
 		log.Error("socket dir", "err", err)

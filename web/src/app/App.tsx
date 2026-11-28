@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "../auth/RequireAuth";
@@ -12,6 +12,9 @@ import { SecurityPage } from "../pages/SecurityPage";
 import { Shell } from "../shell/Shell";
 import { allNavItems } from "../shell/nav";
 import { ErrorBoundary } from "./ErrorBoundary";
+
+// xterm.js is ~300 kB: load it only when someone opens the terminal.
+const TerminalPage = lazy(() => import("../terminal/TerminalPage").then((m) => ({ default: m.TerminalPage })));
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false } } });
 
@@ -29,7 +32,8 @@ export function App() {
                 <Route path="/settings/appearance" element={<AppearancePage />} />
                 <Route path="/settings/security" element={<SecurityPage />} />
                 <Route path="/addons" element={<AddonsPage />} />
-                {allNavItems.filter((i) => !["appearance", "security", "dashboard", "addons"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
+                <Route path="/terminal" element={<Suspense fallback={null}><TerminalPage /></Suspense>} />
+                {allNavItems.filter((i) => !["appearance", "security", "dashboard", "addons", "terminal"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
                 <Route path="*" element={<Placeholder />} />
               </Route>
             </Route>

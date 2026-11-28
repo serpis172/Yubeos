@@ -75,8 +75,10 @@ The largest security-critical phase; sub-phases are **sequential** (each builds 
 **Status:** 2a–2c implemented (see [dashboard §7](modules/dashboard.md#7-as-built-notes)); 2d not delivered (TD-032); real-hardware validation and soak test open (TD-031).
 **DoD:** acceptance in [dashboard §6](modules/dashboard.md#6-acceptance-criteria-phase-2); soak test passes.
 
-### P3 — Terminal · `v0.3.0`
+### P3 — Terminal · `v0.3.0` — **status: implemented with the ADR-0014 fallback spawner**
 **Spike S-3 first** (systemd-run vs fork+Credential) → ADR-0014 finalised → `pty.spawn` + FD passing → WS bridge + ring buffer → xterm UI with tabs.
+**Delivered:** `internal/pty` (PTY pair, `setsid` + `TIOCSCTTY`, resize, process-group kill), helper methods `pty.spawn/resize/kill` with the master fd over `SCM_RIGHTS`, `internal/terminal` (1 MiB replay ring, per-client backpressure, per-user limits, detached TTL), REST + `/ws/terminal/{id}` with step-up for remote sessions, `/terminal` page with tabs/reconnect (xterm.js, lazy-loaded), tests against real PTYs, en/it strings. As-built notes: [terminal §6](modules/terminal.md#6-as-built-notes-phase-3).
+**Open:** spike S-3 (no systemd in the build environment — sessions use the documented fork+Credential fallback; `systemd-run --pty`, PAM session modules and `loginctl` visibility pending, TD-033); manual browser acceptance (vim/htop/tmux, 10-tab flood, 10 s/40 min disconnect) and a real `sudo` check in the VM lab.
 **DoD:** [terminal §5](modules/terminal.md#5-acceptance-criteria-phase-3).
 
 ### P4 — File Explorer · `v0.4.0`

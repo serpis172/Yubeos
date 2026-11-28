@@ -10,6 +10,8 @@ export type RemoteStatus = components["schemas"]["RemoteStatus"];
 export type Addon = components["schemas"]["Addon"];
 export type AddonList = components["schemas"]["AddonList"];
 export type Preferences = components["schemas"]["Preferences"];
+export type TerminalSession = components["schemas"]["TerminalSession"];
+export type TerminalSessionList = components["schemas"]["TerminalSessionList"];
 export type MetricCatalog = components["schemas"]["MetricCatalog"];
 export type MetricSnapshot = components["schemas"]["MetricSnapshot"];
 export type MetricHistory = components["schemas"]["MetricHistory"];
@@ -177,3 +179,9 @@ export const getMetricHistory = (series: string, range: "5m" | "1h" | "24h" | "7
   api<MetricHistory>(`/metrics/history?series=${encodeURIComponent(series)}&range=${range}`, { signal });
 
 export const getAddons = (signal?: AbortSignal) => api<AddonList>("/addons", { signal });
+
+// ---- terminal --------------------------------------------------------------------------------------------------
+export const listTerminalSessions = (all = false, signal?: AbortSignal) =>
+  api<TerminalSessionList>(`/terminal/sessions${all ? "?all=1" : ""}`, { signal });
+export const createTerminalSession = (cols: number, rows: number) => api<TerminalSession>("/terminal/sessions", json({ cols, rows }));
+export const killTerminalSession = (id: string) => api<void>(`/terminal/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });

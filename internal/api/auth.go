@@ -10,6 +10,7 @@ import (
 
 	"github.com/serpis172/Yubeos/internal/auth"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/problem"
 )
 
@@ -39,10 +40,13 @@ const sessionCookie = "__Host-yubeos_session"
 
 type routeOpt func(*routeOpts)
 
-type routeOpts struct{ allowEnrollment, stepUp bool }
+type routeOpts struct{ allowEnrollment, stepUp, stepUpIfRemote bool }
 
 // stepUp requires a recent second-factor re-authentication (POST /auth/stepup) on the session.
 func stepUp() routeOpt { return func(o *routeOpts) { o.stepUp = true } }
+
+// stepUpIfRemote requires it only for sessions whose client address is classified remote (docs/REMOTE-ACCESS.md).
+func stepUpIfRemote() routeOpt { return func(o *routeOpts) { o.stepUpIfRemote = true } }
 
 // allowEnrollment lets an enrollment-only session reach the route (me, logout, factor enrolment, password).
 func allowEnrollment() routeOpt { return func(o *routeOpts) { o.allowEnrollment = true } }
@@ -95,7 +99,8 @@ func (s *Server) require(min Role, h http.HandlerFunc, opts ...routeOpt) http.Ha
 			problem.Write(w, r, http.StatusForbidden, "enrollment-required", "Second-factor enrollment required", "enrol a second factor before using the rest of Yubeos")
 			return
 		}
-		if ro.stepUp && !s.opts.Auth.HasStepUp(&a.Session) {
+		needsStepUp := ro.stepUp || (ro.stepUpIfRemote && a.Session.Origin == netx.Remote)
+		if needsStepUp && !s.opts.Auth.HasStepUp(&a.Session) {
 			problem.Write(w, r, http.StatusForbidden, "step-up-required", "Confirm it is you", "re-authenticate with your second factor, then retry")
 			return
 		}

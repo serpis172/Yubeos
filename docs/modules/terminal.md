@@ -54,3 +54,20 @@ See [SECURITY §6](../SECURITY.md#6-module-specific-controls). Terminal input/ou
 3. 10 concurrent sessions, one flooding output (`yes`): UI of others stays responsive (back-pressure drops *only* the flooding client's backlog).
 4. Disconnect network 10 s: reconnect succeeds; 40 min: session expired per TTL and cleaned up (unit stopped).
 5. Non-admin without permission gets `403`; no unit is created.
+
+## 6. As-built notes (Phase 3)
+
+**Delivered**
+
+- `internal/pty`: allocates the pair (`/dev/ptmx`, `TIOCSPTLCK`/`TIOCGPTN`), starts the login shell as a session leader with the slave as controlling terminal, sets the initial window size, forwards resize (`TIOCSWINSZ`) and terminates the whole process group (`SIGHUP`, then `SIGKILL`).
+- `internal/privd`: `pty.spawn` / `pty.resize` / `pty.kill`. The master descriptor follows the JSON frame with `SCM_RIGHTS`; the helper duplicates it so a shell that exits immediately cannot race the hand-off. It refuses uid 0, requires root to spawn for another account, caps concurrent sessions at 64, derives the environment itself (no daemon-supplied `LD_*`/`PAM_*`) and reads shell/home/groups from the account.
+- `internal/terminal`: one PTY per session, 1 MiB replay ring, one attached tab (a reload replaces the previous socket), 16 KiB output frames, a bounded per-client queue that drops only the slow client's backlog, a bounded input queue, `terminal.maxSessionsPerUser`, `terminal.detachedTtlMinutes`, `terminal.idleTimeoutMinutes`, and a janitor that reaps exited/detached/idle sessions.
+- API + UI: see [API](../API.md#terminal-implemented-in-phase-3); the `/terminal` page is lazy-loaded so xterm.js never ships in the initial bundle.
+- Audit: open/attach/close are logged as structured `audit` events with actor, IP and session id (`terminal.open`, `terminal.attach`, `terminal.close`); terminal bytes are never logged.
+
+**Deviations and open items**
+
+- Spike S-3 was **not** executed (no systemd in the build environment), so shells use the documented ADR-0014 fallback instead of `systemd-run --pty`. `sudo` works because the shell owns its terminal and runs as the target uid, but the session is not visible to `loginctl` and PAM session modules do not run (TD-033).
+- `terminal.recordSessions` is not implemented (startup warning, TD-034). Tab names stay in the browser.
+- Verified by automated tests: real-shell output/echo, initial window size and resize, process-group termination, fd hand-off over the helper socket, replay after re-attach, per-client dropping, per-user limit, exit notification, REST and WebSocket bridging (including 404 for unknown sessions).
+- Not verified here: acceptance items 1 and 4 in a real browser/VM (vim/htop/tmux rendering, a 10 s and a 40 min disconnect), ten tabs while one floods output, `sudo` from a terminal, and the step-up prompt on a remote origin.

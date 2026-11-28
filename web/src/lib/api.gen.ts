@@ -1471,6 +1471,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/terminal/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List terminal sessions (own sessions, or every session with all=1 as an administrator) */
+        get: operations["listTerminalSessions"];
+        put?: never;
+        /** Start a shell on a new PTY (remote sessions need a recent step-up) */
+        post: operations["createTerminalSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminal/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Terminate a terminal session (owner, or an administrator) */
+        delete: operations["killTerminalSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1795,6 +1830,33 @@ export interface components {
             /** @description The container runtime could not be queried */
             unavailable?: boolean;
         };
+        TerminalSession: {
+            /** @description Opaque session id (also the /ws/terminal/{id} path segment) */
+            id: string;
+            /** @description Only present when an administrator lists every session */
+            owner?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastActivity: string;
+            cols: number;
+            rows: number;
+            /** @description Shell pid on the host */
+            pid: number;
+            /** @description A browser tab is currently attached */
+            attached: boolean;
+            /** @description The shell has exited; the session is reaped after terminal.detachedTtlMinutes */
+            exited: boolean;
+        };
+        TerminalSessionList: {
+            items: components["schemas"]["TerminalSession"][];
+        };
+        TerminalCreate: {
+            /** @default 120 */
+            cols: number;
+            /** @default 32 */
+            rows: number;
+        };
     };
     responses: {
         /** @description RFC 9457 problem details */
@@ -1863,6 +1925,83 @@ export interface operations {
                 };
             };
             401: components["responses"]["Problem"];
+        };
+    };
+    listTerminalSessions: {
+        parameters: {
+            query?: {
+                /** @description Administrators only; ignored for other roles */
+                all?: "1";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Terminal sessions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalSessionList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createTerminalSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TerminalCreate"];
+            };
+        };
+        responses: {
+            /** @description Session created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TerminalSession"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            429: components["responses"]["RateLimited"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    killTerminalSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session terminated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
         };
     };
 }

@@ -88,12 +88,13 @@ Login responses never reveal whether a username exists. Problem codes added: `en
 | PUT | `/files/upload?root=&path=&name=&overwrite=` | raw streaming body |
 | POST | `/files/mkdir` · `/files/rename` · `/files/delete` | |
 
-### Terminal
+### Terminal (implemented in Phase 3)
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/terminal/sessions` | `{cols, rows, title?}` → `{id}` |
-| GET/DELETE | `/terminal/sessions[/{id}]` | list/kill |
-| WS | `/ws/terminal/{id}` | binary + JSON control frames ([protocol](modules/terminal.md#2-wire-protocol-wsterminalid)) |
+| GET | `/terminal/sessions?all=1` | own sessions; administrators may list every session |
+| POST | `/terminal/sessions` | `{cols, rows}` → `201 TerminalSession`; 429 at the per-user limit, 503 when the helper cannot start a shell |
+| DELETE | `/terminal/sessions/{id}` | owner (or administrator) kills a session → `204` |
+| WS | `/ws/terminal/{id}` | binary + JSON control frames ([protocol](modules/terminal.md#2-wire-protocol-wsterminalid)); remote sessions need a recent step-up |
 
 ### Add-ons
 | Method | Path | Notes |
@@ -136,7 +137,7 @@ Login responses never reveal whether a username exists. Problem codes added: `en
 | `/ws/metrics` | live series | see above |
 | `/ws/terminal/{id}` | PTY | see terminal spec |
 
-All WS: `Origin` check, session required, server ping every 20 s, max message 1 MiB (terminal binary 64 KiB chunks).
+All WS: `Origin` check, session required, server ping every 20 s, max message 1 MiB (terminal output is sent in 16 KiB binary frames).
 
 ## 4. Example
 

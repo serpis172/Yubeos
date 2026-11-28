@@ -4,6 +4,13 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added (Phase 3 terminal)
+- Terminal sessions: `internal/pty` (PTY pair, `setsid` + `TIOCSCTTY`, window size, process-group termination), helper methods `pty.spawn` / `pty.resize` / `pty.kill` with the master fd handed to `yubeosd` over `SCM_RIGHTS`, and `internal/terminal` (1 MiB replay ring, per-client backpressure, per-user/detached limits).
+- API: `GET/POST /api/v1/terminal/sessions`, `DELETE /api/v1/terminal/sessions/{id}`, `GET /ws/terminal/{id}`; remote sessions require a recent step-up, non-admins need `terminal.allowUsers`, administrators can list (`?all=1`) and kill any session.
+- Web: `/terminal` page with tabs (rename/close), xterm.js (lazy-loaded), resize, reconnect with replay reset, theme-following colours, en/it strings.
+- Config: `terminal.*` is now enforced; only `terminal.recordSessions` still logs a warning (not implemented).
+- Tests: real PTYs (echo, `stty size`, resize, kill), helper-over-socket spawn with fd passing, manager lifecycle/limits/replay, REST + WebSocket bridge, demo spawner.
+
 ### Added (Phase 2 backend slice + Add-ons list)
 - Add-ons panel: `GET /api/v1/addons` lists Yubeos-managed compose apps (read-only `compose.list` in `yubeos-priv`, built on `docker inspect`) and returns a safe URL per ADR-0018 (isolated `<id>.<addons.baseDomain>` origin or a LAN-IP direct link; same-host links are refused). The UI opens it with `target="_blank" rel="noopener noreferrer"`.
 - Sidebar entries for installed add-ons; `--demo` ships three mock add-ons.

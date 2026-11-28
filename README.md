@@ -2,7 +2,7 @@
 
 > A web-managed homelab / NAS / home-server platform for Linux — a TrueNAS-style control plane that runs on top of a stock Ubuntu Server or Debian install.
 
-**Status:** `pre-alpha` — Phases 0, 1a and 1b implemented (daemon, root helper, accounts, login, sessions, lockout); dashboard, files, storage, terminal, add-ons and Repo-Papers are placeholders until their phase. See [ROADMAP](docs/ROADMAP.md).
+**Status:** `pre-alpha` — Phases 0–2 are implemented (daemon, root helper, accounts/2FA/passkeys, dashboard, appearance, add-ons list) and the Phase 3 terminal (real PTYs, replay after reload, tabs) has landed; File Explorer, Disk Manager, add-on lifecycle and Repo-Papers are placeholders until their phase. See [ROADMAP](docs/ROADMAP.md).
 
 ---
 
@@ -68,7 +68,7 @@ make dev                   # hot reload: backend (plain HTTP) + Vite on http://l
 make test lint             # Go (race) + web tests, vet, tsc, eslint, schema checks
 ```
 
-Needs Go ≥ 1.26 and Node ≥ 22. `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available so far: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), appearance preferences, the Add-ons list (open an installed add-on in a new tab), the security page with the remote-access checklist and lockdown, and built-in Let's Encrypt (ACME) certificates. The other sections show the roadmap phase that delivers them.
+Needs Go ≥ 1.26 and Node ≥ 22. `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available so far: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), appearance preferences, the Add-ons list (open an installed add-on in a new tab), the security page with the remote-access checklist and lockdown, and built-in Let's Encrypt (ACME) certificates. The other sections show the roadmap phase that delivers them.
 
 ## License
 

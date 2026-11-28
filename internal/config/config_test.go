@@ -260,12 +260,12 @@ func TestWarningsFlagUnenforcedSettings(t *testing.T) {
 		t.Fatalf("defaults must not carry warnings (second factors and trusted devices are implemented): %v", w)
 	}
 	c := Default()
-	c.Terminal.AllowUsers = true
+	c.Terminal.RecordSessions = true
 	c.Auth.BreachCheck = true
 	c.Auth.Mode = "pam"
 	c.Server.TrustedProxies = []string{"10.0.0.0/8"}
 	joined := strings.Join(c.Warnings(), "\n")
-	for _, want := range []string{"terminal.*", "breachCheck", "not implemented: native", "very broad"} {
+	for _, want := range []string{"recordSessions", "breachCheck", "not implemented: native", "very broad"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}

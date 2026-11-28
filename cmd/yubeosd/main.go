@@ -30,6 +30,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/prefs"
 	"github.com/serpis172/Yubeos/internal/priv"
+	"github.com/serpis172/Yubeos/internal/terminal"
 	"github.com/serpis172/Yubeos/internal/tlsutil"
 	"github.com/serpis172/Yubeos/internal/version"
 	"github.com/serpis172/Yubeos/web"
@@ -162,8 +163,21 @@ func run(args []string, environ []string) int {
 		prefSt = prefs.DB{SQL: database.DB, Now: time.Now}
 	}
 
+	// Terminal sessions: shells come from the root helper (pty.spawn) in production, from this process in --demo.
+	termCfg := terminal.Config{MaxPerUser: cfg.Terminal.MaxSessionsPerUser,
+		DetachedTTL: time.Duration(cfg.Terminal.DetachedTTLMinutes) * time.Minute,
+		IdleTimeout: time.Duration(cfg.Terminal.IdleTimeoutMinutes) * time.Minute}
+	var termSvc *terminal.Manager
+	if *demo {
+		termSvc = terminal.New(terminal.LocalSpawner{Shell: cfg.Terminal.Shell}, log, termCfg)
+	} else {
+		termSvc = terminal.New(terminal.PrivSpawner{Client: priv.NewClient(*privSocket), Shell: cfg.Terminal.Shell}, log, termCfg)
+	}
+	go termSvc.Run(ctx)
+	defer termSvc.Close()
+
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
-		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, LockdownFile: filepath.Join(state, "lockdown")})
+		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           handler,

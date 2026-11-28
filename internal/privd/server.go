@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"regexp"
 	"runtime/debug"
 	"sync"
@@ -159,6 +160,10 @@ func (s *Server) Dispatch(ctx context.Context, req priv.Request) (resp priv.Resp
 		}
 		resp.Result = raw
 	}
+	// A handler may hand back a file descriptor (pty.spawn): the frame goes first, then SCM_RIGHTS.
+	if fr, ok := out.(interface{ TakeFD() *os.File }); ok {
+		resp.FD = fr.TakeFD()
+	}
 	return resp
 }
 
@@ -207,7 +212,20 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 		}
 		return
 	}
-	_ = priv.WriteFrame(conn, s.Dispatch(ctx, req))
+	resp := s.Dispatch(ctx, req)
+	if err := priv.WriteFrame(conn, resp); err != nil {
+		if resp.FD != nil {
+			_ = resp.FD.Close()
+		}
+		return
+	}
+	if resp.FD != nil {
+		err := sendFD(conn, resp.FD)
+		_ = resp.FD.Close()
+		if err != nil {
+			s.log.Warn("priv: cannot send file descriptor", "method", req.Method, "reqId", req.Meta.ReqID, "err", err)
+		}
+	}
 }
 
 // peerUID reads SO_PEERCRED of a Unix connection.
@@ -250,6 +268,9 @@ func (d Direct) Call(ctx context.Context, method string, meta priv.Meta, params,
 		req.Params = raw
 	}
 	resp := d.Server.Dispatch(context.WithValue(ctx, peerKey{}, d.UID), req)
+	if resp.FD != nil {
+		_ = resp.FD.Close() // an in-process caller cannot own the terminal; close the extra descriptor
+	}
 	return priv.DecodeResponse(resp, result)
 }
 

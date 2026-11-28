@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"sync/atomic"
 	"time"
 )
@@ -39,6 +40,9 @@ type Response struct {
 	ID      uint64          `json:"id"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *Error          `json:"error,omitempty"`
+	// FD is an optional file descriptor handed over with SCM_RIGHTS after the JSON frame (pty.spawn). It is
+	// never part of the JSON payload and the server closes its copy once sent.
+	FD *os.File `json:"-"`
 }
 
 // Error is both the wire error object and the Go error returned by clients and handlers.
@@ -119,6 +123,11 @@ type Client struct {
 func NewClient(socket string) *Client { return &Client{Socket: socket} }
 
 func (c *Client) Call(ctx context.Context, method string, meta Meta, params, result any) error {
+	_, err := c.call(ctx, method, meta, params, result, false)
+	return err
+}
+
+func (c *Client) call(ctx context.Context, method string, meta Meta, params, result any, wantFD bool) (*os.File, error) {
 	to := c.Timeout
 	if to == 0 {
 		to = 30 * time.Second
@@ -131,7 +140,7 @@ func (c *Client) Call(ctx context.Context, method string, meta Meta, params, res
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "unix", c.Socket)
 	if err != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	defer conn.Close()
 	if dl, ok := ctx.Deadline(); ok {
@@ -141,21 +150,36 @@ func (c *Client) Call(ctx context.Context, method string, meta Meta, params, res
 	if params != nil {
 		raw, err := json.Marshal(params)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		req.Params = raw
 	}
 	if err := WriteFrame(conn, req); err != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
 	var resp Response
 	if err := ReadFrame(conn, &resp); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
-			return Errorf(CodeTimeout, "helper did not answer in time")
+			return nil, Errorf(CodeTimeout, "helper did not answer in time")
 		}
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
-	return decodeResponse(resp, result)
+	var fd *os.File
+	if wantFD {
+		if resp.Error != nil {
+			return nil, resp.Error // no descriptor is sent with an error
+		}
+		if fd, err = recvFD(conn); err != nil {
+			return nil, ErrUnavailable
+		}
+	}
+	if err := decodeResponse(resp, result); err != nil {
+		if fd != nil {
+			_ = fd.Close()
+		}
+		return nil, err
+	}
+	return fd, nil
 }
 
 func isTimeout(err error) bool {
