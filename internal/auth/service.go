@@ -117,6 +117,20 @@ func NewService(d Deps) *Service {
 	return s
 }
 
+// InGlobalCoolDown reports the instance-wide login cool-down (docs/AUTHENTICATION §8). A database error is
+// logged and treated as "no cool-down": availability over an extra 2 s of latency.
+func (s *Service) InGlobalCoolDown(ctx context.Context) bool {
+	if s.throttle == nil {
+		return false
+	}
+	on, err := s.throttle.GlobalCoolDown(ctx)
+	if err != nil {
+		s.log.Warn("could not read the global failure counter", "err", err)
+		return false
+	}
+	return on
+}
+
 func (s *Service) meta(c Client, actor string, role identity.Role) priv.Meta {
 	return priv.Meta{ReqID: c.ReqID, Actor: actor, Role: string(role), IP: c.IP}
 }

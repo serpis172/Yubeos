@@ -72,7 +72,7 @@ The largest security-critical phase; sub-phases are **sequential** (each builds 
 
 ### P2 — Dashboard · `v0.2.0`
 2a collectors + ring buffers + `/metrics/*` + `/ws/metrics` (CPU, RAM+ARC, net) · 2b GPU (NVIDIA) + RAPL via helper + disk IO · 2c UI widgets per sketch, heat grid, responsive · 2d (optional) draggable layout.
-**Status:** 2a–2c implemented (see [dashboard §7](modules/dashboard.md#7-as-built-notes)); 2d not delivered (TD-032); real-hardware validation and soak test open (TD-031).
+**Status:** 2a–2c implemented (see [dashboard §7](modules/dashboard.md#7-as-built-notes)); 2d delivered — the card order is stored in `me/preferences` (`dashboardLayout`, validated server-side) and cards are reordered by drag and drop; real-hardware validation and soak test open (TD-031, `scripts/soak.sh`).
 **DoD:** acceptance in [dashboard §6](modules/dashboard.md#6-acceptance-criteria-phase-2); soak test passes.
 
 ### P3 — Terminal · `v0.3.0` — **status: implemented with the ADR-0014 fallback spawner**
@@ -81,32 +81,44 @@ The largest security-critical phase; sub-phases are **sequential** (each builds 
 **Open:** spike S-3 (no systemd in the build environment — sessions use the documented fork+Credential fallback; `systemd-run --pty`, PAM session modules and `loginctl` visibility pending, TD-033); manual browser acceptance (vim/htop/tmux, 10-tab flood, 10 s/40 min disconnect) and a real `sudo` check in the VM lab.
 **DoD:** [terminal §5](modules/terminal.md#5-acceptance-criteria-phase-3).
 
-### P4 — File Explorer · `v0.4.0`
+### P4 — File Explorer · `v0.4.0` — **status: implemented with the `os.Root` jail (ADR-0015 fallback)**
 **Spike S-2:** fsworker model (SCM_RIGHTS, `openat2`) on both distros → list/stat → download/ZIP → upload (atomic) → mkdir/rename/delete → UI table with tree rows, upload queue.
+**Delivered:** `internal/files` (per-root `os.Root` jail, no symlink escape, paged listing, atomic upload via temp+rename, mkdir/rename/delete, streamed ZIP), `/files/*` handlers, `/files` page (breadcrumb, selection, multi-upload with overwrite confirmation, download links with `Range`, ZIP of the selection), en/it strings. The daemon opens the file as the requesting user in production; the separate `fsworker` process was not needed because `os.Root` provides the same TOCTOU guarantees for the operations exposed. As-built notes: [files §6](modules/files.md#6-as-built-notes-phase-4).
+**Open:** two-user permission test and p95 on 10 k entries in the VM lab (S-2 pass criteria).
 **DoD:** [files §5](modules/files.md#5-acceptance-criteria-phase-4); two-user permission test.
 
-### P5 — Storage · `v0.5.0` (largest phase, strictly sequential)
+### P5 — Storage · `v0.5.0` — **status: 5a, 5b (read), 5c and 5d (plan/create/scrub/destroy) implemented; 5e partial**
 - **5a Disks (read-only):** inventory + by-id identity + SMART read + UI list/detail/hover. *Fixtures from ≥ 3 real machines.*
 - **5b Metadata & health:** alias/tags, system tags, SMART tests (job), health verdicts, dashboard disk widgets linked.
 - **5c Pools (read-only):** `zpool list/status` parsers (2.2 text + 2.3 JSON), datasets read-only, UI.
 - **5d Pools (write):** plan → create → scrub → replace → export; destroy with step-up; VM tests with virtual disks.
 - **5e Datasets & snapshots:** CRUD, quotas, snapshot policies, rollback.
+**Delivered:** `internal/storage` (sysfs inventory, SMART read, `zpool list/status` parsers for 2.2 text and 2.3 `-j`, dataset listing, alias/tag metadata in SQLite, plan → confirm with a server-side plan store, scrub, destroy guarded by name confirmation + step-up) with a `Mock` backend used by `--demo`; `/storage/*` handlers; `/disks` page (inventory, aliases, pool health/scrub, datasets). As-built notes and the parser fixture list: [storage §8](modules/storage.md#8-as-built-notes-phase-5).
+**Open:** 5d replace/export, 5e dataset CRUD/snapshots/rollback, virtual-disk VM tests (TD-007), multi-distro `zpool status` fixtures (S-4).
 **DoD:** [storage §7](modules/storage.md#7-acceptance-criteria) 5a/5d criteria; no destructive path reachable without plan + step-up (negative tests).
 
-### P6 — Sharing · `v0.6.0`
+### P6 — Sharing · `v0.6.0` — **status: implemented (renderer, apply, drift, UI); SMB user mapping open**
 Samba renderer + `testparm` validation + reload, NFS exports, share UI, service control, drift detection, SMB user mapping.
+**Delivered:** `internal/shares` (validated share model, deterministic `smb.conf`/`exports` rendering with managed-block markers, drift detection against the files on disk, SQLite store, service layer), privileged `shares.smb` / `shares.nfs` / `shares.status` methods running `testparm` and `exportfs`, `/shares*` handlers, `/sharing` page with drift chips and "apply". As-built notes: [storage §8](modules/storage.md#8-as-built-notes-phase-5).
+**Open:** SMB user mapping, Windows-client acceptance and reboot persistence in the VM lab.
 **DoD:** Windows client mounts/reads/writes per ACL; drift scenario handled; reboot persistence.
 
-### P7 — Add-ons · `v0.7.0`
+### P7 — Add-ons · `v0.7.0` — **status: 7a, 7b and the catalogue/manifest UI implemented; 7c proxy and signing open**
 7a manifest schema + validator + local catalogue · 7b compose lifecycle jobs via helper (install/start/stop/update/rollback/remove) · 7c reverse proxy + sidebar entries · 7d signed official catalogue + permission review UI.
+**Delivered:** `internal/addons` (manifest loading/validation against `schemas/addon.schema.json`, catalogue with categories and installed state, lifecycle action allow-list), privileged `compose.lifecycle` restricted to `/var/lib/yubeos/addons` with per-action argument validation, `/addons/catalog`, `/addons/{id}/manifest`, `/addons/{id}/action`, `DELETE /addons/{id}` (+`deleteData`), `/addons` page with install/start/stop/remove and a permission confirmation. As-built notes: [addons §6c](modules/addons.md#6c-implemented-lifecycle-and-catalogue).
+**Open:** permission review from the signed manifest, rollback/update jobs, reverse proxy (TD-006), signature enforcement end-to-end.
 **DoD:** [addons §7](modules/addons.md#7-acceptance-criteria-phase-7).
 
-### P8 — Repo-Papers · `v0.8.0` (may run in parallel with P7)
+### P8 — Repo-Papers · `v0.8.0` (may run in parallel with P7) — **status: implemented (snapshots, ranking, topics, UI); Sources page minimal**
 Sources + scheduler + cache → repo snapshots & ranking → papers ranking → topics → UI → Sources page.
+**Delivered:** `internal/repopapers` (GitHub/arXiv/HF parsers, snapshot store, deterministic ranking with cold-start handling, topic filters, saved/hidden/read state, offline cache), a 6 h refresh loop that never blocks a request, `/repopapers/*` handlers, `/repo-papers` page with windows, topic filter, tabs and per-item actions. As-built notes: [repo-papers §8](modules/repo-papers.md#8-as-built-notes-phase-8).
+**Open:** admin Sources page, per-source rate-limit telemetry, real-network snapshot quality (TD-008).
 **DoD:** [repo-papers §7](modules/repo-papers.md#7-acceptance-criteria-phase-8).
 
-### P9 — Hardening & Release · `v1.0.0`
+### P9 — Hardening & Release · `v1.0.0` — **status: packaging, hardening config, soak script and checklist in place; VM/repo items open**
 Packaging (`.deb`, apt repo, installer, upgrade/rollback tested), AppArmor, full security review ([CODE-REVIEW](engineering/CODE-REVIEW.md) pass over privileged code), pen-test checklist, load/soak tests, docs site, screenshots, demo video, issue triage, tech-debt burn-down ([TECH-DEBT](engineering/TECH-DEBT.md)), 1.0 changelog.
+**Delivered so far:** `scripts/build-deb.sh` + `make deb` (conffile config, sysusers, both units, AppArmor profile, maintainer scripts), `packaging/apparmor/usr.libexec.yubeos.yubeos-priv`, `SystemCallFilter`/capability set/`ReadWritePaths` in `yubeos-priv.service`, `scripts/soak.sh` + `make soak`, the checklist in [RELEASE](RELEASE.md).
+**Open:** apt repository, `install.sh`, VM-lab acceptance (S-2/S-3/S-4, TD-007/TD-022/TD-031), screenshots, demo video, independent security review, 1.0 changelog finalisation.
 **DoD:** clean install + upgrade from every previous pre-release on Ubuntu 24.04 and Debian 13; all P1–P8 acceptance tests green in nightly VM CI; zero open critical/high security findings.
 
 ## After 1.0 (candidates, unscheduled)

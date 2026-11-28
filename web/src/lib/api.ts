@@ -185,3 +185,125 @@ export const listTerminalSessions = (all = false, signal?: AbortSignal) =>
   api<TerminalSessionList>(`/terminal/sessions${all ? "?all=1" : ""}`, { signal });
 export const createTerminalSession = (cols: number, rows: number) => api<TerminalSession>("/terminal/sessions", json({ cols, rows }));
 export const killTerminalSession = (id: string) => api<void>(`/terminal/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+// ---- file explorer (Phase 4) -----------------------------------------------------------------------------------
+export type FileRoot = components["schemas"]["FileRoot"];
+export type FileEntry = components["schemas"]["FileEntry"];
+export type FileList = components["schemas"]["FileList"];
+
+export const getFileRoots = (signal?: AbortSignal) => api<{ roots: FileRoot[] }>("/files/roots", { signal });
+
+export const listFiles = (root: string, path: string, opts: { limit?: number; after?: string; sort?: string } = {}, signal?: AbortSignal) => {
+  const q = new URLSearchParams({ root, path });
+  if (opts.limit) q.set("limit", String(opts.limit));
+  if (opts.after) q.set("after", opts.after);
+  if (opts.sort) q.set("sort", opts.sort);
+  return api<FileList>(`/files/list?${q.toString()}`, { signal });
+};
+
+/** Direct link for the browser: the session cookie authenticates it, and Range requests work. */
+export const fileDownloadUrl = (root: string, path: string) =>
+  `/api/v1/files/download?${new URLSearchParams({ root, path }).toString()}`;
+
+export const uploadFile = (root: string, path: string, name: string, file: Blob, overwrite = false) => {
+  const q = new URLSearchParams({ root, path, name });
+  if (overwrite) q.set("overwrite", "1");
+  return api<FileEntry>(`/files/upload?${q.toString()}`, {
+    method: "PUT", body: file, headers: { "Content-Type": "application/octet-stream" }, timeoutMs: 0,
+  });
+};
+
+export const makeDirectory = (root: string, path: string, name: string) =>
+  api<FileEntry>("/files/mkdir", { ...json({ root, path, name }) });
+
+export const renameEntry = (root: string, path: string, name: string) =>
+  api<FileEntry>("/files/rename", { ...json({ root, path, name }) });
+
+export const deleteEntry = (root: string, path: string, recursive = false) =>
+  api<void>(`/files?${new URLSearchParams({ root, path, ...(recursive ? { recursive: "1" } : {}) }).toString()}`, { method: "DELETE" });
+
+/** Streams a ZIP of the selection and hands it to the browser as a download. */
+export async function downloadArchive(root: string, paths: string[]): Promise<void> {
+  const headers = new Headers({ "Content-Type": "application/json", Accept: "application/zip" });
+  if (csrfToken) headers.set("X-Yubeos-CSRF", csrfToken);
+  const res = await fetch("/api/v1/files/archive", { method: "POST", headers, body: JSON.stringify({ root, paths }), credentials: "same-origin" });
+  if (!res.ok) throw new ApiError(networkProblem("Archive failed", res.statusText, res.status));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "yubeos-archive.zip";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ---- disk manager (Phase 5) ------------------------------------------------------------------------------------
+export type StorageCapabilities = components["schemas"]["StorageCapabilities"];
+export type Disk = components["schemas"]["Disk"];
+export type Pool = components["schemas"]["Pool"];
+export type Dataset = components["schemas"]["Dataset"];
+export type PoolPlan = components["schemas"]["PoolPlan"];
+export type PoolSpec = components["schemas"]["PoolSpec"];
+
+export const getStorageCapabilities = (signal?: AbortSignal) => api<StorageCapabilities>("/storage/capabilities", { signal });
+export const listDisks = (signal?: AbortSignal) => api<{ items: Disk[] }>("/storage/disks", { signal });
+export const setDiskMeta = (id: string, meta: { alias: string; tags: string[] }) =>
+  api<{ alias?: string; tags: string[] }>(`/storage/disks/${encodeURIComponent(id)}`, { ...json(meta), method: "PUT" });
+export const listPools = (signal?: AbortSignal) => api<{ items: Pool[] }>("/storage/pools", { signal });
+export const listDatasets = (pool: string, signal?: AbortSignal) =>
+  api<{ items: Dataset[] }>(`/storage/pools/${encodeURIComponent(pool)}/datasets`, { signal });
+export const planPool = (spec: PoolSpec) => api<PoolPlan>("/storage/pools/plan", json(spec));
+export const createPool = (planId: string, name: string) => api<PoolPlan>("/storage/pools", json({ planId, name }));
+export const scrubPool = (name: string, op: "start" | "stop" = "start") =>
+  api<void>(`/storage/pools/${encodeURIComponent(name)}/scrub`, json({ op }));
+export const destroyPool = (name: string) =>
+  api<void>(`/storage/pools/${encodeURIComponent(name)}?${new URLSearchParams({ name }).toString()}`, { method: "DELETE" });
+
+// ---- sharing (Phase 6) ------------------------------------------------------------------------------------------
+export type Share = components["schemas"]["Share"];
+export type ShareDrift = components["schemas"]["ShareDrift"];
+export type ShareList = components["schemas"]["ShareList"];
+
+export const listShares = (signal?: AbortSignal) => api<ShareList>("/shares", { signal });
+export const createShare = (s: Share) => api<Share>("/shares", json(s));
+export const updateShare = (s: Share) => api<Share>(`/shares/${encodeURIComponent(s.id ?? "")}`, { ...json(s), method: "PUT" });
+export const deleteShare = (id: string) => api<void>(`/shares/${encodeURIComponent(id)}`, { method: "DELETE" });
+export const applyShares = () => api<{ drift: ShareDrift[] }>("/shares/apply", { method: "POST" });
+
+// ---- add-ons catalogue and lifecycle (Phase 7) ------------------------------------------------------------------
+export type AddonCatalogEntry = components["schemas"]["AddonCatalogEntry"];
+export type AddonCatalogList = components["schemas"]["AddonCatalogList"];
+export type AddonManifest = components["schemas"]["AddonManifest"];
+
+export const getAddonCatalog = (signal?: AbortSignal) => api<AddonCatalogList>("/addons/catalog", { signal });
+export const getAddonManifest = (id: string, signal?: AbortSignal) =>
+  api<AddonManifest>(`/addons/${encodeURIComponent(id)}/manifest`, { signal });
+export const addonAction = (id: string, action: string, values: Record<string, string> = {}, acceptPermissions = false) =>
+  api<unknown>(`/addons/${encodeURIComponent(id)}/action`, json({ action, values, acceptPermissions }));
+export const removeAddon = (id: string, deleteData = false) =>
+  api<void>(`/addons/${encodeURIComponent(id)}${deleteData ? "?deleteData=1" : ""}`, { method: "DELETE" });
+
+// ---- repo-papers (Phase 8) --------------------------------------------------------------------------------------
+export type RepoItem = components["schemas"]["RepoItem"];
+export type PaperItem = components["schemas"]["PaperItem"];
+export type Topic = components["schemas"]["Topic"];
+export type RepoList = components["schemas"]["RepoList"];
+export type PaperList = components["schemas"]["PaperList"];
+
+export const getRepos = (window: string, topic: string, sort: string, signal?: AbortSignal) =>
+  api<RepoList>(`/repopapers/repos?${new URLSearchParams({ window, topic, sort }).toString()}`, { signal });
+export const getPapers = (window: string, topic: string, sort: string, signal?: AbortSignal) =>
+  api<PaperList>(`/repopapers/papers?${new URLSearchParams({ window, topic, sort }).toString()}`, { signal });
+export const getTopics = (signal?: AbortSignal) => api<{ items: Topic[] }>("/repopapers/topics", { signal });
+export const setRepoState = (itemId: string, state: "saved" | "hidden" | "read" | "") =>
+  api<void>("/repopapers/state", { ...json({ itemId, state }), method: "PUT" });
+export const refreshRepoPapers = () => api<{ ok: boolean; error?: string }>("/repopapers/refresh", { method: "POST" });
+
+// ---- API tokens (TD-021) ----------------------------------------------------------------------------------------
+export type ApiToken = components["schemas"]["ApiToken"];
+export type ApiTokenCreated = components["schemas"]["ApiTokenCreated"];
+
+export const listApiTokens = (signal?: AbortSignal) => api<ApiToken[]>("/auth/tokens", { signal });
+export const createApiToken = (name: string, scopes: string[], expiresInDays: number) =>
+  api<ApiTokenCreated>("/auth/tokens", json({ name, scopes, expiresInDays }));
+export const revokeApiToken = (id: string) => api<void>(`/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });

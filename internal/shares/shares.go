@@ -1,0 +1,264 @@
+// Package shares renders SMB (Samba) and NFS exports from the stored share list (docs/modules/storage.md §5,
+// Phase 6). Rendering is pure and tested; applying writes the file through the privileged helper, which validates
+// it with testparm before replacing the live configuration.
+package shares
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Errors returned to the API layer.
+var (
+	ErrInvalid  = errors.New("shares: invalid")
+	ErrExists   = errors.New("shares: name already used")
+	ErrNotFound = errors.New("shares: not found")
+)
+
+// Share is one SMB or NFS export.
+type Share struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Protocol    string    `json:"protocol"` // smb | nfs
+	Path        string    `json:"path"`
+	Comment     string    `json:"comment,omitempty"`
+	ReadOnly    bool      `json:"readOnly"`
+	GuestOK     bool      `json:"guestOk"`
+	Browseable  bool      `json:"browseable"`
+	TimeMachine bool      `json:"timeMachine"`
+	RecycleBin  bool      `json:"recycleBin"`
+	ValidUsers  []string  `json:"validUsers"`
+	ValidGroups []string  `json:"validGroups"`
+	HostsAllow  []string  `json:"hostsAllow"`
+	Enabled     bool      `json:"enabled"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+var (
+	nameRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$`)
+	identRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,63}$`)
+)
+
+// Validate checks a share against the configured file roots.
+func Validate(s *Share, roots []string) error {
+	if !nameRE.MatchString(s.Name) {
+		return fmt.Errorf("%w: name must be 1..32 characters of letters, digits, dot, underscore or dash", ErrInvalid)
+	}
+	if s.Protocol != "smb" && s.Protocol != "nfs" {
+		return fmt.Errorf("%w: protocol must be smb or nfs", ErrInvalid)
+	}
+	if len(s.Comment) > 120 {
+		return fmt.Errorf("%w: comment is too long", ErrInvalid)
+	}
+	clean := filepath.Clean(s.Path)
+	if !filepath.IsAbs(clean) || clean == "/" || strings.ContainsRune(clean, 0) || strings.Contains(s.Path, "..") {
+		return fmt.Errorf("%w: path must be an absolute directory inside a configured root", ErrInvalid)
+	}
+	if !withinRoots(clean, roots) {
+		return fmt.Errorf("%w: path is outside the configured file roots", ErrInvalid)
+	}
+	s.Path = clean
+	if s.GuestOK && len(s.ValidUsers) == 0 && len(s.ValidGroups) == 0 && s.Protocol == "smb" {
+		return fmt.Errorf("%w: a guest share must not be open to everyone implicitly; set guestOk off", ErrInvalid)
+	}
+	for _, id := range append(append([]string{}, s.ValidUsers...), s.ValidGroups...) {
+		if !identRE.MatchString(id) {
+			return fmt.Errorf("%w: invalid user or group %q", ErrInvalid, id)
+		}
+	}
+	if len(s.ValidUsers) > 64 || len(s.ValidGroups) > 64 || len(s.HostsAllow) > 32 {
+		return fmt.Errorf("%w: too many users, groups or hosts", ErrInvalid)
+	}
+	for _, h := range s.HostsAllow {
+		if net.ParseIP(h) == nil {
+			if _, _, err := net.ParseCIDR(h); err != nil {
+				return fmt.Errorf("%w: %q is not an IP or CIDR", ErrInvalid, h)
+			}
+		}
+	}
+	if s.Protocol == "nfs" && s.TimeMachine {
+		return fmt.Errorf("%w: time machine is SMB-only", ErrInvalid)
+	}
+	if s.Protocol == "nfs" && (s.GuestOK || s.RecycleBin) {
+		return fmt.Errorf("%w: guestOk and recycleBin are SMB-only", ErrInvalid)
+	}
+	return nil
+}
+
+func withinRoots(p string, roots []string) bool {
+	for _, r := range roots {
+		root := filepath.Clean(r)
+		if p == root || strings.HasPrefix(p, root+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// RenderSamba returns the content of /etc/samba/yubeos.conf.
+func RenderSamba(list []Share) string {
+	active := make([]Share, 0, len(list))
+	for _, s := range list {
+		if s.Enabled && s.Protocol == "smb" {
+			active = append(active, s)
+		}
+	}
+	sort.Slice(active, func(i, j int) bool { return strings.ToLower(active[i].Name) < strings.ToLower(active[j].Name) })
+	var b strings.Builder
+	b.WriteString("# Managed by Yubeos — do not edit by hand.\n")
+	b.WriteString("# Included from smb.conf; external edits are reported as drift and can be re-applied from the UI.\n\n")
+	for _, s := range active {
+		fmt.Fprintf(&b, "[%s]\n", s.Name)
+		fmt.Fprintf(&b, "   path = %s\n", s.Path)
+		if s.Comment != "" {
+			fmt.Fprintf(&b, "   comment = %s\n", sanitize(s.Comment))
+		}
+		fmt.Fprintf(&b, "   read only = %s\n", yesNo(s.ReadOnly))
+		fmt.Fprintf(&b, "   guest ok = %s\n", yesNo(s.GuestOK))
+		fmt.Fprintf(&b, "   browseable = %s\n", yesNo(s.Browseable))
+		if len(s.ValidUsers) > 0 {
+			fmt.Fprintf(&b, "   valid users = %s\n", strings.Join(s.ValidUsers, ", "))
+		}
+		if len(s.ValidGroups) > 0 {
+			groups := make([]string, len(s.ValidGroups))
+			for i, g := range s.ValidGroups {
+				groups[i] = "@" + g
+			}
+			fmt.Fprintf(&b, "   valid groups = %s\n", strings.Join(groups, ", "))
+		}
+		if len(s.HostsAllow) > 0 {
+			fmt.Fprintf(&b, "   hosts allow = %s\n", strings.Join(s.HostsAllow, " "))
+		}
+		if s.RecycleBin {
+			b.WriteString("   vfs objects = recycle\n   recycle:repository = .recycle\n   recycle:keeptree = yes\n   recycle:versions = yes\n")
+		}
+		if s.TimeMachine {
+			b.WriteString("   time machine = yes\n")
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// RenderExports returns the content of /etc/exports.d/yubeos.exports.
+func RenderExports(list []Share) string {
+	active := make([]Share, 0, len(list))
+	for _, s := range list {
+		if s.Enabled && s.Protocol == "nfs" {
+			active = append(active, s)
+		}
+	}
+	sort.Slice(active, func(i, j int) bool { return strings.ToLower(active[i].Name) < strings.ToLower(active[j].Name) })
+	var b strings.Builder
+	b.WriteString("# Managed by Yubeos — do not edit by hand.\n")
+	for _, s := range active {
+		hosts := s.HostsAllow
+		if len(hosts) == 0 {
+			hosts = []string{"*"}
+		}
+		opts := []string{"sync", "no_subtree_check", "root_squash"}
+		if s.ReadOnly {
+			opts = append([]string{"ro"}, opts...)
+		} else {
+			opts = append([]string{"rw"}, opts...)
+		}
+		fmt.Fprintf(&b, "%s %s(%s) # %s\n", s.Path, strings.Join(hosts, " "), strings.Join(opts, ","), s.Name)
+	}
+	return b.String()
+}
+
+func yesNo(v bool) string {
+	if v {
+		return "yes"
+	}
+	return "no"
+}
+
+// sanitize strips characters that could break out of a Samba value.
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == '\n' || r == '\r' || r == '#' || r == ';' {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+// Hash fingerprints a rendered configuration for drift detection.
+func Hash(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
+// DriftState is the comparison between the rendered and the installed configuration.
+type DriftState struct {
+	Protocol  string `json:"protocol"`
+	State     string `json:"state"` // in-sync | drift | not-applied | unavailable
+	Installed string `json:"installedHash,omitempty"`
+	Desired   string `json:"desiredHash"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// Applier installs a rendered configuration and reports the hash of the installed one. The production
+// implementation goes through yubeos-priv (testparm validation before replacement).
+type Applier interface {
+	Apply(ctx context.Context, protocol, content string) error
+	Current(ctx context.Context, protocol string) (hash string, err error)
+}
+
+// Status computes drift for both protocols.
+func Status(ctx context.Context, a Applier, list []Share) []DriftState {
+	out := []DriftState{}
+	for _, p := range []struct {
+		name    string
+		content string
+	}{{"smb", RenderSamba(list)}, {"nfs", RenderExports(list)}} {
+		st := DriftState{Protocol: p.name, Desired: Hash(p.content)}
+		if a == nil {
+			st.State = "unavailable"
+			out = append(out, st)
+			continue
+		}
+		cur, err := a.Current(ctx, p.name)
+		switch {
+		case err != nil:
+			st.State = "unavailable"
+			st.Detail = err.Error()
+		case cur == "":
+			st.State = "not-applied"
+		default:
+			st.Installed = cur
+			if st.Installed == st.Desired {
+				st.State = "in-sync"
+			} else {
+				st.State = "drift"
+			}
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// ApplyAll renders and installs both configurations.
+func ApplyAll(ctx context.Context, a Applier, list []Share) error {
+	if a == nil {
+		return errors.New("shares: no applier configured")
+	}
+	if err := a.Apply(ctx, "smb", RenderSamba(list)); err != nil {
+		return fmt.Errorf("samba: %w", err)
+	}
+	if err := a.Apply(ctx, "nfs", RenderExports(list)); err != nil {
+		return fmt.Errorf("nfs: %w", err)
+	}
+	return nil
+}

@@ -7,7 +7,8 @@ import { authErrorMessage } from "../auth/messages";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import {
-  changePassword, getFactors, getRemoteStatus, listDevices, passkeyRemove, regenerateRecoveryCodes, revokeAllDevices, revokeDevice, setLockdown, totpRemove,
+  changePassword, createApiToken, getFactors, getRemoteStatus, listApiTokens, listDevices, passkeyRemove, regenerateRecoveryCodes,
+  revokeAllDevices, revokeApiToken, revokeDevice, setLockdown, totpRemove, type ApiTokenCreated,
 } from "../lib/api";
 import { getLang, useT } from "../i18n";
 import styles from "./Page.module.css";
@@ -35,6 +36,7 @@ export function SecurityPage() {
         <FactorsCard />
         <DevicesCard />
         <PasswordCard />
+        <TokensCard />
         {me.data?.role === "admin" && <RemoteCard />}
       </div>
     </StepUpProvider>
@@ -173,6 +175,74 @@ function PasswordCard() {
           <input id={`${uid}-a`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></div>
         <div className={styles.row}><button type="submit" className={styles.button} disabled={busy || !cur || !next}>{t("sec.changePassword")}</button></div>
       </form>
+    </Card>
+  );
+}
+
+/** API tokens (TD-021): bearer credentials for scripts, created behind step-up and shown exactly once. */
+function TokensCard() {
+  const t = useT();
+  const qc = useQueryClient();
+  const stepUp = useStepUp();
+  const q = useQuery({ queryKey: ["api-tokens"], queryFn: ({ signal }) => listApiTokens(signal) });
+  const [name, setName] = useState("");
+  const [days, setDays] = useState(30);
+  const [created, setCreated] = useState<ApiTokenCreated | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["api-tokens"] });
+
+  const create = async () => {
+    setBusy(true); setError("");
+    try {
+      const tok = await stepUp(() => createApiToken(name.trim(), ["read"], days));
+      setCreated(tok); setName(""); refresh();
+    } catch (e) {
+      if (!(e instanceof Error && e.message === "cancelled")) setError(authErrorMessage(e));
+    } finally { setBusy(false); }
+  };
+  const revoke = async (id: string) => {
+    setError("");
+    try { await stepUp(() => revokeApiToken(id)); refresh(); }
+    catch (e) { if (!(e instanceof Error && e.message === "cancelled")) setError(authErrorMessage(e)); }
+  };
+
+  return (
+    <Card title={t("tokens.title")} hint={t("tokens.intro")}>
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      {created && (
+        <div className={styles.panel}>
+          <b>{t("tokens.created")}</b>
+          <code>{created.token}</code>
+          <span className={styles.muted}>{t("tokens.copyHint")}</span>
+        </div>
+      )}
+      {q.isPending && <p className={styles.hint}>{t("sec.loading")}</p>}
+      {q.isError && <p className={styles.error}>{t("tokens.loadFailed")}</p>}
+      {q.data && q.data.length === 0 && <p className={styles.muted}>{t("tokens.empty")}</p>}
+      <ul className={styles.list}>
+        {(q.data ?? []).map((tok) => (
+          <li key={tok.id} className={styles.item}>
+            <div className={styles.grow}>
+              <b>{tok.name}</b>
+              <span className={styles.muted}>
+                {tok.scopes.join(", ")} · {t("tokens.expires", { when: fmt(tok.expiresAt) })}
+                {tok.lastUsedAt ? ` · ${t("tokens.lastUsed", { when: fmt(tok.lastUsedAt) })}` : ""}
+              </span>
+            </div>
+            <button type="button" className={styles.danger} onClick={() => void revoke(tok.id)}>{t("tokens.revoke")}</button>
+          </li>
+        ))}
+      </ul>
+      <div className={styles.row}>
+        <input aria-label={t("tokens.name")} placeholder={t("tokens.name")} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+        <select aria-label={t("tokens.expires", { when: "" })} value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          {[7, 30, 90, 365].map((d) => <option key={d} value={d}>{d} d</option>)}
+        </select>
+        <button type="button" className={styles.button} disabled={busy || name.trim().length < 2} onClick={() => void create()}>
+          {t("tokens.create")}
+        </button>
+      </div>
     </Card>
   );
 }

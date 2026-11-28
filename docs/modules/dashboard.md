@@ -76,3 +76,10 @@ Loading skeleton · Live · Reconnecting (frozen charts + banner) · Provider un
 - Providers (`internal/metrics/*.go`): CPU, memory, network, disks, NVIDIA GPU and RAPL power each run in their own collector goroutine and write into a one-hour in-memory store; `--demo` uses a deterministic mock provider.
 - History: the store answers up to one hour; per-minute min/avg/max rows in `metrics_rollup` (30 days, written by `Rollup`) answer 24h/7d/30d, never finer than one minute.
 - Live: `GET /ws/metrics` pushes `{t,v}` frames (see ADR-0019); the UI falls back to polling `/metrics/snapshot` when the socket fails.
+
+### Phase 2d: persisted card order
+
+- Card ids are stable and derived from device identity: `cpu:<id>`, `gpu:<id>`, `net:<id>`, plus the singletons `ram`, `disks` and `system`.
+- The order lives in the user's `Preferences.dashboardLayout` (`PUT /me/preferences`), validated server-side: at most 40 ids matching `^[a-z][a-z0-9]{0,15}(:[A-Za-z0-9_.-]{1,64})?$`, no duplicates, empty = default order.
+- The dashboard sorts known cards by their index in that list and appends unknown ones (a new disk, a card type added later) at the end, so a saved layout never hides a device.
+- Dragging is plain HTML5 drag and drop on a wrapper slot: no library, keyboard users keep the default order, and the order is written through the same debounced preference push as theme and language.

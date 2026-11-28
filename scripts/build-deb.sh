@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Builds the .deb from the binaries in dist/ and the files under packaging/.
+# Usage: scripts/build-deb.sh [--skip-build]   (or `make deb`)
+# Environment: VERSION (default: git describe), ARCH (default: amd64), OUT (default: dist).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+skip_build=0
+[[ "${1:-}" == "--skip-build" ]] && skip_build=1
+
+version=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)}
+version=${version#v}
+# Debian versions allow ~ for pre-releases and + for build metadata; drop anything else (e.g. "-dirty").
+version=$(printf '%s' "$version" | sed -e 's/-dirty$/+dirty/' -e 's/[^A-Za-z0-9.+~]/./g')
+# Debian requires a leading digit: untagged builds become 0.0.0+<describe>.
+[[ "$version" =~ ^[0-9] ]] || version="0.0.0+$version"
+arch=${ARCH:-amd64}
+out=${OUT:-$root/dist}
+pkg=yubeos
+stage="$out/deb/${pkg}_${version}_${arch}"
+
+command -v dpkg-deb >/dev/null || { echo "build-deb: dpkg-deb not found (apt install dpkg-dev)" >&2; exit 1; }
+
+if [[ $skip_build -eq 0 ]]; then
+  make --no-print-directory build
+fi
+for bin in yubeosd yubeos-priv yubeosctl; do
+  [[ -x "$out/$bin" ]] || { echo "build-deb: $out/$bin missing; run make build" >&2; exit 1; }
+done
+
+rm -rf "$out/deb"
+install -d "$stage/DEBIAN" \
+  "$stage/usr/sbin" "$stage/usr/bin" "$stage/usr/libexec/yubeos" \
+  "$stage/usr/lib/systemd/system" "$stage/usr/lib/sysusers.d" \
+  "$stage/etc/yubeos" "$stage/etc/apparmor.d" \
+  "$stage/usr/share/doc/$pkg"
+
+install -m 0755 "$out/yubeosd" "$stage/usr/sbin/yubeosd"
+install -m 0755 "$out/yubeosctl" "$stage/usr/bin/yubeosctl"
+install -m 0755 "$out/yubeos-priv" "$stage/usr/libexec/yubeos/yubeos-priv"
+install -m 0644 packaging/systemd/yubeosd.service packaging/systemd/yubeos-priv.service "$stage/usr/lib/systemd/system/"
+install -m 0644 packaging/sysusers.d/yubeos.conf "$stage/usr/lib/sysusers.d/yubeos.conf"
+install -m 0640 packaging/config/config.example.yaml "$stage/etc/yubeos/config.yaml"
+install -m 0644 packaging/apparmor/usr.libexec.yubeos.yubeos-priv "$stage/etc/apparmor.d/usr.libexec.yubeos.yubeos-priv"
+install -m 0644 packaging/deb/copyright "$stage/usr/share/doc/$pkg/copyright"
+gzip -9c CHANGELOG.md > "$stage/usr/share/doc/$pkg/changelog.gz"
+chmod 0644 "$stage/usr/share/doc/$pkg/changelog.gz"
+
+cat > "$stage/DEBIAN/control" <<EOF
+Package: $pkg
+Version: $version
+Architecture: $arch
+Maintainer: Yubeos maintainers <maintainers@yubeos.invalid>
+Section: admin
+Priority: optional
+Depends: libc6 (>= 2.36), ca-certificates
+Recommends: zfsutils-linux, samba, nfs-kernel-server, docker.io | docker-ce
+Suggests: smartmontools, apparmor, fail2ban
+Installed-Size: $(du -sk "$stage/usr" | cut -f1)
+Homepage: https://github.com/serpis172/Yubeos
+Description: web-managed homelab and NAS control plane
+ Yubeos turns a stock Ubuntu Server or Debian install into a managed
+ home server: dashboard, file explorer, ZFS disk manager, SMB/NFS sharing,
+ browser terminal, container add-ons and ranked repository/paper feeds.
+ .
+ The web daemon runs unprivileged; root actions go through a small typed
+ helper (yubeos-priv) with an allow-listed method registry.
+EOF
+
+cat > "$stage/DEBIAN/conffiles" <<'EOF'
+/etc/yubeos/config.yaml
+EOF
+
+cat > "$stage/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+  systemd-sysusers /usr/lib/sysusers.d/yubeos.conf >/dev/null 2>&1 || true
+  if [ -f /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv ] && command -v apparmor_parser >/dev/null 2>&1; then
+    apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv || \
+      echo "yubeos: AppArmor profile not loaded; check 'dmesg' (the helper still runs confined by systemd)" >&2
+  fi
+  systemctl daemon-reload || true
+  systemctl enable --now yubeos-priv.service yubeosd.service || true
+fi
+exit 0
+EOF
+
+cat > "$stage/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; then
+  systemctl stop yubeosd.service yubeos-priv.service 2>/dev/null || true
+fi
+exit 0
+EOF
+
+cat > "$stage/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "purge" ]; then
+  rm -rf /var/lib/yubeos /var/lib/yubeos-priv
+fi
+systemctl daemon-reload 2>/dev/null || true
+exit 0
+EOF
+chmod 0755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/prerm" "$stage/DEBIAN/postrm"
+
+# Deterministic output: fixed mtimes and no owner leakage from the build user.
+find "$stage" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-0}" {} +
+dpkg-deb --root-owner-group -Zxz --build "$stage" "$out/${pkg}_${version}_${arch}.deb"
+echo "build-deb: wrote $out/${pkg}_${version}_${arch}.deb"

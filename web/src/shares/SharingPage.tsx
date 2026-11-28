@@ -1,0 +1,108 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useT } from "../i18n";
+import { ApiError, applyShares, createShare, deleteShare, getFileRoots, listShares, type Share } from "../lib/api";
+import styles from "../pages/Page.module.css";
+
+/** Sharing (docs/modules/storage.md §5, Phase 6): SMB/NFS shares, rendered configuration and drift. */
+export function SharingPage() {
+  const t = useT();
+  const qc = useQueryClient();
+  const shares = useQuery({ queryKey: ["shares"], queryFn: ({ signal }) => listShares(signal) });
+  const roots = useQuery({ queryKey: ["file-roots"], queryFn: ({ signal }) => getFileRoots(signal) });
+  const [name, setName] = useState("");
+  const [path, setPath] = useState("");
+  const [protocol, setProtocol] = useState<"smb" | "nfs">("smb");
+  const [readOnly, setReadOnly] = useState(true);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => { document.title = `${t("sharing.title")} · Yubeos`; }, [t]);
+  useEffect(() => {
+    if (!path && roots.data?.roots.length) setPath(roots.data.roots[0]!.path);
+  }, [path, roots.data]);
+
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["shares"] });
+  const create = async () => {
+    setBusy(true); setError("");
+    try {
+      const s: Share = { name, path, protocol, readOnly, browseable: true, guestOk: false, timeMachine: false,
+        recycleBin: protocol === "smb", validUsers: [], validGroups: [], hostsAllow: [], enabled: true };
+      await createShare(s);
+      setName("");
+      refresh();
+    } catch (e) { setError(e instanceof ApiError ? e.message : t("sharing.loadFailed")); }
+    finally { setBusy(false); }
+  };
+  const apply = async () => {
+    setBusy(true); setError("");
+    try { await applyShares(); refresh(); } catch (e) { setError(e instanceof ApiError ? e.message : t("sharing.loadFailed")); }
+    finally { setBusy(false); }
+  };
+
+  const driftLabel = (state: string): string => {
+    switch (state) {
+      case "in-sync": return t("sharing.inSync");
+      case "drift": return t("sharing.drift");
+      case "not-applied": return t("sharing.notApplied");
+      default: return state;
+    }
+  };
+
+  return (
+    <section className={styles.page}>
+      <h1>{t("sharing.title")}</h1>
+      <p className={styles.hint}>{t("sharing.intro")}</p>
+
+      {shares.data && (
+        <div className={styles.row}>
+          {(shares.data.drift ?? []).map((d) => (
+            <span key={d.protocol} className={`${styles.pill} ${d.state === "in-sync" ? styles.ok : styles.warn}`}>
+              {(d.protocol ?? "").toUpperCase()}: {driftLabel(d.state ?? "")}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      {shares.isError && <p className={styles.error} role="alert">{t("sharing.loadFailed")}</p>}
+      {shares.data?.items.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("sharing.empty")}</p></div>}
+
+      <ul className={styles.list}>
+        {(shares.data?.items ?? []).map((s) => (
+          <li key={s.id} className={styles.item}>
+            <div className={styles.grow}>
+              <strong>{s.name}</strong>
+              <span className={styles.muted}>{s.protocol.toUpperCase()} · {s.path}{s.readOnly ? " · " + t("sharing.readOnly") : ""}</span>
+            </div>
+            <button
+              className={styles.link}
+              onClick={() => void deleteShare(s.id ?? "").then(refresh).catch(() => setError(t("sharing.loadFailed")))}
+            >
+              {t("sharing.delete")}
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <div className={styles.card}>
+        <h2>{t("sharing.create")}</h2>
+        <div className={styles.row}>
+          <label>{t("sharing.name")} <input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} /></label>
+          <label>{t("sharing.protocol")}
+            <select value={protocol} onChange={(e) => setProtocol(e.target.value as "smb" | "nfs")}>
+              <option value="smb">SMB</option>
+              <option value="nfs">NFS</option>
+            </select>
+          </label>
+        </div>
+        <label>{t("sharing.path")} <input value={path} onChange={(e) => setPath(e.target.value)} /></label>
+        <label><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> {t("sharing.readOnly")}</label>
+        <div className={styles.row}>
+          <button className={styles.button} disabled={busy || !name || !path} onClick={() => void create()}>{t("sharing.create")}</button>
+          <button className={styles.secondary} disabled={busy} onClick={() => void apply()}>{t("sharing.apply")}</button>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -25,11 +25,15 @@ import (
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
+	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/identity"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/prefs"
 	"github.com/serpis172/Yubeos/internal/priv"
+	"github.com/serpis172/Yubeos/internal/repopapers"
+	"github.com/serpis172/Yubeos/internal/shares"
+	"github.com/serpis172/Yubeos/internal/storage"
 	"github.com/serpis172/Yubeos/internal/terminal"
 	"github.com/serpis172/Yubeos/internal/tlsutil"
 	"github.com/serpis172/Yubeos/internal/version"
@@ -132,9 +136,13 @@ func run(args []string, environ []string) int {
 		log.Error("network settings", "err", err)
 		return 1
 	}
-	var authSvc *auth.Service
+	var (
+		authSvc *auth.Service
+		tokens  *auth.Tokens // API bearer tokens (nil in --demo: nothing to authenticate against)
+	)
 	if !*demo { // demo mode has its own fake principal and no login
 		authSvc = newAuthService(cfg, database, priv.NewClient(*privSocket), log)
+		tokens = &auth.Tokens{DB: database.DB, Clk: clock.Real{}}
 		go purgeLoop(ctx, authSvc, log)
 	}
 
@@ -176,8 +184,71 @@ func run(args []string, environ []string) int {
 	go termSvc.Run(ctx)
 	defer termSvc.Close()
 
+	// File Explorer: real roots in production, a seeded temporary tree in --demo.
+	var fileSvc *files.Service
+	if *demo {
+		demoFiles := filepath.Join(state, "demo-files")
+		if err := os.MkdirAll(demoFiles, 0o755); err != nil {
+			log.Error("demo files", "err", err)
+			return 1
+		}
+		if fileSvc, err = files.Demo(demoFiles); err != nil {
+			log.Error("demo files", "err", err)
+			return 1
+		}
+	} else {
+		fileSvc = files.New(cfg.Files.Roots, cfg.Files.FollowSymlinks)
+	}
+
+	// Disk Manager: ZFS through the shell in production, deterministic fixtures in --demo.
+	var storageSvc *storage.Service
+	if *demo {
+		storageSvc = &storage.Service{B: storage.NewMock(), Meta: &storage.MetaMem{}, Plans: storage.NewPlans()}
+	} else {
+		runner := storage.ExecRunner{}
+		sysfs := storage.SysFS{SMART: runner}
+		storageSvc = &storage.Service{
+			B:     storage.ZFS{Run: runner, DisksFn: sysfs.Disks},
+			Meta:  storage.MetaDB{SQL: database.DB},
+			Plans: storage.NewPlans(),
+		}
+	}
+
+	// Sharing: rendered Samba/NFS configuration applied through the helper; in-memory in --demo.
+	var shareSvc *shares.Service
+	if *demo {
+		shareSvc = &shares.Service{Store: &shares.Mem{}, Applier: &shares.MemoryApplier{}, Roots: cfg.Files.Roots}
+		shareSvc.SeedDemo(ctx)
+	} else {
+		shareSvc = &shares.Service{Store: shares.DB{SQL: database.DB},
+			Applier: shares.PrivApplier{Caller: priv.NewClient(*privSocket)}, Roots: cfg.Files.Roots}
+	}
+
+	// Repo-Papers: deterministic ranking over cached data; --demo uses fixtures so it works offline.
+	var rpSvc *repopapers.Service
+	if *demo {
+		rpSvc = &repopapers.Service{Store: repopapers.NewMem(), Src: repopapers.Demo{}}
+	} else {
+		token := ""
+		if cfg.RepoPapers.GithubTokenFile != "" {
+			if b, err := os.ReadFile(cfg.RepoPapers.GithubTokenFile); err == nil {
+				token = strings.TrimSpace(string(b))
+			} else {
+				log.Warn("github token file not readable", "path", cfg.RepoPapers.GithubTokenFile, "err", err)
+			}
+		}
+		rpSvc = &repopapers.Service{Store: repopapers.DB{SQL: database.DB}, Src: &repopapers.HTTP{Token: token}}
+		go rpRefreshLoop(ctx, rpSvc, log)
+	}
+
+	// Add-on catalogue + lifecycle: Docker work happens in the helper; in --demo everything is recorded locally.
+	addonMgr := &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
+	addonCatalog := &addons.CatalogClient{DB: database.DB}
+
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
-		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, LockdownFile: filepath.Join(state, "lockdown")})
+		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
+		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,
+		LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           handler,
@@ -288,9 +359,26 @@ func newAuthService(cfg config.Config, d *db.DB, p priv.Caller, log *slog.Logger
 			IdleLocal: idle, IdleRemote: time.Duration(cfg.Auth.RemoteIdleMinutes) * time.Minute,
 			MaxAge: time.Duration(cfg.Auth.SessionMaxHours) * time.Hour}),
 		Throttle: auth.NewThrottle(d, clock.Real{}, auth.ThrottleConfig{
-			LockoutThreshold: cfg.Auth.LockoutThreshold, LockoutDuration: time.Duration(cfg.Auth.LockoutMinutes) * time.Minute}),
+			LockoutThreshold: cfg.Auth.LockoutThreshold, LockoutDuration: time.Duration(cfg.Auth.LockoutMinutes) * time.Minute,
+			GlobalWindow: time.Duration(cfg.Auth.GlobalFailureWindowMinutes) * time.Minute, GlobalMaxFailures: cfg.Auth.GlobalFailureLimit}),
 		Audit: audit.New(d, clock.Real{}, log), Clock: clock.Real{}, Log: log,
 	})
+}
+
+// rpRefreshLoop refreshes Repo-Papers sources every 6 hours (docs/modules/repo-papers.md §5).
+func rpRefreshLoop(ctx context.Context, s *repopapers.Service, log *slog.Logger) {
+	t := time.NewTicker(6 * time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.Refresh(ctx); err != nil {
+				log.Warn("repo-papers refresh incomplete", "err", err)
+			}
+		}
+	}
 }
 
 // purgeLoop removes expired sessions and old throttling records every 10 minutes.

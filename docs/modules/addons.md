@@ -95,3 +95,12 @@ The read-only slice ships before the lifecycle (install/update/rollback, tickete
 2. Removing an add-on never deletes data without the explicit step-up option.
 3. Manifest fuzz/negative tests: path traversal in `compose:`, oversized fields, unknown permissions → rejected with precise errors.
 4. Dashboard and Files remain responsive during an image pull.
+
+## 6c. Implemented lifecycle and catalogue
+
+- **Manifest (`internal/addons/manifest.go`):** loads `addon.yaml` and validates it with `schemas/addon.schema.json` semantics (id pattern, version, image pinning, ports, volumes constrained to `/var/lib/yubeos/addons/<id>`, declared permissions, health check). Unknown permission names are an error, not a warning.
+- **Catalogue (`catalog.go`):** merges the local catalogue directory with the signed catalogue document, attaches `installed` and the installed version, supports `q`/`category` filters and keeps the list usable when the network or signature check fails (only the cached entries are served).
+- **Lifecycle (`lifecycle.go` + `internal/privd/compose_lifecycle.go`):** the helper accepts exactly `install`, `start`, `stop`, `restart`, `update`, `remove`; the compose project directory must resolve inside `/var/lib/yubeos/addons`, the compose file is generated from the validated manifest, and `docker compose` runs with a fixed argv (no shell). `remove` keeps the data directory unless `deleteData=1`, which also requires step-up.
+- **Permission review:** the manifest preview lists declared permissions; the first install without `acceptPermissions` is refused with `422` and the UI asks for explicit confirmation before retrying — no add-on gets capabilities from a silent default.
+- **API/UI:** `GET /addons/catalog`, `GET /addons/{id}/manifest`, `POST /addons/{id}/action`, `DELETE /addons/{id}?deleteData=`; `/addons` shows installed add-ons with start/stop/remove and the catalogue with install.
+- **Not verified here:** Docker is unavailable in the build environment, so the compose argv and state transitions are unit-tested against a fake runner (TD-038). The isolated subdomain proxy is still open (TD-006).

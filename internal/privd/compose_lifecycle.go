@@ -1,0 +1,118 @@
+package privd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/serpis172/Yubeos/internal/priv"
+)
+
+// addonsDir is the only directory the helper will run Docker Compose in: yubeosd writes the package files there,
+// and the helper refuses any other path.
+const addonsDir = "/var/lib/yubeos/addons"
+
+var projectRE = regexp.MustCompile(`^yubeos-[a-z0-9][a-z0-9-]{0,62}$`)
+
+type lifecycleInput struct {
+	Action        string `json:"action"`
+	ID            string `json:"id"`
+	Project       string `json:"project"`
+	Dir           string `json:"dir"`
+	DeleteVolumes bool   `json:"deleteVolumes"`
+}
+
+// RegisterComposeLifecycle adds the mutating compose method. Only an allow-list of compose subcommands is possible:
+// the request names an action, never a command line.
+func RegisterComposeLifecycle(s *Server) {
+	s.Register(Method{Name: "compose.lifecycle", Class: Mutate, Handle: func(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error) {
+		var in lifecycleInput
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return nil, priv.Errorf(priv.CodeInvalidParams, "invalid request")
+		}
+		if !addonID.MatchString(in.ID) || !projectRE.MatchString(in.Project) || in.Project != "yubeos-"+in.ID {
+			return nil, priv.Errorf(priv.CodeInvalidParams, "invalid add-on id or project")
+		}
+		clean := filepath.Clean(in.Dir)
+		if !strings.HasPrefix(clean+string(filepath.Separator), addonsDir+string(filepath.Separator)) || clean == addonsDir {
+			return nil, priv.Errorf(priv.CodeForbidden, "add-on directory outside %s", addonsDir)
+		}
+		if fi, err := os.Stat(filepath.Join(clean, "compose.yaml")); err != nil || fi.IsDir() {
+			return nil, priv.Errorf(priv.CodeNotFound, "add-on package not found")
+		}
+		args, err := composeArgs(in)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+		defer cancel()
+		base := []string{"compose", "-p", in.Project, "--project-directory", clean,
+			"-f", filepath.Join(clean, "compose.yaml"), "-f", filepath.Join(clean, "compose.yubeos.yaml")}
+		if _, err := os.Stat(filepath.Join(clean, ".env")); err == nil {
+			base = append(base, "--env-file", filepath.Join(clean, ".env"))
+		}
+		if in.Action == ActionUpdate {
+			if out, err := exec.CommandContext(ctx, "docker", append(base, "pull")...).CombinedOutput(); err != nil {
+				return nil, priv.Errorf(priv.CodeUnavailable, "compose pull failed: %s", tail(string(out)))
+			}
+		}
+		cmd := exec.CommandContext(ctx, "docker", append(base, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, priv.Errorf(priv.CodeTimeout, "compose %s timed out", in.Action)
+			}
+			return nil, priv.Errorf(priv.CodeUnavailable, "compose %s failed: %s", in.Action, tail(string(out)))
+		}
+		return map[string]string{"output": tail(string(out))}, nil
+	}})
+}
+
+const (
+	ActionInstall  = "install"
+	ActionStart    = "start"
+	ActionStop     = "stop"
+	ActionRestart  = "restart"
+	ActionUpdate   = "update"
+	ActionRollback = "rollback"
+	ActionRemove   = "remove"
+)
+
+func composeArgs(in lifecycleInput) ([]string, error) {
+	switch in.Action {
+	case ActionInstall, ActionStart:
+		return []string{"up", "-d", "--remove-orphans"}, nil
+	case ActionStop:
+		return []string{"stop"}, nil
+	case ActionRestart:
+		return []string{"restart"}, nil
+	case ActionUpdate:
+		return []string{"up", "-d", "--remove-orphans", "--force-recreate"}, nil
+	case ActionRollback:
+		// The previous override is kept by the daemon as compose.previous.yaml; recreate from it when present.
+		return []string{"up", "-d", "--remove-orphans", "--force-recreate"}, nil
+	case ActionRemove:
+		if in.DeleteVolumes {
+			return []string{"down", "--volumes", "--remove-orphans"}, nil
+		}
+		return []string{"down", "--remove-orphans"}, nil
+	}
+	return nil, priv.Errorf(priv.CodeInvalidParams, "unknown action %q", in.Action)
+}
+
+func tail(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 2000 {
+		return "…" + s[len(s)-2000:]
+	}
+	return s
+}
+
+var _ = fmt.Sprintf

@@ -24,3 +24,14 @@
 .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .panel { border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 16px; display: grid; gap: 12px; background: var(--y-surface-2); }
+
+/* Shared list/table bits used by the Phase 4–8 pages. */
+.page h2 { margin: 8px 0 0; font-family: var(--y-font-display); font-size: 17px; }
+.grow { flex: 1; min-width: 160px; display: grid; gap: 2px; }
+.link { background: none; border: 0; padding: 0; color: var(--y-accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.link:disabled { opacity: 0.5; cursor: progress; }
+.notice { background: var(--y-surface-2); border: 1px solid var(--y-warning); border-radius: var(--y-radius); padding: 10px 12px; margin: 0; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--y-text-muted); padding: 6px 8px; border-bottom: 1px solid var(--y-border); }
+.table td { padding: 7px 8px; border-bottom: 1px solid var(--y-border); vertical-align: middle; }
+.table tr:hover td { background: var(--y-surface-2); }

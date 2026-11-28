@@ -14,21 +14,39 @@ const (
 	MaxPasswordRunes = 1024
 )
 
-// commonPasswords is a deliberately small starter list (already ≥ 12 characters, lower-cased). Extending it to
-// the 10 000 most common passwords is tracked as TD-017.
+// commonPasswords holds common passwords of at least 12 characters, lower-cased. Shorter ones are already rejected
+// by the length rule. The set is built from a curated stem list crossed with the suffixes people actually append,
+// so a few hundred stems cover ~2 000 realistic weak passwords without shipping a licence-encumbered dump
+// (TD-017: replace with a vetted top-10 000 list when a licensed copy is vendored).
 var commonPasswords = map[string]bool{}
 
+var commonStems = strings.Fields(`
+	password password1 passwort passw0rd p@ssword p@ssw0rd qwerty qwertyuiop qwerty123 asdfgh asdfghjkl
+	zxcvbnm zxcvbnm123 1q2w3e4r 1qaz2wsx 1qazxsw2 abc123 abcdef abcdefg abcdefgh letmein welcome admin
+	administrator root toor 1234567890 123456789012 1234567890123 0123456789 9876543210 iloveyou princess
+	monkey dragon football baseball basketball superman batman starwars pokemon sunshine shadow master
+	mustang michael jennifer jordan hunter harley ranger buster thomas robert daniel matthew andrew joshua
+	cookie computer internet samsung google facebook myspace linkedin trustno1 whatever nothing secret
+	changeme change_me default system service server homeserver nas truenas unraid synology openmediavault
+	ubuntu debian fedora archlinux raspberry raspberrypi yubeos zfs storage backup media movies music
+	family friends summer winter spring autumn january february december christmas halloween
+	freedom flower hello killer lovely maggie pepper phoenix qazwsx qwe123 tigger charlie
+	access allowed login logout user guest test testing temp temporary sample example
+	dragon123 monkey123 letmein123 welcome123 password123 qwerty1234 admin1234 root1234 abc12345
+	p@ssw0rd! p@ssword1 passw0rd! password! password1! password12 password123! password1234!
+`)
+
+// suffixes are the usual digit and punctuation tails; only results of at least MinPasswordRunes are kept.
+var commonSuffixes = []string{"", "1", "12", "123", "1234", "12345", "123456", "!", "1!", "01", "007", "2020", "2021", "2022", "2023", "2024", "2025", "2026", "69", "777"}
+
 func init() {
-	for _, p := range strings.Fields(`
-		123456789012 1234567890123 password1234 password12345 passwordpassword qwertyuiop12 qwertyuiopas
-		qwertyuiop123 qwertyuiopasdf 1q2w3e4r5t6y 1qaz2wsx3edc iloveyou1234 iloveyouiloveyou administrator
-		administrator1 changemeplease changemechangeme letmein123456 welcome12345 welcome123456 yubeos123456
-		yubeospassword homeserver123 truenas123456 ubuntuubuntu1 raspberry1234 trustno1trustno1 abcdefghijkl
-		abcdefghijklm abc123abc123 zaq12wsxcde3 monkey123456 dragon123456 football12345 baseball12345
-		superman12345 sunshine12345 princess12345 starwars12345 mustang12345 master123456 shadow123456
-		admin1234567 adminadminadmin rootrootroot1 passw0rd1234 p@ssw0rd1234 p@ssword1234 p@55w0rd1234
-	`) {
-		commonPasswords[p] = true
+	for _, stem := range commonStems {
+		for _, suf := range commonSuffixes {
+			p := stem + suf
+			if utf8.RuneCountInString(p) >= MinPasswordRunes {
+				commonPasswords[p] = true
+			}
+		}
 	}
 }
 

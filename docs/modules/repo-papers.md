@@ -92,3 +92,14 @@ For windows ≤ 30 d citations are sparse, so the effective weights are renormal
 3. Rate-limit simulation: Yubeos stops before exhausting the GitHub budget and resumes after reset.
 4. Adding a topic changes lists on next refresh without restart; hidden/saved items persist per user.
 5. Score breakdown matches recomputation from stored inputs.
+
+## 8. As-built notes (Phase 8)
+
+- **Snapshots:** each refresh stores `(source, item, captured_at, stars|upvotes|citations)` rows; rankings are computed from those snapshots at read time, so a ranking change is explainable by data, not by a scoring run.
+- **Ranking (`ranking.go`):** repository score = star growth over the window (log-dampened) × recency × topic match, with a fixed, documented weight table; when there is no earlier snapshot the item is marked `estimated` and ranked by absolute stars so a fresh install still shows something. Papers use venue tier (peer-reviewed first), citations/upvotes and recency.
+- **Cold start:** a fresh database triggers one refresh in the background at startup; requests never wait for the network and read the offline cache instead.
+- **Sources:** GitHub (search + repo metadata), arXiv (Atom API) and Hugging Face papers; each parser is a pure function with fixtures, and a source failure is recorded per source without emptying the list.
+- **Scheduler:** `rpRefreshLoop` runs every 6 h with jitter, one refresh at a time, respecting the per-source minimum interval; the admin `POST /repopapers/refresh` schedules the same job.
+- **State and filters:** `saved`, `hidden`, `read` per user and item; `hidden` items are filtered server-side. Topics come from the topic table and are matched against repository topics and paper categories.
+- **UI:** `/repo-papers` — Repositories/Papers tabs, 7d/30d/90d/180d windows, topic selector, score pills, star-growth labels, save/hide, abstracts in a disclosure, "estimated" markers.
+- **Not verified here:** live-network quality and rate-limit behaviour are untested in this environment (TD-008); the admin Sources page is still minimal.

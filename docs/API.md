@@ -60,8 +60,8 @@ Login responses never reveal whether a username exists. Problem codes added: `en
 | GET | `/metrics/snapshot` | latest value of every series |
 | GET | `/metrics/history?series=a,b&range=5m|1h|24h|7d|30d&step=` | ring (≤ 1 h) or rollups |
 | WS | `/ws/metrics?series=…` | first frame = snapshot, then one `{t, v:{key:number}}` per round; `{dropped:n}` when the client was too slow. `series` = comma list of keys or `prefix.*` (empty = all). Same-origin only; 8 connections per user |
-| GET | `/me/preferences` | the user's theme, language, units, custom themes (defaults, `updatedAt: 0`, when never saved) |
-| PUT | `/me/preferences` | replace them (validated, ≤ 128 KiB; 422 on invalid) |
+| GET | `/me/preferences` | the user's theme, language, units, custom themes and dashboard card order (defaults, `updatedAt: 0`, when never saved) |
+| PUT | `/me/preferences` | replace them (validated, ≤ 128 KiB; 422 on invalid; `dashboardLayout` ≤ 40 card ids, no duplicates) |
 
 ### Storage
 | Method | Path | Notes |
@@ -75,8 +75,8 @@ Login responses never reveal whether a username exists. Problem codes added: `en
 | POST | `/storage/pools/{name}:scrub` · `:replace` · `:export` · DELETE | destructive ⇒ step-up |
 | GET/POST/PATCH/DELETE | `/storage/datasets[/{path}]` | |
 | GET/POST/DELETE | `/storage/snapshots[/{name}]` · POST `…:rollback` | |
-| GET/POST/PATCH/DELETE | `/shares[/{id}]` | SMB/NFS definitions |
-| GET | `/shares/status` | service state + connections |
+| GET/POST/PATCH/DELETE | `/shares[/{id}]` | SMB/NFS definitions; `GET /shares` also returns per-protocol drift |
+| POST | `/shares/apply` | render, validate (`testparm`/`exportfs`) and reload; returns the new drift |
 
 ### Files
 | Method | Path | Notes |
@@ -86,7 +86,7 @@ Login responses never reveal whether a username exists. Problem codes added: `en
 | GET | `/files/download?root=&path=` | `Range` supported; `attachment` |
 | POST | `/files/archive` | `{root, paths[]}` → streamed ZIP |
 | PUT | `/files/upload?root=&path=&name=&overwrite=` | raw streaming body |
-| POST | `/files/mkdir` · `/files/rename` · `/files/delete` | |
+| POST | `/files/mkdir` · `/files/rename` · `/files/delete` | implemented as `POST /files/mkdir`, `POST /files/rename`, `DELETE /files?root=&path=&recursive=` |
 
 ### Terminal (implemented in Phase 3)
 | Method | Path | Notes |
@@ -103,7 +103,7 @@ Login responses never reveal whether a username exists. Problem codes added: `en
 | POST | `/addons/catalogs/refresh` · GET/POST/DELETE `/addons/catalogs` | |
 | GET | `/addons` · `/addons/{id}` | installed + status |
 | POST | `/addons` | `{id, version, config, approvals}` → job |
-| POST | `/addons/{id}:start|stop|restart|update` | job |
+| POST | `/addons/{id}/action` | `{action: install|start|stop|restart|update|remove, values, acceptPermissions}` → job |
 | PATCH | `/addons/{id}/config` | |
 | DELETE | `/addons/{id}?deleteData=` | `deleteData=true` ⇒ step-up |
 | GET | `/addons/{id}/logs` | SSE tail |

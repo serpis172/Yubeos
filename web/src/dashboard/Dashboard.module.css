@@ -52,3 +52,10 @@
 @keyframes shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } .gaugeArc, .stack span, .bar span { transition: none; } }
 @media (max-width: 560px) { .disk { grid-template-columns: 1fr; } }
+
+/* Phase 2d: each card sits in a draggable slot that keeps the grid cell's sizing. */
+.slot { display: grid; min-width: 0; cursor: grab; }
+.slot:active { cursor: grabbing; }
+.dragging { opacity: 0.55; }
+
+.muted { color: var(--y-text-muted); font-size: 12px; }

@@ -1,0 +1,229 @@
+package api
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/serpis172/Yubeos/internal/files"
+	"github.com/serpis172/Yubeos/internal/problem"
+)
+
+// File Explorer routes (docs/modules/files.md, Phase 4). Every path is relative to a configured root and every
+// operation runs as the daemon's own account, so the kernel enforces the real permissions.
+func (s *Server) registerFileRoutes(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/files/roots", s.require(RoleUser, s.filesRoots))
+	mux.Handle("GET /api/v1/files/list", s.require(RoleUser, s.filesList))
+	mux.Handle("GET /api/v1/files/stat", s.require(RoleUser, s.filesStat))
+	mux.Handle("GET /api/v1/files/download", s.require(RoleUser, s.filesDownload))
+	mux.Handle("POST /api/v1/files/archive", s.require(RoleUser, s.filesArchive))
+	mux.Handle("PUT /api/v1/files/upload", s.require(RoleUser, s.filesUpload))
+	mux.Handle("POST /api/v1/files/mkdir", s.require(RoleUser, s.filesMkdir))
+	mux.Handle("POST /api/v1/files/rename", s.require(RoleUser, s.filesRename))
+	mux.Handle("DELETE /api/v1/files", s.require(RoleUser, s.filesDelete))
+}
+
+func (s *Server) filesSvc(w http.ResponseWriter, r *http.Request) (*files.Service, bool) {
+	if s.opts.Files == nil || len(s.opts.Files.Roots()) == 0 {
+		problem.Write(w, r, http.StatusServiceUnavailable, "files-unavailable", "File Explorer is not configured",
+			"set files.roots in the configuration")
+		return nil, false
+	}
+	return s.opts.Files, true
+}
+
+func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, files.ErrRootNotFound), errors.Is(err, files.ErrNotFound):
+		problem.NotFound(w, r)
+	case errors.Is(err, files.ErrExists):
+		problem.Write(w, r, http.StatusConflict, "conflict", "Already exists", "choose another name or ask to overwrite")
+	case errors.Is(err, files.ErrInvalidPath), errors.Is(err, files.ErrTooLarge):
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid path or name", err.Error())
+	case errors.Is(err, files.ErrIsDir):
+		problem.Write(w, r, http.StatusBadRequest, "is-a-directory", "That is a folder", "download folders as a ZIP archive")
+	case errors.Is(err, files.ErrNotDir):
+		problem.Write(w, r, http.StatusBadRequest, "not-a-directory", "Not a folder", "")
+	case errors.Is(err, os.ErrPermission):
+		problem.Forbidden(w, r, "the server account may not access this path")
+	default:
+		s.opts.Log.Error("files operation failed", "reqId", RequestID(r.Context()), "err", err)
+		problem.Internal(w, r)
+	}
+}
+
+func (s *Server) filesRoots(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"roots": svc.Roots()})
+}
+
+func (s *Server) filesList(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	res, err := svc.List(q.Get("root"), q.Get("path"), limit, q.Get("after"), q.Get("sort"))
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) filesStat(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	e, err := svc.Stat(r.URL.Query().Get("root"), r.URL.Query().Get("path"))
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
+}
+
+func (s *Server) filesDownload(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	f, info, err := svc.OpenFile(q.Get("root"), q.Get("path"))
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Disposition", contentDisposition("attachment", info.Name()))
+	w.Header().Set("Content-Type", "application/octet-stream") // never render uploaded HTML from this origin
+	w.Header().Set("ETag", etagOf(info.Size(), info.ModTime().UnixMilli()))
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
+
+func (s *Server) filesArchive(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Root  string   `json:"root"`
+		Paths []string `json:"paths"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.Paths) == 0 || len(req.Paths) > 5000 {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Nothing to archive", "select 1..5000 paths")
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", contentDisposition("attachment", "yubeos-archive.zip"))
+	w.WriteHeader(http.StatusOK)
+	if err := svc.Archive(req.Root, req.Paths, w); err != nil {
+		s.opts.Log.Warn("archive stream ended early", "reqId", RequestID(r.Context()), "err", err)
+	}
+}
+
+func (s *Server) filesUpload(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("name") == "" {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Missing name", "name is required")
+		return
+	}
+	e, err := svc.Upload(q.Get("root"), q.Get("path"), q.Get("name"), io.LimitReader(r.Body, maxUploadBytes+1), q.Get("overwrite") == "1")
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, e)
+}
+
+// maxUploadBytes bounds one request; resumable/chunked uploads arrive in a later phase (docs/modules/files.md §4).
+const maxUploadBytes = 32 << 30
+
+func (s *Server) filesMkdir(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Root string `json:"root"`
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	e, err := svc.Mkdir(req.Root, req.Path, req.Name)
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, e)
+}
+
+func (s *Server) filesRename(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Root string `json:"root"`
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	e, err := svc.Rename(req.Root, req.Path, req.Name)
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
+}
+
+func (s *Server) filesDelete(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	if err := svc.Delete(q.Get("root"), q.Get("path"), q.Get("recursive") == "1"); err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// contentDisposition builds an RFC 6266 header: ASCII fallback plus filename* for everything else.
+func contentDisposition(kind, name string) string {
+	fallback := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
+			return '_'
+		}
+		return r
+	}, name)
+	if fallback == "" {
+		fallback = "download"
+	}
+	return kind + `; filename="` + fallback + `"; filename*=UTF-8''` + url.PathEscape(name)
+}
+
+func etagOf(size, mtime int64) string {
+	return `"` + strconv.FormatInt(size, 10) + "-" + strconv.FormatInt(mtime, 10) + `"`
+}

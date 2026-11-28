@@ -23,6 +23,7 @@ export const navGroups: NavGroup[] = [
       { id: "dashboard", label: "Dashboard", to: "/", phase: 2, icon: "dashboard" },
       { id: "files", label: "File Explorer", to: "/files", phase: 4, icon: "folder" },
       { id: "disks", label: "Disk Manager", to: "/disks", phase: 5, icon: "disk" },
+      { id: "sharing", label: "Sharing", to: "/sharing", phase: 6, icon: "folder" },
       { id: "terminal", label: "Terminal", to: "/terminal", phase: 3, icon: "terminal" },
     ],
   },

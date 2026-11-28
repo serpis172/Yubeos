@@ -1,0 +1,141 @@
+package shares
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func share(name, proto, path string) Share {
+	return Share{Name: name, Protocol: proto, Path: path, ReadOnly: true, Browseable: true, Enabled: true,
+		RecycleBin: proto == "smb", ValidUsers: []string{}, ValidGroups: []string{}, HostsAllow: []string{}}
+}
+
+func TestValidate(t *testing.T) {
+	roots := []string{"/mnt/tank", "/mnt/backup"}
+	ok := share("media", "smb", "/mnt/tank/media")
+	if err := Validate(&ok, roots); err != nil {
+		t.Fatalf("valid share rejected: %v", err)
+	}
+	cases := map[string]Share{
+		"name":      share("bad name", "smb", "/mnt/tank/media"),
+		"protocol":  share("x", "ftp", "/mnt/tank/media"),
+		"outside":   share("x", "smb", "/etc"),
+		"root":      share("x", "smb", "/"),
+		"traversal": share("x", "smb", "/mnt/tank/../etc"),
+		"nfs guest": func() Share { s := share("x", "nfs", "/mnt/tank/a"); s.GuestOK = true; return s }(),
+		"nfs tm":    func() Share { s := share("x", "nfs", "/mnt/tank/a"); s.TimeMachine = true; return s }(),
+		"bad host":  func() Share { s := share("x", "smb", "/mnt/tank/a"); s.HostsAllow = []string{"not-an-ip"}; return s }(),
+		"bad user":  func() Share { s := share("x", "smb", "/mnt/tank/a"); s.ValidUsers = []string{"a/b"}; return s }(),
+		"guest smb": func() Share { s := share("x", "smb", "/mnt/tank/a"); s.GuestOK = true; return s }(),
+	}
+	for name, s := range cases {
+		s := s
+		if err := Validate(&s, roots); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+	withHosts := share("x", "smb", "/mnt/tank/a")
+	withHosts.HostsAllow = []string{"192.168.1.0/24", "10.0.0.5"}
+	if err := Validate(&withHosts, roots); err != nil {
+		t.Fatalf("hosts rejected: %v", err)
+	}
+}
+
+func TestRenderSamba(t *testing.T) {
+	a := share("media", "smb", "/mnt/tank/media")
+	a.Comment = "Media\n[evil]"
+	a.ReadOnly = false
+	a.ValidUsers = []string{"alice"}
+	a.ValidGroups = []string{"yubeos-user"}
+	a.HostsAllow = []string{"192.168.1.0/24"}
+	b := share("backup", "smb", "/mnt/backup")
+	b.Enabled = false
+	out := RenderSamba([]Share{b, a})
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "[evil") {
+			t.Fatalf("comment injection created a section:\n%s", out)
+		}
+	}
+	if !strings.Contains(out, "comment = Media [evil]") {
+		t.Fatalf("comment was not preserved on one line:\n%s", out)
+	}
+	if strings.Contains(out, "[backup]") {
+		t.Fatal("disabled share rendered")
+	}
+	for _, want := range []string{"[media]", "path = /mnt/tank/media", "read only = no", "valid users = alice",
+		"valid groups = @yubeos-user", "hosts allow = 192.168.1.0/24", "vfs objects = recycle", "browseable = yes"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if !strings.HasPrefix(out, "# Managed by Yubeos") {
+		t.Fatal("missing managed header")
+	}
+}
+
+func TestRenderExports(t *testing.T) {
+	a := share("media", "nfs", "/mnt/tank/media")
+	a.HostsAllow = []string{"192.168.1.0/24"}
+	b := share("scratch", "nfs", "/mnt/backup/scratch")
+	b.ReadOnly = false
+	out := RenderExports([]Share{a, b})
+	if !strings.Contains(out, "/mnt/tank/media 192.168.1.0/24(ro,sync,no_subtree_check,root_squash)") {
+		t.Fatalf("export line:\n%s", out)
+	}
+	if !strings.Contains(out, "/mnt/backup/scratch *(rw,") {
+		t.Fatalf("default host line:\n%s", out)
+	}
+}
+
+func TestStatusAndApply(t *testing.T) {
+	ctx := context.Background()
+	list := []Share{share("media", "smb", "/mnt/tank/media"), share("media-nfs", "nfs", "/mnt/tank/media")}
+	ap := &MemoryApplier{}
+	st := Status(ctx, ap, list)
+	if len(st) != 2 || st[0].State != "not-applied" {
+		t.Fatalf("initial status = %+v", st)
+	}
+	if err := ApplyAll(ctx, ap, list); err != nil {
+		t.Fatal(err)
+	}
+	st = Status(ctx, ap, list)
+	for _, s := range st {
+		if s.State != "in-sync" {
+			t.Fatalf("after apply: %+v", s)
+		}
+	}
+	// external edit → drift
+	if err := ap.Apply(ctx, "smb", "[media]\n path = /elsewhere\n"); err != nil {
+		t.Fatal(err)
+	}
+	st = Status(ctx, ap, list)
+	if st[0].State != "drift" || st[1].State != "in-sync" {
+		t.Fatalf("drift not detected: %+v", st)
+	}
+	ap.Fail = context.DeadlineExceeded
+	if err := ApplyAll(ctx, ap, list); err == nil {
+		t.Fatal("apply failure was swallowed")
+	}
+}
+
+func TestMemStore(t *testing.T) {
+	ctx := context.Background()
+	m := &Mem{}
+	s, err := m.Put(ctx, share("media", "smb", "/mnt/tank/media"))
+	if err != nil || s.ID == "" {
+		t.Fatalf("put = %+v, %v", s, err)
+	}
+	if _, err := m.Put(ctx, share("MEDIA", "smb", "/mnt/tank/other")); err != ErrExists {
+		t.Fatalf("duplicate name: %v", err)
+	}
+	if list, _ := m.List(ctx); len(list) != 1 {
+		t.Fatalf("list = %+v", list)
+	}
+	if err := m.Delete(ctx, s.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Delete(ctx, s.ID); err != ErrNotFound {
+		t.Fatalf("second delete: %v", err)
+	}
+}

@@ -1,0 +1,87 @@
+# AppArmor profile for the root helper (P9 hardening).
+# The helper only touches its state directory, the runtime socket, the PTY
+# devices it creates, and the CLI tools it is allowed to run (zfs, testparm,
+# exportfs, docker compose). Everything else is denied.
+# Load with: apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv
+# (the .deb does this in postinst when AppArmor is present).
+
+#include <tunables/global>
+
+profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  #include <abstractions/consoles>
+
+  capability chown,
+  capability dac_override,
+  capability dac_read_search,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability setgid,
+  capability setuid,
+  capability sys_admin,
+  capability sys_ptrace,
+  capability mknod,
+  capability sys_resource,
+
+  # Runtime socket and state.
+  /run/yubeos/ rw,
+  /run/yubeos/priv.sock rw,
+  /var/lib/yubeos/ rw,
+  /var/lib/yubeos/** rwk,
+  /var/lib/yubeos-priv/ rw,
+  /var/lib/yubeos-priv/** rwk,
+  /var/lib/yubeos/addons/** rwk,
+
+  # PTYs for the terminal.
+  /dev/pts/* rw,
+  /dev/ptmx rw,
+  /dev/tty rw,
+  /dev/urandom r,
+  /dev/null rw,
+  /dev/zero rw,
+  /proc/ r,
+  /proc/sys/kernel/random/boot_id r,
+  /proc/[0-9]*/ r,
+  /proc/[0-9]*/** r,
+
+  # Processes the helper spawns (shells, zfs, samba tools, docker compose).
+  /usr/bin/ r,
+  /usr/bin/* ix,
+  /usr/sbin/ r,
+  /usr/sbin/* ix,
+  /bin/ r,
+  /bin/* ix,
+  /sbin/ r,
+  /sbin/* ix,
+  /usr/libexec/yubeos/ r,
+
+  # Storage and file-share configuration rendered by the helper.
+  /etc/samba/ r,
+  /etc/samba/** rw,
+  /etc/exports rw,
+  /etc/zfs/ r,
+  /etc/zfs/** r,
+  /run/samba/** rw,
+  /run/lock/samba/** rw,
+  /var/lib/samba/** rwk,
+
+  # ZFS kernel interfaces.
+  /dev/zfs rw,
+  /sys/module/zfs/** r,
+  /sys/class/block/** r,
+
+  # Docker Compose add-ons.
+  /run/docker.sock rw,
+  /var/lib/yubeos/addons/** rwk,
+  /etc/yubeos/addons/** r,
+
+  # Sockets the daemon may talk to (peer-credential checked).
+  unix (connect, send, receive) type=stream peer=(addr="@/run/yubeos/priv.sock"),
+
+  deny /etc/shadow r,
+  deny /etc/gshadow r,
+  deny /root/** rwkl,
+  deny /home/** rwkl,
+  deny /boot/** rwkl,
+}

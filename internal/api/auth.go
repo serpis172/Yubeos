@@ -26,7 +26,8 @@ const (
 type Principal struct {
 	Username       string
 	Role           Role
-	Session        *auth.Session // nil in demo mode
+	Session        *auth.Session // nil in demo mode and for API tokens
+	TokenID        string        // non-empty when the request authenticated with an API token
 	EnrollmentOnly bool          // session may only complete second-factor enrollment (docs/AUTHENTICATION.md §4)
 }
 
@@ -65,6 +66,27 @@ func (s *Server) require(min Role, h http.HandlerFunc, opts ...routeOpt) http.Ha
 		if s.opts.Demo {
 			h(w, r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: "demo", Role: RoleAdmin})))
 			return
+		}
+		// API tokens: an explicit bearer credential, so neither CSRF tokens nor step-up apply (nothing ambient).
+		if s.opts.Tokens != nil {
+			if authz := r.Header.Get("Authorization"); strings.HasPrefix(authz, "Bearer ") {
+				pt, err := s.opts.Tokens.Authenticate(r.Context(), strings.TrimSpace(strings.TrimPrefix(authz, "Bearer ")))
+				if err != nil {
+					problem.Write(w, r, http.StatusUnauthorized, "invalid-token", "Invalid API token", "the token is unknown, revoked or expired")
+					return
+				}
+				p := Principal{Username: pt.Username, Role: Role(pt.Token.Role), TokenID: pt.Token.ID}
+				if ro.stepUp || ro.stepUpIfRemote {
+					problem.Write(w, r, http.StatusForbidden, "step-up-required", "Confirm it is you", "API tokens cannot confirm a destructive action: use an interactive session")
+					return
+				}
+				if min == RoleAdmin && p.Role != RoleAdmin {
+					problem.Forbidden(w, r, "administrator role required")
+					return
+				}
+				h(w, r.WithContext(context.WithValue(r.Context(), keyPrincipal, p)))
+				return
+			}
 		}
 		if s.opts.Auth == nil {
 			problem.Unauthenticated(w, r, "authentication is not configured")

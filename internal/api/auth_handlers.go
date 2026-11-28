@@ -133,6 +133,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.preAuthGuard(w, r) {
 		return
 	}
+	if s.opts.Auth.InGlobalCoolDown(r.Context()) { // docs/AUTHENTICATION §8: slow distributed guessing down
+		s.globalCoolDown(r)
+	}
 	var req struct {
 		Username   string `json:"username"`
 		Password   string `json:"password"`
@@ -173,11 +176,31 @@ func meOf(sess auth.Session, role string) meResponse {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	if p.Session == nil { // demo
+	if p.Session == nil { // demo or API token: no CSRF token exists for either
 		writeJSON(w, http.StatusOK, meResponse{Username: p.Username, Role: string(p.Role), Factors: []string{}})
 		return
 	}
 	writeJSON(w, http.StatusOK, meOf(*p.Session, string(p.Role)))
+}
+
+// globalCoolDown delays a password login by 2 s while the instance-wide failure rate is above the limit, and logs
+// at most one alert per minute (the delay is the defence; the log is for the operator).
+func (s *Server) globalCoolDown(r *http.Request) {
+	now := s.opts.Clock.Now()
+	s.cdMu.Lock()
+	alert := now.Sub(s.cdLogged) > time.Minute
+	if alert {
+		s.cdLogged = now
+	}
+	s.cdMu.Unlock()
+	if alert {
+		s.opts.Log.Warn("login cool-down: too many failures across all addresses, delaying password logins", "reqId", RequestID(r.Context()))
+	}
+	sleep := s.opts.Sleep
+	if sleep == nil {
+		sleep = time.Sleep
+	}
+	sleep(2 * time.Second)
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

@@ -17,10 +17,15 @@ RuntimeDirectoryMode=0755
 StateDirectory=yubeos-priv
 StateDirectoryMode=0700
 
-# Hardening. Today the helper only needs to chown its socket, so the capability set is minimal.
-# Every new privileged method that needs more (ZFS, mounts, PTYs…) widens this list in the same change.
-# NOTE: NoNewPrivileges must be re-evaluated when terminals arrive (docs/modules/terminal.md §3, ADR-0014).
-CapabilityBoundingSet=CAP_CHOWN
+# Hardening. The helper is root by design, so the capability set is the real boundary: only the
+# capabilities the allow-listed methods need are kept (socket chown, PTY spawn, Samba/NFS/ZFS writes,
+# mount helpers for datasets and add-on appdata). Every new privileged method that needs more widens this
+# list in the same change, and the method registry stays the first gate (docs/SECURITY.md).
+# NOTE: NoNewPrivileges must be re-evaluated when terminals arrive (docs/modules/terminal.md §3, ADR-0014);
+# shells are spawned by the helper itself, so setuid helpers cannot raise privileges anyway.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL \
+  CAP_SETUID CAP_SETGID CAP_MKNOD CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_SYS_RESOURCE
+AmbientCapabilities=
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -33,7 +38,7 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
@@ -41,7 +46,17 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 UMask=0077
-# SystemCallFilter is intentionally not set yet (TD-014).
+
+# TD-014: a seccomp allow-list. @system-service covers fork/exec, PTYs, sockets and file I/O; @mount is
+# needed by `zfs create` dataset mounts and the add-on appdata bind mounts. @privileged is deliberately
+# absent, so setuid/capability games outside the bounding set fail with EPERM instead of killing the unit.
+SystemCallFilter=@system-service @mount
+SystemCallFilter=~@clock @debug @module @raw-io @reboot @swap @obsolete
+SystemCallErrorNumber=EPERM
+
+# Paths written through the helper: rendered Samba/NFS configuration, dataset mountpoints, add-on compose
+# files and the credential store. ProtectSystem=strict makes everything else read-only.
+ReadWritePaths=/var/lib/yubeos /var/lib/yubeos-priv /var/lib/yubeos/addons /etc/samba /etc/exports /run/samba /dev/pts
 
 [Install]
 WantedBy=multi-user.target

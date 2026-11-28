@@ -64,7 +64,9 @@ type Auth struct {
 	LockoutMinutes               int    `json:"lockoutMinutes"`
 	RemoteIdleMinutes            int    `json:"remoteIdleMinutes"`
 	AdminRemoteTrustedDeviceDays int    `json:"adminRemoteTrustedDeviceDays"`
-	BreachCheck                  bool   `json:"breachCheck"` // k-anonymity HIBP lookup when a password is set (outbound call)
+	GlobalFailureLimit           int    `json:"globalFailureLimit"`         // failures across all IPs before the instance-wide cool-down
+	GlobalFailureWindowMinutes   int    `json:"globalFailureWindowMinutes"` // window of the cool-down counter
+	BreachCheck                  bool   `json:"breachCheck"`                // k-anonymity HIBP lookup when a password is set (outbound call)
 }
 
 type Providers struct {
@@ -126,6 +128,7 @@ func Default() Config {
 			SessionIdleMinutes: 30, SessionMaxHours: 12,
 			Require2FA: "admins", TrustedDeviceDays: 30, AllowPasskeyAsSoleFactor: true,
 			LockoutThreshold: 10, LockoutMinutes: 15, RemoteIdleMinutes: 15, AdminRemoteTrustedDeviceDays: 14,
+			GlobalFailureLimit: 100, GlobalFailureWindowMinutes: 10,
 		},
 		Providers: Providers{Storage: "auto", GPU: "auto", Power: "auto"},
 		Files:     Files{Roots: []string{"/mnt"}},
@@ -298,6 +301,12 @@ func (c Config) Validate() error {
 	if c.Auth.LockoutMinutes < 1 || c.Auth.LockoutMinutes > 1440 {
 		bad("auth.lockoutMinutes must be 1..1440")
 	}
+	if c.Auth.GlobalFailureLimit < 10 || c.Auth.GlobalFailureLimit > 10000 {
+		bad("auth.globalFailureLimit must be 10..10000")
+	}
+	if c.Auth.GlobalFailureWindowMinutes < 1 || c.Auth.GlobalFailureWindowMinutes > 1440 {
+		bad("auth.globalFailureWindowMinutes must be 1..1440")
+	}
 	if c.Server.Exposure == "remote" {
 		// Hard safety rules for internet-reachable instances (docs/REMOTE-ACCESS.md §3).
 		if len(c.Server.AllowedHosts) == 0 {
@@ -438,7 +447,6 @@ func (c Config) Warnings() []string {
 			w = append(w, fmt.Sprintf("%s is configured but NOT enforced yet in this build (arrives in %s)", section, phase))
 		}
 	}
-	notEnforced("files.*", c.Files, d.Files, "Phase 4")
 	notEnforced("providers.*", c.Providers, d.Providers, "Phase 2/5")
 	notEnforced("addons.*", c.Addons, d.Addons, "Phase 7; only addons.enabled and addons.baseDomain are used for the add-on list")
 	notEnforced("repopapers.*", c.RepoPapers, d.RepoPapers, "Phase 8")

@@ -4,6 +4,25 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added (Phase 4–8 modules)
+- **File Explorer (P4):** `internal/files` with a per-root `os.Root` jail (no `..`/absolute/symlink escape), paged listing, atomic streamed uploads, mkdir/rename/delete, streamed ZIP archives; `/files/*` API and the `/files` page with breadcrumb, multi-upload (409 → replace confirmation) and download links that keep `Range`.
+- **Disk Manager (P5):** `internal/storage` (sysfs inventory, SMART read, `zpool list/status` parsers for 2.2 text and 2.3 JSON, datasets, alias/tag metadata, single-use pool plans, scrub, guarded destroy) with a deterministic mock backend for `--demo`; `/storage/*` API and the `/disks` page.
+- **Sharing (P6):** `internal/shares` (validated model, deterministic `smb.conf`/`exports` rendering inside managed blocks, drift detection, SQLite store), privileged `shares.smb`/`shares.nfs`/`shares.status` methods (`testparm`, `exportfs`, rollback on failure); `/shares*` API and the `/sharing` page with drift chips and apply.
+- **Add-ons lifecycle (P7):** `internal/addons` (manifest validation, catalogue with installed state, action allow-list), `compose.lifecycle` helper restricted to `/var/lib/yubeos/addons`, `/addons/catalog`, `/addons/{id}/manifest`, `/addons/{id}/action`, `DELETE /addons/{id}` (+`deleteData`), and install/start/stop/remove in `/addons` with an explicit permission confirmation.
+- **Repo-Papers (P8):** `internal/repopapers` (GitHub/arXiv/HF parsers, snapshot store, documented deterministic ranking with cold-start "estimated" state, topics, saved/hidden/read state), a 6 h refresh loop that never blocks requests, `/repopapers/*` API and the `/repo-papers` page.
+- **API tokens (TD-021):** self-service tokens with scopes `read|files|admin`, 1–365 day expiry, step-up creation, list/revoke, bearer authentication (no CSRF cookie needed) and a role derived from the scopes that can never exceed the session's. UI in Security.
+- **Global login cool-down (TD-018):** `auth.globalFailureLimit` / `auth.globalFailureWindowMinutes` (100 / 10 min by default) add a delay to every login while the window is saturated.
+- **Password denylist (TD-017):** the policy expands ~200 common stems across suffixes, numbers and leet variants before the Argon2id hash.
+- **Dashboard layout (Phase 2d):** `Preferences.dashboardLayout` plus drag-and-drop card ordering that survives reloads and is validated server-side.
+- **Packaging (P9):** `scripts/build-deb.sh` + `make deb` build a real `.deb` (conffile config, sysusers, both units, AppArmor profile, maintainer scripts); `packaging/apparmor/usr.libexec.yubeos.yubeos-priv`; `scripts/soak.sh` + `make soak`; release checklist in `docs/RELEASE.md`.
+
+### Changed
+- `yubeos-priv.service` now ships `SystemCallFilter=@system-service @mount` (deny list for clock/debug/module/raw-io/reboot/swap/obsolete), a capability set matching the privileged methods, and `ReadWritePaths` for the helper's writable paths (TD-014).
+- OpenAPI grew the 40 operations and 22 schemas for the new modules; the duplicated `/auth/tokens` and `Token*` definitions were folded into the existing contract.
+- The web client gained typed wrappers for every new endpoint; `api.gen.ts` is regenerated from the spec.
+
+### Fixed
+
 ### Added (Phase 3 terminal)
 - Terminal sessions: `internal/pty` (PTY pair, `setsid` + `TIOCSCTTY`, window size, process-group termination), helper methods `pty.spawn` / `pty.resize` / `pty.kill` with the master fd handed to `yubeosd` over `SCM_RIGHTS`, and `internal/terminal` (1 MiB replay ring, per-client backpressure, per-user/detached limits).
 - API: `GET/POST /api/v1/terminal/sessions`, `DELETE /api/v1/terminal/sessions/{id}`, `GET /ws/terminal/{id}`; remote sessions require a recent step-up, non-admins need `terminal.allowUsers`, administrators can list (`?all=1`) and kill any session.

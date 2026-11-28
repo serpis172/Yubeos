@@ -2,7 +2,7 @@
 
 > A web-managed homelab / NAS / home-server platform for Linux — a TrueNAS-style control plane that runs on top of a stock Ubuntu Server or Debian install.
 
-**Status:** `pre-alpha` — Phases 0–2 are implemented (daemon, root helper, accounts/2FA/passkeys, dashboard, appearance, add-ons list) and the Phase 3 terminal (real PTYs, replay after reload, tabs) has landed; File Explorer, Disk Manager, add-on lifecycle and Repo-Papers are placeholders until their phase. See [ROADMAP](docs/ROADMAP.md).
+**Status:** `beta` — Phases 1–8 are implemented: accounts/2FA/passkeys and API tokens, the live dashboard (with a draggable, persisted card order), the terminal (real PTYs, replay, tabs), the File Explorer, the ZFS Disk Manager, SMB/NFS sharing with drift detection, the add-on catalogue and lifecycle, and Repo-Papers. Phase 9 (packaging, hardening, release) is in progress: `make deb` builds the Debian package and [RELEASE](docs/RELEASE.md) lists what still has to be checked in the VM lab. See [ROADMAP](docs/ROADMAP.md).
 
 ---
 

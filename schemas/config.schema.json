@@ -162,6 +162,19 @@
         "breachCheck": {
           "type": "boolean",
           "default": false
+        },
+        "globalFailureLimit": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 10000,
+          "default": 100,
+          "description": "Failures across all addresses in the window before the instance-wide login cool-down."
+        },
+        "globalFailureWindowMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "default": 10
         }
       }
     },

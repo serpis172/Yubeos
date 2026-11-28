@@ -27,13 +27,18 @@ type Prefs struct {
 	Units        string            `json:"units"`        // bytes | bits  (network rates)
 	Temperature  string            `json:"temperature"`  // c | f
 	CustomThemes []json.RawMessage `json:"customThemes"` // each validated like schemas/theme.schema.json
-	UpdatedAt    int64             `json:"updatedAt"`    // unix ms; 0 = never saved
+	// Dashboard is the user's card order (Phase 2d). Card ids are "ram", "system", "disks", "cpu:<id>", etc.
+	Dashboard []string `json:"dashboardLayout"`
+	UpdatedAt int64    `json:"updatedAt"` // unix ms; 0 = never saved
 }
 
 // Defaults is what a user with nothing saved gets.
 func Defaults() Prefs {
-	return Prefs{Theme: "system", Language: "en", Units: "bytes", Temperature: "c", CustomThemes: []json.RawMessage{}}
+	return Prefs{Theme: "system", Language: "en", Units: "bytes", Temperature: "c", CustomThemes: []json.RawMessage{},
+		Dashboard: []string{}}
 }
+
+var cardID = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}(:[A-Za-z0-9_.-]{1,64})?$`)
 
 var (
 	themeChoice = regexp.MustCompile(`^(system|[a-z0-9][a-z0-9-]{1,47}|custom:[a-z0-9][a-z0-9-]{1,47})$`)
@@ -78,6 +83,22 @@ func Validate(p *Prefs) error {
 	}
 	if p.Temperature != "c" && p.Temperature != "f" {
 		return bad("temperature must be c or f")
+	}
+	if p.Dashboard == nil {
+		p.Dashboard = []string{}
+	}
+	if len(p.Dashboard) > 40 {
+		return bad("at most 40 dashboard cards")
+	}
+	seenCard := map[string]bool{}
+	for i, id := range p.Dashboard {
+		if !cardID.MatchString(id) {
+			return bad("dashboardLayout[%d]", i)
+		}
+		if seenCard[id] {
+			return bad("dashboardLayout[%d]: duplicate", i)
+		}
+		seenCard[id] = true
 	}
 	if len(p.CustomThemes) > maxThemes {
 		return bad("at most %d custom themes", maxThemes)

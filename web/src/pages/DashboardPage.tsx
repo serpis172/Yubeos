@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CpuCard, DisksCard, GpuCard, NetCard, RamCard, SystemCard } from "../dashboard/cards";
 import { useLiveMetrics, type LiveOptions } from "../dashboard/live";
@@ -12,7 +12,7 @@ const CONN = { live: "dash.live", connecting: "dash.connecting", reconnecting: "
 
 export function DashboardPage({ live }: { live?: LiveOptions }) {
   const t = useT();
-  const { units, temperature } = usePrefs();
+  const { units, temperature, layout, setLayout } = usePrefs();
   const store = useLiveMetrics(live);
   useStoreVersion(store); // re-render on every frame (≈1 Hz)
   const [showVirtual, setShowVirtual] = useState(false);
@@ -28,6 +28,31 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
   const disks = devices.filter((d) => d.kind === "disk");
   const problems = (catalog.data?.providers ?? []).filter((p) => !p.ok);
   const hasVirtual = devices.some((d) => d.kind === "net" && d.hidden);
+
+  // Phase 2d: cards are identified by stable keys and ordered by the saved profile layout.
+  const cards = useMemo(() => {
+    const list: { key: string; wide?: boolean; node: ReactNode }[] = [];
+    cpus.forEach((d) => list.push({ key: `cpu:${d.id}`, node: <CpuCard {...common} device={d} /> }));
+    list.push({ key: "ram", node: <RamCard {...common} /> });
+    gpus.forEach((d) => list.push({ key: `gpu:${d.id}`, node: <GpuCard {...common} device={d} /> }));
+    nets.forEach((d) => list.push({ key: `net:${d.id}`, node: <NetCard {...common} device={d} /> }));
+    list.push({ key: "disks", wide: true, node: <DisksCard {...common} devices={disks} /> });
+    list.push({ key: "system", wide: true, node: <SystemCard {...common} /> });
+    return list;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- common is rebuilt each frame by design
+  }, [cpus, gpus, nets, disks]);
+
+  const ordered = useMemo(() => {
+    const pos = new Map(layout.map((k, i) => [k, i]));
+    return [...cards].sort((a, b) => (pos.get(a.key) ?? cards.length) - (pos.get(b.key) ?? cards.length));
+  }, [cards, layout]);
+  const [dragging, setDragging] = useState("");
+  const move = (from: string, to: string) => {
+    const keys = ordered.map((c) => c.key).filter((k) => k !== from);
+    const at = keys.indexOf(to);
+    keys.splice(at < 0 ? keys.length : at, 0, from);
+    setLayout(keys);
+  };
 
   return (
     <div className={styles.page}>
@@ -50,13 +75,26 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
       {catalog.isError && <p className={styles.notice} role="alert">{t("sec.loadFailed")}</p>}
 
       <div className={styles.grid}>
-        {cpus.map((d) => <CpuCard key={d.id} {...common} device={d} />)}
-        <RamCard {...common} />
-        {gpus.map((d) => <GpuCard key={d.id} {...common} device={d} />)}
-        {nets.map((d) => <NetCard key={d.id} {...common} device={d} />)}
+        {ordered.map((c) => (
+          <div
+            key={c.key}
+            className={`${styles.slot} ${c.wide ? styles.wide : ""} ${dragging === c.key ? styles.dragging : ""}`}
+            draggable
+            title={t("dash.drag")}
+            onDragStart={(e) => {
+              setDragging(c.key);
+              e.dataTransfer.effectAllowed = "move";
+              try { e.dataTransfer.setData("text/plain", c.key); } catch { /* Firefox needs a payload */ }
+            }}
+            onDragOver={(e) => { if (dragging) e.preventDefault(); }}
+            onDrop={(e) => { e.preventDefault(); if (dragging && dragging !== c.key) move(dragging, c.key); setDragging(""); }}
+            onDragEnd={() => setDragging("")}
+          >
+            {c.node}
+          </div>
+        ))}
       </div>
-      {catalog.data && <div className={styles.grid}><DisksCard {...common} devices={disks} /></div>}
-      <div className={styles.grid}><SystemCard {...common} /></div>
+      <p className={styles.muted}>{t("dash.layoutHint")}</p>
     </div>
   );
 }

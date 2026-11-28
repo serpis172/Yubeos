@@ -39,12 +39,39 @@ func TestValidate(t *testing.T) {
 		"duplicate": func(p *Prefs) {
 			p.CustomThemes = []json.RawMessage{json.RawMessage(goodTheme), json.RawMessage(goodTheme)}
 		},
+		"card id":  func(p *Prefs) { p.Dashboard = []string{"../ram"} },
+		"card dup": func(p *Prefs) { p.Dashboard = []string{"ram", "ram"} },
+		"card too long": func(p *Prefs) {
+			p.Dashboard = make([]string, 41)
+			for i := range p.Dashboard {
+				p.Dashboard[i] = "cpu:" + strings.Repeat("a", i+1)
+			}
+		},
 	} {
 		q := Defaults()
 		mut(&q)
 		if err := Validate(&q); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s accepted: %v", name, err)
 		}
+	}
+}
+
+func TestDashboardLayout(t *testing.T) {
+	p := Defaults()
+	p.Dashboard = []string{"cpu:0", "ram", "disks", "system"}
+	if err := Validate(&p); err != nil {
+		t.Fatalf("valid layout rejected: %v", err)
+	}
+	if len(p.Dashboard) != 4 {
+		t.Fatalf("layout mutated: %+v", p.Dashboard)
+	}
+	b, err := json.Marshal(p)
+	if err != nil || !strings.Contains(string(b), `"dashboardLayout":["cpu:0"`) {
+		t.Fatalf("layout not serialised: %s %v", b, err)
+	}
+	var back Prefs
+	if err := json.Unmarshal(b, &back); err != nil || len(back.Dashboard) != 4 {
+		t.Fatalf("round trip: %v %+v", err, back)
 	}
 }
 

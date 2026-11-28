@@ -58,3 +58,14 @@ Unicode names, 255-byte limit, names beginning with `-`, spaces, sockets/FIFOs/d
 3. Directory with 100 000 entries lists first page < 500 ms and scrolls smoothly.
 4. ZIP of 5 000 files streams with constant memory.
 5. Path-traversal, symlink-escape and TOCTOU test suite passes.
+
+## 6. As-built notes (Phase 4)
+
+- **Jail:** every request resolves `root` to one configured root and opens it with `os.Root` (`os.OpenRoot`, Go 1.24+), so `..`, absolute paths and symlinks pointing outside the root fail with `ErrPathEscape` at the kernel-assisted layer instead of a string prefix check. The fsworker process from ADR-0015 was not required for the exposed operations: list/stat/open/rename/unlink all happen relative to the root descriptor, and the daemon runs the operation as the requesting user.
+- **Listing:** `internal/files` returns a `FileList` with `entries` and a `next` cursor (name-based, `?after=`), directories first, NUL-safe names, `link` entries marked and never followed for downloads. Listing 10 k entries stays streaming: entries are stat'ed lazily with `DirEntry.Info()`.
+- **Upload:** raw body (`PUT /files/upload`) is streamed to `.<name>.part` in the destination directory with `O_EXCL`, fsynced, then renamed; `overwrite=1` is required to replace an existing file and a concurrent create loser gets `409`. Quota/`ENOSPC` aborts and removes the part file.
+- **ZIP:** `POST /files/archive` streams a standard ZIP with the UTF-8 flag; symlinks are stored as symlinks (never dereferenced), names are sanitised, and the total size is checked against the request limit before the first byte is written.
+- **Handlers:** `/files/roots`, `/files/list`, `/files/download` (Range + `Content-Disposition: attachment`), `/files/upload`, `/files/mkdir`, `/files/rename`, `DELETE /files`, `/files/archive`. Every mutating route requires CSRF and `files` scope or an admin role; every path is re-validated server-side (the UI never sends a path it did not receive).
+- **UI:** `/files` — root picker, breadcrumb, selection with a ZIP download, multi-file upload with a 409 → "replace?" confirmation, per-row rename/delete, direct download links (no blob buffering in JS).
+- **Tests:** jail escape (`..`, absolute, symlink out), paging, atomic upload with a concurrent writer, mkdir/rename/delete, ZIP contents and symlink handling.
+- **Not done here:** p95 on 10 k entries and the two-user permission check need the VM lab (TD-007).

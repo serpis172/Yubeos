@@ -20,6 +20,10 @@ type ThrottleConfig struct {
 	IPMaxFailures    int           // failures per IP within IPWindow before a ban (default 20), REMOTE origins only
 	IPBanBase        time.Duration // first ban (default 1 h); doubles per repeat
 	IPBanMax         time.Duration // cap (default 24 h)
+	// GlobalWindow and GlobalMaxFailures implement the instance-wide cool-down of docs/AUTHENTICATION §8/§9:
+	// above the limit every password login is delayed by pass-through latency (2 s) and an alert is logged.
+	GlobalWindow      time.Duration // default 10 min
+	GlobalMaxFailures int           // default 100
 }
 
 func (c ThrottleConfig) withDefaults() ThrottleConfig {
@@ -40,6 +44,12 @@ func (c ThrottleConfig) withDefaults() ThrottleConfig {
 	}
 	if c.IPBanMax == 0 {
 		c.IPBanMax = 24 * time.Hour
+	}
+	if c.GlobalWindow == 0 {
+		c.GlobalWindow = 10 * time.Minute
+	}
+	if c.GlobalMaxFailures == 0 {
+		c.GlobalMaxFailures = 100
 	}
 	return c
 }
@@ -152,6 +162,20 @@ func (t *Throttle) Failure(ctx context.Context, username, ip string, origin netx
 		ip, now.Add(d).UnixMilli(), strikes, "too many failed logins")
 	bannedNow = err == nil
 	return
+}
+
+// GlobalCoolDown reports whether failures across ALL accounts and addresses in the window exceed the limit
+// (docs/AUTHENTICATION §8: ≥ 100 failures / 10 min). It is advisory: the login handler delays instead of refusing,
+// so a distributed guessing attack is slowed without locking the operator out.
+func (t *Throttle) GlobalCoolDown(ctx context.Context) (bool, error) {
+	now := t.clk.Now()
+	var n int
+	err := t.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM login_failures WHERE reason<>? AND ts>?`,
+		okMarker, now.Add(-t.cfg.GlobalWindow).UnixMilli()).Scan(&n)
+	if err != nil {
+		return false, err
+	}
+	return n >= t.cfg.GlobalMaxFailures, nil
 }
 
 // Success marks a successful authentication, which resets the account's failure streak.

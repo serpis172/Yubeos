@@ -86,3 +86,22 @@ Implementations: `zfs` (real), `plain` (ext4/XFS), `mock` (deterministic fixture
 - **5a:** with a real ZFS box and with the mock, Disks table shows correct type/capacity/occupied/pool/tag; hover card works; SMART panel matches `smartctl`.
 - **5d:** create/scrub/replace/destroy exercised in VM tests with file-backed and virtual disks; a degraded mirror is displayed `DEGRADED` within one refresh; replace completes.
 - **6:** a Windows client mounts an SMB share with the configured user and respects read-only; config survives `smbd` restart and reboot; external edit triggers drift.
+
+## 8. As-built notes (Phase 5)
+
+- **Inventory (`internal/storage/disks.go`):** reads `/sys/block/*` (rotational, size, model, serial, WWN, transport), stable ids prefer `wwn-*`, then serial, then device; virtual devices (loop, dm, md, zram, sr) are filtered. SMART is read with `smartctl -j` when available; absence of the tool is a capability flag, not an error.
+- **Pools (`zfs.go`):** `zpool list -Hp` for capacity and `zpool status -P` for topology/health/scan; both parsers have golden fixtures for healthy, degraded, resilvering, scrubbing, error and spare layouts. `zpool list -j` is used when the OpenZFS build supports it. Datasets come from `zfs list -Hp -o name,used,avail,quota,mountpoint,compression`.
+- **Metadata:** `disk_meta` (alias, user tags) and the derived system tags (`MAIN OS`, `UNUSED`, `FAILED`, `POOL:<name>`) are merged server-side; user tags can never overwrite system ones.
+- **Plan → confirm:** `POST /storage/pools/plan` validates the layout (vdev shape, disk count per RAID level, mixed sizes warning) and stores a single-use plan with an expiry; `POST /storage/pools` needs the `planId`, a matching name and step-up, and the helper runs `zpool create` with the stored, already-validated argv. Destroy requires the pool name typed back plus step-up.
+- **Backends:** `ZFS` (exec) and `Mock` (deterministic demo data) implement the same interface; `--demo` seeds disks, a healthy pool and datasets so the UI can be built without hardware.
+- **UI:** `/disks` — inventory with rename/tags and SMART badges, pool health/scan/scrub, dataset list per pool.
+- **Not verified here:** no ZFS in the build environment, so `zpool`/`smartctl` behaviour, scrub progress and destroy guards are covered by parsers/fixtures and unit tests only (TD-038).
+
+## 9. As-built notes (Phase 6, sharing)
+
+- **Model (`internal/shares`):** each share has a protocol (`smb`, `nfs`), name, absolute path, read-only flag, browseable/guest/time-machine/recycle options and `validUsers`/`validGroups`/`hostsAllow` lists. Validation rejects names that are not `[A-Za-z0-9._-]{1,32}`, paths outside the configured roots, and options the protocol does not support (NFS ignores SMB-only flags).
+- **Rendering:** `smb.conf` and `/etc/exports` are generated deterministically from the sorted share list inside clearly marked managed blocks; anything outside the markers is preserved. Rendering is a pure function with golden-file tests, so a diff in the UI preview is exactly the diff on disk.
+- **Apply:** the privileged helper writes both files atomically, runs `testparm -s` (and `exportfs -ra` for NFS), reloads `smbd` on success, and rolls the files back if validation fails. `shares.status` reports the service state and the current file digests.
+- **Drift:** the API compares the digest of the rendered content with the file on disk and reports `in-sync`, `not-applied` or `drift` per protocol; the UI shows it as chips next to "Apply configuration". Local edits are never silently overwritten — applying is always an explicit action.
+- **Storage:** definitions live in SQLite (`shares` table, migration `0006_shares.sql`); the files stay the source of truth for Samba/NFS.
+- **Not verified here:** `testparm`/`smbd`/`exportfs` are not installed in the build environment, so acceptance (Windows client mount, reboot persistence, drift after a manual edit) is VM-lab work (TD-038).

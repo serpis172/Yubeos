@@ -9,8 +9,11 @@ export type TempUnit = "c" | "f";
 interface Ctx {
   units: Units;
   temperature: TempUnit;
+  /** Dashboard card order (Phase 2d); empty means the default order. */
+  layout: string[];
   setUnits: (u: Units) => void;
   setTemperature: (t: TempUnit) => void;
+  setLayout: (order: string[]) => void;
 }
 
 const UNITS_KEY = "yubeos.units";
@@ -22,7 +25,8 @@ const read = <T extends string>(k: string, ok: T[], fallback: T): T => {
 };
 const write = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
-const PrefsContext = createContext<Ctx>({ units: "bytes", temperature: "c", setUnits: () => {}, setTemperature: () => {} });
+const PrefsContext = createContext<Ctx>({ units: "bytes", temperature: "c", layout: [],
+  setUnits: () => {}, setTemperature: () => {}, setLayout: () => {} });
 export const usePrefs = () => useContext(PrefsContext);
 
 /**
@@ -33,18 +37,19 @@ export const usePrefs = () => useContext(PrefsContext);
  */
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [units, setUnitsState] = useState<Units>(() => read(UNITS_KEY, ["bytes", "bits"], "bytes"));
-  const [temperature, setTempState] = useState<TempUnit>(() => read(TEMP_KEY, ["c", "f"], "c"));
+    const [temperature, setTempState] = useState<TempUnit>(() => read(TEMP_KEY, ["c", "f"], "c"));
+  const [layout, setLayoutState] = useState<string[]>([]);
   const ready = useRef(false);   // initial server state applied
   const lastSent = useRef("");   // serialised last state known to the server
   const timer = useRef<number | undefined>(undefined);
-  const latest = useRef({ units, temperature });
-  latest.current = { units, temperature };
+  const latest = useRef({ units, temperature, layout });
+  latest.current = { units, temperature, layout };
 
   const snapshot = useCallback((): Preferences => {
     const th = getThemeState();
     return {
       theme: th.choice, language: getLang() as Lang, units: latest.current.units, temperature: latest.current.temperature,
-      customThemes: th.custom as unknown as Preferences["customThemes"], updatedAt: 0,
+      customThemes: th.custom as unknown as Preferences["customThemes"], dashboardLayout: latest.current.layout, updatedAt: 0,
     };
   }, []);
 
@@ -75,7 +80,9 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       setLang(p.language as Lang);
       write(UNITS_KEY, p.units); write(TEMP_KEY, p.temperature);
       setUnitsState(p.units as Units); setTempState(p.temperature as TempUnit);
-      latest.current = { units: p.units as Units, temperature: p.temperature as TempUnit };
+      const order = p.dashboardLayout ?? [];
+      setLayoutState(order);
+      latest.current = { units: p.units as Units, temperature: p.temperature as TempUnit, layout: order };
       lastSent.current = JSON.stringify({ ...snapshot(), updatedAt: 0 });
       ready.current = true;
     }).catch(() => { ready.current = true; /* offline or old server: stay local */ });
@@ -89,6 +96,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 
   const setUnits = useCallback((u: Units) => { write(UNITS_KEY, u); setUnitsState(u); latest.current.units = u; push(); }, [push]);
   const setTemperature = useCallback((t: TempUnit) => { write(TEMP_KEY, t); setTempState(t); latest.current.temperature = t; push(); }, [push]);
-  const value = useMemo(() => ({ units, temperature, setUnits, setTemperature }), [units, temperature, setUnits, setTemperature]);
+  const setLayout = useCallback((order: string[]) => { setLayoutState(order); latest.current.layout = order; push(); }, [push]);
+  const value = useMemo(() => ({ units, temperature, layout, setUnits, setTemperature, setLayout }),
+    [units, temperature, layout, setUnits, setTemperature, setLayout]);
   return <PrefsContext.Provider value={value}>{children}</PrefsContext.Provider>;
 }

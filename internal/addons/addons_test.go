@@ -2,36 +2,163 @@ package addons
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestUIURL(t *testing.T) {
-	a := Addon{ID: "jellyfin", Embed: "link", Path: "/", HostPort: 20001}
-	cases := []struct {
-		name, reqHost, base, lan, wantURL, wantBlocked string
-		addon                                          Addon
-	}{
-		{"isolated subdomain", "nas.lan", "addons.nas.example.org", "", "https://jellyfin.addons.nas.example.org/", "", a},
-		{"direct link via LAN IP", "nas.lan", "", "192.168.1.10", "http://192.168.1.10:20001/", "", a},
-		{"same host refused", "192.168.1.10:8443", "", "192.168.1.10", "", "same-host", a},
-		{"no alternate address", "nas.lan", "", "", "", "no-alternate-address", a},
-		{"no published port", "nas.lan", "", "192.168.1.10", "", "no-port", Addon{ID: "x", Embed: "link", Path: "/"}},
-		{"path cannot change host", "nas.lan", "", "192.168.1.10", "http://192.168.1.10:20001/", "", Addon{ID: "x", Embed: "link", Path: "//evil.example", HostPort: 20001}},
-		{"embed none has no link", "nas.lan", "", "192.168.1.10", "", "", Addon{ID: "x", Embed: "none", HostPort: 1}},
+const goodManifest = `apiVersion: yubeos.dev/v1
+kind: Addon
+metadata:
+  id: jellyfin
+  name: Jellyfin
+  version: 10.10.3-1
+  description: Media server
+  categories: [media]
+spec:
+  runtime: compose
+  compose: compose.yaml
+  ui: {service: jellyfin, port: 8096, path: "/", embed: link, sidebar: true}
+  storage:
+    - {name: config, mount: /config, kind: appdata, required: true}
+  network:
+    expose: lan
+    ports: [{container: 8096, host: auto, proto: tcp}]
+  permissions: {privileged: false}
+  config:
+    - {key: TZ, type: string, default: "Europe/Rome", label: Timezone}
+`
+
+func TestParseManifest(t *testing.T) {
+	m, err := ParseManifest([]byte(goodManifest))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			url, blocked := UIURL(c.reqHost, c.base, c.lan, c.addon)
-			if url != c.wantURL || blocked != c.wantBlocked {
-				t.Fatalf("got (%q,%q) want (%q,%q)", url, blocked, c.wantURL, c.wantBlocked)
-			}
-		})
+	if m.Metadata.ID != "jellyfin" || m.Spec.UI.Port != 8096 || !m.Spec.UI.Sidebar {
+		t.Fatalf("manifest = %+v", m)
+	}
+	if m.NeedsApproval(false) {
+		t.Fatal("a harmless manifest needs approval")
 	}
 }
 
-func TestDemoList(t *testing.T) {
-	list, err := Demo{}.List(context.Background())
-	if err != nil || len(list) == 0 {
-		t.Fatalf("demo: %v %d", err, len(list))
+func TestParseManifestRejects(t *testing.T) {
+	cases := map[string]string{
+		"apiVersion":    strings.Replace(goodManifest, "yubeos.dev/v1", "yubeos.dev/v2", 1),
+		"unknown field": strings.Replace(goodManifest, "  runtime: compose", "  runtime: compose\n  bogus: 1", 1),
+		"bad id":        strings.Replace(goodManifest, "id: jellyfin", "id: Jelly Fin", 1),
+		"traversal":     strings.Replace(goodManifest, "compose: compose.yaml", "compose: ../../etc/passwd", 1),
+		"embed":         strings.Replace(goodManifest, "embed: link", "embed: html", 1),
+		"runtime":       strings.Replace(goodManifest, "runtime: compose", "runtime: native", 1),
+		"storage":       strings.Replace(goodManifest, "mount: /config", "mount: config", 1),
+		"config key":    strings.Replace(goodManifest, "key: TZ", "key: tz", 1),
+		"duplicate":     strings.Replace(goodManifest, "{key: TZ, type: string, default: \"Europe/Rome\", label: Timezone}", "{key: TZ, type: string}\n    - {key: TZ, type: string}", 1),
+	}
+	for name, raw := range cases {
+		if _, err := ParseManifest([]byte(raw)); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+}
+
+func TestManifestValues(t *testing.T) {
+	m, _ := ParseManifest([]byte(goodManifest))
+	vals, err := m.Values(map[string]string{"TZ": "UTC"})
+	if err != nil || vals["TZ"] != "UTC" {
+		t.Fatalf("values = %v, %v", vals, err)
+	}
+	if vals, _ := m.Values(nil); vals["TZ"] != "Europe/Rome" {
+		t.Fatalf("default not applied: %v", vals)
+	}
+	if _, err := m.Values(map[string]string{"EXTRA": "x"}); err == nil {
+		t.Fatal("unknown key accepted")
+	}
+}
+
+func TestPermissionsNeedApproval(t *testing.T) {
+	m, _ := ParseManifest([]byte(strings.Replace(goodManifest, "privileged: false", "privileged: true", 1)))
+	if !m.NeedsApproval(false) || m.NeedsApproval(true) {
+		t.Fatal("risky permissions do not require explicit approval")
+	}
+}
+
+func TestParseIndex(t *testing.T) {
+	idx, err := ParseIndex([]byte(`{"version":1,"addons":[
+		{"id":"a","name":"A","version":"1.0.0","manifest":"https://x/a/addon.yaml","compose":"https://x/a/compose.yaml"},
+		{"id":"b","name":"B","version":"1.0.0","manifest":"https://x/b/addon.yaml","compose":"https://x/b/compose.yaml"}]}`))
+	if err != nil || len(idx.Addons) != 2 {
+		t.Fatalf("index = %+v, %v", idx, err)
+	}
+	for _, bad := range []string{
+		`{"version":2,"addons":[]}`,
+		`{"version":1,"addons":[{"id":"A","name":"A","manifest":"https://x/a","compose":"https://x/a"}]}`,
+		`{"version":1,"addons":[{"id":"a","name":"A","manifest":"file:///etc/passwd","compose":"https://x/a"}]}`,
+		`{"version":1,"addons":[{"id":"a","name":"A","manifest":"https://x/a","compose":"https://x/a"},{"id":"a","name":"A","manifest":"https://x/a","compose":"https://x/a"}]}`,
+		`{"version":1,"addons":[],"extra":true}`,
+	} {
+		if _, err := ParseIndex([]byte(bad)); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}
+
+const composeYAML = `services:
+  jellyfin:
+    image: jellyfin/jellyfin:10.10.3
+    ports: ["8096:8096"]
+  helper:
+    image: busybox
+`
+
+func TestRenderOverride(t *testing.T) {
+	m, _ := ParseManifest([]byte(goodManifest))
+	out, err := RenderOverride(m, []byte(composeYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"  jellyfin:", "  helper:", `dev.yubeos.addon: "jellyfin"`, `dev.yubeos.ui.port: "8096"`,
+		"no-new-privileges:true", "# Generated by Yubeos"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if _, err := RenderOverride(m, []byte("not a compose file")); err == nil {
+		t.Fatal("invalid compose accepted")
+	}
+}
+
+func TestManagerInstallDemo(t *testing.T) {
+	dir := t.TempDir()
+	mgr := &Manager{Dir: dir, Demo: true}
+	entry := DemoIndex().Addons[0]
+	m, err := mgr.Install(context.Background(), entry, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Metadata.ID != entry.ID {
+		t.Fatalf("manifest id = %q", m.Metadata.ID)
+	}
+	for _, f := range []string{"compose.yaml", "compose.yubeos.yaml", "addon.yaml", ".env"} {
+		if _, err := os.Stat(filepath.Join(dir, entry.ID, f)); err != nil {
+			t.Fatalf("%s missing: %v", f, err)
+		}
+	}
+	if err := mgr.Action(context.Background(), entry.ID, ActionStop); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Action(context.Background(), entry.ID, "explode"); err == nil {
+		t.Fatal("unknown action accepted")
+	}
+	if err := mgr.Remove(context.Background(), entry.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, entry.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("package directory not removed")
+	}
+	acts := mgr.Actions()
+	if len(acts) != 3 || acts[0] != "install "+entry.ID || acts[1] != "stop "+entry.ID {
+		t.Fatalf("actions = %v", acts)
 	}
 }

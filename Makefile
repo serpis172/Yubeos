@@ -58,8 +58,11 @@ docs: ## link/anchor check of the Markdown docs (needs lychee: https://lychee.cl
 e2e: build ## real binaries: helper as root, daemon unprivileged, real Linux users (needs root — use the VM lab)
 	sudo -E bash test/e2e/auth-smoke.sh dist
 
-deb: ## planned for Phase 9 (packaging)
-	@echo "make deb: not implemented yet — packaging is Phase 9 (docs/ROADMAP.md)"; exit 1
+deb: ## build dist/yubeos_<version>_<arch>.deb (needs dpkg-deb; see docs/RELEASE.md)
+	bash scripts/build-deb.sh
+
+soak: ## run scripts/soak.sh against SOAK_URL (default http://127.0.0.1:8443)
+	bash scripts/soak.sh $(SOAK_SECONDS)
 
 vm-test: ## planned: VM integration lab (docs/DEVELOPMENT.md §4), arrives with the first privileged feature
 	@echo "make vm-test: not implemented yet — see docs/DEVELOPMENT.md §4"; exit 1

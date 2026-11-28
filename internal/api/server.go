@@ -13,10 +13,14 @@ import (
 	"github.com/serpis172/Yubeos/internal/auth"
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
+	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/prefs"
 	"github.com/serpis172/Yubeos/internal/problem"
+	"github.com/serpis172/Yubeos/internal/repopapers"
+	"github.com/serpis172/Yubeos/internal/shares"
+	"github.com/serpis172/Yubeos/internal/storage"
 	"github.com/serpis172/Yubeos/internal/terminal"
 )
 
@@ -39,6 +43,21 @@ type Options struct {
 	Addons addons.Service
 	// Terminal owns browser terminal sessions (nil: /terminal/* answer 404).
 	Terminal *terminal.Manager
+	// Tokens authenticates long-lived API bearer tokens (nil: bearer authentication unavailable).
+	Tokens *auth.Tokens
+	// Files serves the configured file roots (nil: /files/* answer 503).
+	Files *files.Service
+	// Storage serves the Disk Manager (nil: /storage/* answer 503).
+	Storage *storage.Service
+	// Shares serves SMB/NFS sharing (nil: /shares/* answer 503).
+	Shares *shares.Service
+	// AddonsCatalog and AddonsMgr implement the Phase 7 catalogue and lifecycle (nil: install/remove unavailable).
+	AddonsCatalog *addons.CatalogClient
+	AddonsMgr     *addons.Manager
+	// RepoPapers serves the ranked repo/paper lists (nil: /repopapers/* answer 503).
+	RepoPapers *repopapers.Service
+	// Sleep implements the global login cool-down delay (nil: time.Sleep; tests inject a no-op).
+	Sleep func(time.Duration)
 	// LockdownFile is the flag file shared with `yubeosctl lockdown` ("" disables the switch).
 	LockdownFile string
 	// HostFacts overrides host probing (tests). Default: real probing, cached for factsTTL.
@@ -59,6 +78,9 @@ type Server struct {
 	facts    hostFacts
 	factsAt  time.Time
 	factsSet bool
+
+	cdMu     sync.Mutex
+	cdLogged time.Time
 }
 
 // factsTTL bounds how often the host is probed (exec.LookPath x N, /etc/os-release, kernel) per process.
@@ -81,11 +103,17 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.Handle("GET /api/v1/system/info", s.require(RoleUser, s.systemInfo))
 	s.registerAuthRoutes(mux)
+	s.registerTokenRoutes(mux)
 	s.registerFactorRoutes(mux)
 	s.registerMetricsRoutes(mux)
 	s.registerPrefsRoutes(mux)
+	s.registerFileRoutes(mux)
+	s.registerStorageRoutes(mux)
+	s.registerShareRoutes(mux)
+	s.registerRepoPapersRoutes(mux)
 	s.registerTerminalRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
+	s.registerAddonLifecycleRoutes(mux)
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { problem.NotFound(w, r) })
 	mux.HandleFunc("/ws/", func(w http.ResponseWriter, r *http.Request) { problem.NotFound(w, r) })

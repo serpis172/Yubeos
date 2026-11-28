@@ -30,6 +30,10 @@ tags:
 - name: metrics
 - name: addons
 - name: terminal
+- name: files
+- name: storage
+- name: sharing
+- name: repopapers
 paths:
   /healthz:
     get:
@@ -873,6 +877,1080 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/Problem'
+  /files/roots:
+    get:
+      operationId: listFileRoots
+      tags:
+      - files
+      summary: List the configured file roots
+      responses:
+        '200':
+          description: Roots
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - roots
+                properties:
+                  roots:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FileRoot'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files/list:
+    get:
+      operationId: listFiles
+      tags:
+      - files
+      summary: List a directory inside a root
+      parameters:
+      - name: root
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2000
+      - name: after
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - name
+          - size
+          - date
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files/stat:
+    get:
+      operationId: statFile
+      tags:
+      - files
+      summary: Describe one path
+      parameters:
+      - name: root
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileEntry'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files/download:
+    get:
+      operationId: downloadFile
+      tags:
+      - files
+      summary: Download one file (supports Range)
+      parameters:
+      - name: root
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: File content
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files/archive:
+    post:
+      operationId: archiveFiles
+      tags:
+      - files
+      summary: Stream a ZIP of the selected paths
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - root
+              - paths
+              properties:
+                root:
+                  type: string
+                paths:
+                  type: array
+                  maxItems: 5000
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: ZIP stream
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files/upload:
+    put:
+      operationId: uploadFile
+      tags:
+      - files
+      summary: Upload a file (raw body, written atomically)
+      parameters:
+      - name: root
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: name
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: overwrite
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileEntry'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files/mkdir:
+    post:
+      operationId: makeDirectory
+      tags:
+      - files
+      summary: Create a folder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - root
+              - name
+              properties:
+                root:
+                  type: string
+                path:
+                  type: string
+                name:
+                  type: string
+                  maxLength: 255
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileEntry'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files/rename:
+    post:
+      operationId: renameFile
+      tags:
+      - files
+      summary: Rename a file or folder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - root
+              - path
+              - name
+              properties:
+                root:
+                  type: string
+                path:
+                  type: string
+                name:
+                  type: string
+                  maxLength: 255
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileEntry'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /files:
+    delete:
+      operationId: deleteFile
+      tags:
+      - files
+      summary: Delete a file, symlink or folder
+      parameters:
+      - name: root
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: recursive
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/capabilities:
+    get:
+      operationId: storageCapabilities
+      tags:
+      - storage
+      summary: Storage backend capabilities
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageCapabilities'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/disks:
+    get:
+      operationId: listDisks
+      tags:
+      - storage
+      summary: Disk inventory with aliases and tags
+      responses:
+        '200':
+          description: Disks
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Disk'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/disks/{id}:
+    put:
+      operationId: setDiskMeta
+      tags:
+      - storage
+      summary: Set the alias and tags of a disk (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DiskMeta'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiskMeta'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/pools:
+    get:
+      operationId: listPools
+      tags:
+      - storage
+      summary: Pools with health and topology
+      responses:
+        '200':
+          description: Pools
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Pool'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      operationId: createPool
+      tags:
+      - storage
+      summary: Execute a planned pool creation (admin, step-up)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - planId
+              - name
+              properties:
+                planId:
+                  type: string
+                name:
+                  type: string
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolPlan'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/pools/plan:
+    post:
+      operationId: planPool
+      tags:
+      - storage
+      summary: Dry run of a pool creation (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PoolSpec'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PoolPlan'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/pools/{name}/datasets:
+    get:
+      operationId: listDatasets
+      tags:
+      - storage
+      summary: Datasets of a pool
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Datasets
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Dataset'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/pools/{name}/scrub:
+    post:
+      operationId: scrubPool
+      tags:
+      - storage
+      summary: Start or stop a scrub (admin)
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                op:
+                  type: string
+                  enum:
+                  - start
+                  - stop
+                  default: start
+      responses:
+        '202':
+          description: Accepted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /storage/pools/{name}:
+    delete:
+      operationId: destroyPool
+      tags:
+      - storage
+      summary: Destroy a pool (admin, step-up, typed name)
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Destroyed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /shares:
+    get:
+      operationId: listShares
+      tags:
+      - sharing
+      summary: SMB and NFS shares with drift state
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      operationId: createShare
+      tags:
+      - sharing
+      summary: Create a share (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Share'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Share'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /shares/apply:
+    post:
+      operationId: applyShares
+      tags:
+      - sharing
+      summary: Render and install the Samba/NFS configuration (admin)
+      responses:
+        '200':
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  drift:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ShareDrift'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /shares/{id}:
+    put:
+      operationId: updateShare
+      tags:
+      - sharing
+      summary: Update a share (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Share'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileEntry'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    delete:
+      operationId: deleteShare
+      tags:
+      - sharing
+      summary: Delete a share (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /addons/catalog:
+    get:
+      operationId: listAddonCatalog
+      tags:
+      - addons
+      summary: Catalogue entries with installed state
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddonCatalogList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /addons/{id}/manifest:
+    get:
+      operationId: getAddonManifest
+      tags:
+      - addons
+      summary: Manifest of a catalogue add-on
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddonManifest'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /addons/{id}/action:
+    post:
+      operationId: addonAction
+      tags:
+      - addons
+      summary: Install or control an add-on (admin, step-up)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - install
+                  - start
+                  - stop
+                  - restart
+                  - update
+                  - rollback
+                values:
+                  type: object
+                  additionalProperties:
+                    type: string
+                acceptPermissions:
+                  type: boolean
+      responses:
+        '202':
+          description: Accepted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /addons/{id}:
+    delete:
+      operationId: removeAddon
+      tags:
+      - addons
+      summary: Remove an add-on (admin, step-up); data is kept unless deleteData=1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: deleteData
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /repopapers/repos:
+    get:
+      operationId: listTrendingRepos
+      tags:
+      - repopapers
+      summary: Ranked repositories for a window
+      parameters:
+      - name: window
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - 7d
+          - 30d
+          - 90d
+          - 180d
+      - name: topic
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - trending
+          - stars
+          - new
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepoList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /repopapers/papers:
+    get:
+      operationId: listPapers
+      tags:
+      - repopapers
+      summary: Ranked papers for a window
+      parameters:
+      - name: window
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - 7d
+          - 30d
+          - 90d
+          - 180d
+      - name: topic
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - hot
+          - cited
+          - new
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaperList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /repopapers/topics:
+    get:
+      operationId: listTopics
+      tags:
+      - repopapers
+      summary: Topics
+      responses:
+        '200':
+          description: Topics
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Topic'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    post:
+      operationId: createTopic
+      tags:
+      - repopapers
+      summary: Create a topic (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Topic'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Topic'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /repopapers/topics/{id}:
+    put:
+      operationId: updateTopic
+      tags:
+      - repopapers
+      summary: Update a topic (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Topic'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileEntry'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    delete:
+      operationId: deleteTopic
+      tags:
+      - repopapers
+      summary: Delete a topic (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /repopapers/refresh:
+    post:
+      operationId: refreshRepoPapers
+      tags:
+      - repopapers
+      summary: Refresh all sources (admin)
+      responses:
+        '202':
+          description: Refresh attempted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /repopapers/state:
+    get:
+      operationId: getRepoPapersState
+      tags:
+      - repopapers
+      summary: The caller's saved/hidden/read map
+      responses:
+        '200':
+          description: State
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: object
+                    additionalProperties:
+                      type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+    put:
+      operationId: setRepoPapersState
+      tags:
+      - repopapers
+      summary: Set saved/hidden/read for one item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - itemId
+              properties:
+                itemId:
+                  type: string
+                state:
+                  type: string
+                  enum:
+                  - saved
+                  - hidden
+                  - read
+                  - ''
+      responses:
+        '204':
+          description: Saved
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /repopapers/sources:
+    get:
+      operationId: listRepoPaperSources
+      tags:
+      - repopapers
+      summary: Per-source freshness and errors (admin)
+      responses:
+        '200':
+          description: Sources
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        enabled:
+                          type: boolean
+                        lastFetch:
+                          type: string
+                          format: date-time
+                        lastError:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+
 components:
   securitySchemes:
     sessionCookie:
@@ -1480,6 +2558,7 @@ components:
       - units
       - temperature
       - customThemes
+      - dashboardLayout
       - updatedAt
       properties:
         theme:
@@ -1506,6 +2585,12 @@ components:
           items:
             type: object
             additionalProperties: true
+        dashboardLayout:
+          type: array
+          description: Dashboard card order (Phase 2d); empty means the default order.
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9]{0,15}(:[A-Za-z0-9_.-]{1,64})?$
         updatedAt:
           type: integer
           format: int64
@@ -1779,6 +2864,580 @@ components:
           minimum: 1
           maximum: 1000
           default: 32
+    FileRoot:
+      type: object
+      required:
+      - id
+      - label
+      - path
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        path:
+          type: string
+    FileEntry:
+      type: object
+      required:
+      - name
+      - path
+      - dir
+      - link
+      - size
+      - mode
+      - modifiedAt
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        dir:
+          type: boolean
+        link:
+          type: boolean
+        size:
+          type: integer
+          format: int64
+        mode:
+          type: string
+        modifiedAt:
+          type: string
+          format: date-time
+        mime:
+          type: string
+    FileList:
+      type: object
+      required:
+      - root
+      - path
+      - entries
+      properties:
+        root:
+          $ref: '#/components/schemas/FileRoot'
+        path:
+          type: string
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileEntry'
+        next:
+          type: string
+    StorageCapabilities:
+      type: object
+      properties:
+        provider:
+          type: string
+        zfsVersion:
+          type: string
+        canWrite:
+          type: boolean
+        reason:
+          type: string
+    Disk:
+      type: object
+      required:
+      - id
+      - device
+      - type
+      - sizeBytes
+      - tags
+      properties:
+        id:
+          type: string
+        device:
+          type: string
+        model:
+          type: string
+        serial:
+          type: string
+        transport:
+          type: string
+        type:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        rotational:
+          type: boolean
+        removable:
+          type: boolean
+        partitions:
+          type: integer
+        mountpoints:
+          type: array
+          items:
+            type: string
+        pool:
+          type: string
+        boot:
+          type: boolean
+        alias:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        smartPassed:
+          type: boolean
+        temperatureC:
+          type: integer
+        powerOnHours:
+          type: integer
+    DiskMeta:
+      type: object
+      properties:
+        alias:
+          type: string
+          maxLength: 40
+        tags:
+          type: array
+          maxItems: 12
+          items:
+            type: string
+            maxLength: 24
+    VDev:
+      type: object
+      properties:
+        name:
+          type: string
+        state:
+          type: string
+        read:
+          type: integer
+        write:
+          type: integer
+        cksum:
+          type: integer
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/VDev'
+    Pool:
+      type: object
+      required:
+      - name
+      - health
+      properties:
+        name:
+          type: string
+        sizeBytes:
+          type: integer
+          format: int64
+        allocatedBytes:
+          type: integer
+          format: int64
+        freeBytes:
+          type: integer
+          format: int64
+        health:
+          type: string
+        capacityPct:
+          type: integer
+        fragmentationPct:
+          type: integer
+        scan:
+          type: string
+        errors:
+          type: string
+        vdevs:
+          type: array
+          items:
+            $ref: '#/components/schemas/VDev'
+    Dataset:
+      type: object
+      required:
+      - name
+      - type
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        usedBytes:
+          type: integer
+          format: int64
+        availBytes:
+          type: integer
+          format: int64
+        referBytes:
+          type: integer
+          format: int64
+        quotaBytes:
+          type: integer
+          format: int64
+        mountpoint:
+          type: string
+        compression:
+          type: string
+    PoolSpec:
+      type: object
+      required:
+      - name
+      - layout
+      - disks
+      properties:
+        name:
+          type: string
+        layout:
+          type: string
+          enum:
+          - stripe
+          - mirror
+          - raidz1
+          - raidz2
+          - raidz3
+        disks:
+          type: array
+          items:
+            type: string
+        ashift:
+          type: integer
+          minimum: 9
+          maximum: 16
+        compression:
+          type: string
+          enum:
+          - lz4
+          - zstd
+          - gzip
+          - 'off'
+        atime:
+          type: boolean
+    PoolPlan:
+      type: object
+      properties:
+        id:
+          type: string
+        poolName:
+          type: string
+        command:
+          type: array
+          items:
+            type: string
+        topology:
+          type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+    Share:
+      type: object
+      required:
+      - name
+      - protocol
+      - path
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        protocol:
+          type: string
+          enum:
+          - smb
+          - nfs
+        path:
+          type: string
+        comment:
+          type: string
+        readOnly:
+          type: boolean
+        guestOk:
+          type: boolean
+        browseable:
+          type: boolean
+        timeMachine:
+          type: boolean
+        recycleBin:
+          type: boolean
+        validUsers:
+          type: array
+          items:
+            type: string
+        validGroups:
+          type: array
+          items:
+            type: string
+        hostsAllow:
+          type: array
+          items:
+            type: string
+        enabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ShareDrift:
+      type: object
+      properties:
+        protocol:
+          type: string
+        state:
+          type: string
+        installedHash:
+          type: string
+        desiredHash:
+          type: string
+        detail:
+          type: string
+    ShareList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Share'
+        drift:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareDrift'
+    AddonCatalogEntry:
+      type: object
+      required:
+      - id
+      - name
+      - version
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+        icon:
+          type: string
+        categories:
+          type: array
+          items:
+            type: string
+        installed:
+          type: boolean
+        state:
+          type: string
+    AddonCatalogList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AddonCatalogEntry'
+        errors:
+          type: array
+          items:
+            type: string
+    AddonManifest:
+      type: object
+      properties:
+        apiVersion:
+          type: string
+        kind:
+          type: string
+        metadata:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            version:
+              type: string
+            description:
+              type: string
+            categories:
+              type: array
+              items:
+                type: string
+        spec:
+          type: object
+          additionalProperties: true
+    RepoItem:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        language:
+          type: string
+        topics:
+          type: array
+          items:
+            type: string
+        stars:
+          type: integer
+        starsAtStart:
+          type: integer
+        deltaStars:
+          type: integer
+        forks:
+          type: integer
+        license:
+          type: string
+        pushedAt:
+          type: string
+          format: date-time
+        url:
+          type: string
+        score:
+          type: number
+        estimated:
+          type: boolean
+        breakdown:
+          type: object
+          additionalProperties:
+            type: number
+    RepoList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RepoItem'
+        updatedAt:
+          type: string
+          format: date-time
+        state:
+          type: object
+          additionalProperties:
+            type: string
+    PaperItem:
+      type: object
+      required:
+      - id
+      - title
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        abstract:
+          type: string
+        authors:
+          type: array
+          items:
+            type: string
+        venue:
+          type: string
+        published:
+          type: string
+          format: date-time
+        tier:
+          type: integer
+        source:
+          type: string
+        citations:
+          type: integer
+        citationVelocity:
+          type: number
+        hfUpvotes:
+          type: integer
+        comments:
+          type: integer
+        githubStars:
+          type: integer
+        url:
+          type: string
+        pdfUrl:
+          type: string
+        codeUrl:
+          type: string
+        score:
+          type: number
+        breakdown:
+          type: object
+          additionalProperties:
+            type: number
+    PaperList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaperItem'
+        updatedAt:
+          type: string
+          format: date-time
+        state:
+          type: object
+          additionalProperties:
+            type: string
+    Topic:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        githubTopics:
+          type: array
+          items:
+            type: string
+        keywords:
+          type: array
+          items:
+            type: string
+        languages:
+          type: array
+          items:
+            type: string
+        arxivCategories:
+          type: array
+          items:
+            type: string
+        minStars:
+          type: integer
+        builtin:
+          type: boolean
+    Token:
+      type: object
+      required:
+      - id
+      - name
+      - role
+      - createdAt
+      - expiresAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+
   parameters:
     IdempotencyKey:
       name: Idempotency-Key
