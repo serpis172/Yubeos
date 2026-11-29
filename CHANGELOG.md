@@ -18,10 +18,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ### Changed
 - `yubeos-priv.service` now ships `SystemCallFilter=@system-service @mount` (deny list for clock/debug/module/raw-io/reboot/swap/obsolete), a capability set matching the privileged methods, and `ReadWritePaths` for the helper's writable paths (TD-014).
-- OpenAPI grew from 41 to 78 operations and from 42 to 65 schemas for the new modules (37 operations and 23 schemas added); the duplicated `/auth/tokens` and `Token*` definitions were folded into the existing contract.
+- OpenAPI grew from 41 to 74 operations and from 42 to 61 schemas for the new modules (33 operations and 19 schemas added, after the unserved `/jobs*` and `/audit` paths and their schemas were dropped); the duplicated `/auth/tokens` and `Token*` definitions were folded into the existing contract.
 - The web client gained typed wrappers for every new endpoint; `api.gen.ts` is regenerated from the spec.
 
 ### Fixed
+- `api/openapi.yaml` now contains only operations `yubeosd` serves: `/jobs`, `/jobs/{id}`, `/jobs/{id}/cancel`, `/audit`, the `Job`/`JobList`/`AuditEntry`/`AuditPage` schemas and the `jobs`/`audit` tags were removed, and `web/src/lib/api.gen.ts` was regenerated, so the generated client no longer offers endpoints that answer `404` (2026-11-29).
 - Documentation now matches the code: removed the `zpool list -j` parser, the Hugging Face/Semantic Scholar/OpenAlex clients, the per-user file access, the helper-run `zpool` calls, the Repo-Papers startup refresh and server-side `hidden` filtering, the Samba managed blocks/rollback and the "`files` scope" enforcement from the as-built notes, CHANGELOG and ROADMAP (2026-11-29).
 - The HTTP API overview, security/authentication/architecture/data-model notes, the appearance and add-on specs, the deployment guide, the tutorials and the README no longer describe features that do not exist: job registry and `/ws/events`, `/audit`, `/appearance/*`, SMART test jobs, dataset/snapshot CRUD, the add-on proxy and config form, built-in ACME, catalogue signatures and digest pinning, helper-verified step-up tickets, fs workers and per-user file access, SBOM/cosign/apt signing, and the `export-config`/`rollback` CLI commands (2026-11-29).
 - `yubeos-priv.service` and its AppArmor profile now allow `/etc/exports.d`, where `shares.nfs` writes the exports fragment; without it `ProtectSystem=strict` made that write fail with `EROFS`.

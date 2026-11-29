@@ -2,9 +2,13 @@ openapi: 3.1.0
 info:
   title: Yubeos API
   version: 0.1.0
-  description: 'Source of truth for the Yubeos HTTP contract. Phase 0 contains the foundation endpoints;
+  description: 'Source of truth for the Yubeos HTTP contract. It lists only the operations yubeosd
 
-    every later phase adds its paths here BEFORE implementation (see docs/ROADMAP.md).
+    serves today (checked 2026-11-29); designed-but-unrouted endpoints stay out of the spec so the
+
+    generated client cannot call a path that answers 404 (they are tracked in docs/API.md §3).
+
+    WebSocket channels (/ws/metrics, /ws/terminal/{id}) are described in docs/API.md §4, not here.
 
     Conventions: docs/API.md.
 
@@ -23,9 +27,7 @@ security:
 tags:
 - name: system
 - name: auth
-- name: jobs
 - name: security
-- name: audit
 - name: me
 - name: metrics
 - name: addons
@@ -130,28 +132,6 @@ paths:
           $ref: '#/components/responses/Invalid'
         '429':
           $ref: '#/components/responses/RateLimited'
-  /jobs/{id}:
-    get:
-      tags:
-      - jobs
-      summary: Job status
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Job'
-        '404':
-          $ref: '#/components/responses/Problem'
-        '403':
-          $ref: '#/components/responses/Forbidden'
   /auth/2fa/verify:
     post:
       tags:
@@ -574,88 +554,6 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/LockdownRequest'
-  /jobs:
-    get:
-      tags:
-      - jobs
-      summary: List jobs
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JobList'
-        '401':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: limit
-        in: query
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 200
-      - name: cursor
-        in: query
-        schema:
-          type: string
-  /jobs/{id}/cancel:
-    post:
-      tags:
-      - jobs
-      summary: Request cancellation of a job
-      responses:
-        '202':
-          description: Cancellation requested
-        '401':
-          $ref: '#/components/responses/Problem'
-        '404':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-  /audit:
-    get:
-      tags:
-      - audit
-      summary: Audit log (admin); format=ndjson for export
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuditPage'
-        '401':
-          $ref: '#/components/responses/Problem'
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-      - name: to
-        in: query
-        schema:
-          type: string
-      - name: actor
-        in: query
-        schema:
-          type: string
-      - name: action
-        in: query
-        schema:
-          type: string
-      - name: format
-        in: query
-        schema:
-          type: string
-      - name: cursor
-        in: query
-        schema:
-          type: string
   /auth/stepup/begin:
     post:
       tags:
@@ -2108,39 +2006,6 @@ components:
           type: object
           additionalProperties:
             type: boolean
-    Job:
-      type: object
-      required:
-      - id
-      - kind
-      - state
-      properties:
-        id:
-          type: string
-        kind:
-          type: string
-        state:
-          type: string
-          enum:
-          - queued
-          - running
-          - succeeded
-          - failed
-          - cancelled
-        progress:
-          type: number
-          minimum: 0
-          maximum: 1
-        message:
-          type: string
-        createdAt:
-          type: string
-          format: date-time
-        finishedAt:
-          type:
-          - string
-          - 'null'
-          format: date-time
     SecondFactorChallenge:
       type: object
       required:
@@ -2397,63 +2262,6 @@ components:
       properties:
         enabled:
           type: boolean
-    JobList:
-      type: object
-      required:
-      - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/Job'
-        nextCursor:
-          type:
-          - string
-          - 'null'
-    AuditEntry:
-      type: object
-      required:
-      - id
-      - ts
-      - action
-      - result
-      properties:
-        id:
-          type: integer
-        ts:
-          type: string
-          format: date-time
-        actor:
-          type: string
-        role:
-          type: string
-        ip:
-          type: string
-        reqId:
-          type: string
-        action:
-          type: string
-        target:
-          type: string
-        result:
-          type: string
-          enum:
-          - ok
-          - fail
-          - denied
-    AuditPage:
-      type: object
-      required:
-      - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/AuditEntry'
-        nextCursor:
-          type:
-          - string
-          - 'null'
     WebAuthnOptions:
       type: object
       description: WebAuthn PublicKeyCredential{Creation,Request}Options as produced by the server library

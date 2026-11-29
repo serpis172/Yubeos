@@ -1,6 +1,6 @@
 # HTTP API (v1)
 
-Machine-readable contract: [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1). This document is the human overview and the status of what `yubeosd` actually serves (verified 2026-11-29). The spec is written ahead of the code ("contract first"), so it also contains paths that are not routed yet; they answer `404` and are listed in §3 as planned.
+Machine-readable contract: [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1). This document is the human overview and the status of what `yubeosd` actually serves (verified 2026-11-29). The spec lists only operations `yubeosd` serves, so the generated TypeScript client cannot call a path that answers `404`; designed-but-unrouted endpoints are listed in §3 and deliberately kept out of `openapi.yaml`. WebSocket channels (§4) are also outside the spec.
 
 ## 1. Conventions
 
@@ -30,7 +30,7 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 | GET | `/healthz` | unauthenticated liveness (`{"ok":true}`) — the only public API endpoint (the compiled SPA bundle is also served unauthenticated, with no data in it) |
 | GET | `/system/info` | authenticated (any role); host, kernel, OS, uptime, tool versions, capabilities, demoMode |
 
-There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` (the `jobs`/`audit_log` tables exist, the audit log is verified with `yubeosctl audit verify`).
+There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` and are therefore absent from the contract (the `jobs`/`audit_log` tables exist; the audit log is verified with `yubeosctl audit verify`).
 
 ### Auth ([AUTHENTICATION](AUTHENTICATION.md))
 | Method | Path | Notes |
@@ -120,7 +120,7 @@ Every operation runs with the daemon's own account (`yubeos`), not the signed-in
 ### Appearance
 The UI stores theme, language, units and custom themes through `/me/preferences` (see above). There is no separate `/appearance/*` API.
 
-## 3. Planned, not served (in `openapi.yaml`)
+## 3. Planned, not served (absent from `openapi.yaml`)
 
 | Method | Path | Status |
 |---|---|---|
