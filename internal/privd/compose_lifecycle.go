@@ -96,7 +96,8 @@ func composeArgs(in lifecycleInput) ([]string, error) {
 	case ActionUpdate:
 		return []string{"up", "-d", "--remove-orphans", "--force-recreate"}, nil
 	case ActionRollback:
-		// The previous override is kept by the daemon as compose.previous.yaml; recreate from it when present.
+		// There is no stored previous digest: rollback recreates the containers from the currently installed
+		// files, which only differs from update when the image tag itself was changed.
 		return []string{"up", "-d", "--remove-orphans", "--force-recreate"}, nil
 	case ActionRemove:
 		if in.DeleteVolumes {

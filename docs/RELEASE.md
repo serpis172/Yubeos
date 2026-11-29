@@ -1,6 +1,6 @@
 # Release checklist (1.0)
 
-The Phase 9 gate from [ROADMAP](ROADMAP.md#p9--hardening--release-v100). Every box must be ticked with the
+The Phase 9 gate from [ROADMAP](ROADMAP.md). Every box must be ticked with the
 command or evidence written next to it; a box that cannot be verified on the build machine stays open and is
 listed in the release notes as a known limitation.
 

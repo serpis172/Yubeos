@@ -1,6 +1,6 @@
 # 4. Remote access ✅
 
-> **Status:** implemented in Phase 1d (built-in ACME, lockdown, readiness checklist, `doctor --remote`); ACME has not yet been exercised against Let’s Encrypt ([TD-024](../engineering/TECH-DEBT.md)). A global login cool-down across all addresses is still missing ([TD-018](../engineering/TECH-DEBT.md)).
+> **Status:** implemented in Phase 1d — origin classification, `exposure: remote` guard rails, HSTS, IP bans, the global login cool-down, `lockdown`, the readiness checklist and `doctor --remote`. **Built-in ACME is not implemented**: `tls.mode: acme` is rejected by config validation ([TD-013](../engineering/TECH-DEBT.md)), so option C uses `tls.mode: files` with a certificate from certbot/Caddy/`tailscale cert`.
 
 Yubeos manages disks, files, containers and a shell, so an internet-exposed instance is a high-value target. It supports remote access properly (mandatory 2FA, trusted TLS, brute-force defences, device management, audit), but the safest design is still **not** to publish the login page to the whole internet. Full design: [Remote access](../REMOTE-ACCESS.md).
 
@@ -19,7 +19,7 @@ flowchart TD
 |---|---|---|
 | **A. Overlay** | None to the internet | Keep `server.exposure: lan`. Overlay addresses (100.64.0.0/10) count as *local* by default. |
 | **B. Tunnel / proxy** | Public hostname | `exposure: remote`, `behindProxy: true`, `trustedProxies`, `allowedHosts` |
-| **C. Direct** | Public hostname + open port | `exposure: remote`, `tls.mode: acme`, `allowedHosts` |
+| **C. Direct** | Public hostname + open port | `exposure: remote`, `tls.mode: files` (ACME not implemented), `allowedHosts` |
 
 ## 4.2 Examples
 
@@ -39,7 +39,7 @@ auth:
   require2fa: all
 ```
 
-**Option C** — Yubeos terminates TLS with a Let’s Encrypt certificate (needs ports 443 and 80 reachable from the internet):
+**Option C** — Yubeos terminates TLS with your own certificate (obtained with certbot/Caddy/`tailscale cert`; ports 443 and 80 reachable from the internet):
 
 ```yaml
 server:
@@ -48,23 +48,23 @@ server:
   httpRedirect: ":80"
   allowedHosts: ["nas.example.org"]
   tls:
-    mode: acme
-    acmeDomains: ["nas.example.org"]
-    acmeEmail: me@example.org
+    mode: files
+    certFile: /etc/yubeos/tls/fullchain.pem
+    keyFile: /etc/yubeos/tls/privkey.pem
 auth:
   mode: native
   require2fa: all
   trustedDeviceDays: 30
 ```
 
-With `acme`, certificates are obtained on first use (TLS-ALPN-01 on the HTTPS port, HTTP-01 on the port-80 listener), cached under the state directory and renewed automatically. `acmeDomains` is mandatory and `acme` cannot be combined with `behindProxy`.
+The certificate is reloaded on `SIGHUP` and every 6 h. Built-in ACME (`tls.mode: acme`, TLS-ALPN-01/HTTP-01) is **not implemented yet** and is refused by config validation; the planned behaviour is described in [REMOTE-ACCESS §6](../REMOTE-ACCESS.md#6-tls-options).
 
 ## 4.3 The safety net
 
 With `server.exposure: remote`, `yubeosd` **refuses to start** unless all of these hold:
 
 1. `allowedHosts` is set (defeats DNS-rebinding and Host-header attacks).
-2. The certificate is trusted by browsers (`tls.mode` is `files` or `acme`) — or `behindProxy: true` with `trustedProxies`.
+2. The certificate is trusted by browsers (`tls.mode: files` today; `acme` once implemented) — or `behindProxy: true` with `trustedProxies`.
 3. `auth.mode` is `native` (no system passwords on the internet).
 4. `auth.require2fa` is `all`.
 5. `auth.allowRoot` is `false`.

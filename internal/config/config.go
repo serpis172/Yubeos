@@ -448,8 +448,8 @@ func (c Config) Warnings() []string {
 		}
 	}
 	notEnforced("providers.*", c.Providers, d.Providers, "Phase 2/5")
-	notEnforced("addons.*", c.Addons, d.Addons, "Phase 7; only addons.enabled and addons.baseDomain are used for the add-on list")
-	notEnforced("repopapers.*", c.RepoPapers, d.RepoPapers, "Phase 8")
+	notEnforced("addons.*", c.Addons, d.Addons, "only addons.enabled (list visibility) and addons.baseDomain are used; portRange and catalogues[].verify are not enforced")
+	notEnforced("repopapers.*", c.RepoPapers, d.RepoPapers, "only repopapers.githubTokenFile is used; the sources are fixed to GitHub Search and arXiv")
 	if c.Auth.Mode == "pam" {
 		w = append(w, "auth.mode=pam is not implemented: native credentials are always used")
 	}

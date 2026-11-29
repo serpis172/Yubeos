@@ -1,12 +1,12 @@
 # Module: Add-ons
 
-Routes `/addons` (catalogue + manager), `/addons/<id>` (embedded UI) · Roles: browse = user/admin, mutate = admin · Backend: `internal/addons` · API: [`/addons/*`](../API.md#add-ons)
+Route `/addons` (manager + catalogue) · Roles: browse = user/admin, mutate = admin · Backend: `internal/addons` · API: [`/addons/*`](../API.md#add-ons)
 
-Sidebar behaviour from the sketch: **ADD-ONS** (manager) and then each **installed add-on** appears as its own sidebar entry (ADD-ON 1, ADD-ON 2 …) that opens its UI inside the shell.
+The sketch gives each installed add-on its own sidebar entry that opens its UI inside the shell. **Not implemented:** add-ons open as direct links on their own hostname in a new tab (ADR-0018); there is no embedded UI, sidebar entry or `/addons/{id}/ui` proxy (TD-006).
 
 ## 1. Concept
 
-An add-on is a **Docker Compose application with a Yubeos manifest** (`addon.yaml`). Yubeos adds what Compose lacks: catalogue, schema-validated configuration form, dataset-backed storage mapping, port-conflict detection, health, lifecycle jobs, sidebar integration and an authenticated reverse proxy. First-party features may ship as add-ons (e.g. Repo-Papers is *bundled and pre-installed* but built-in, see its spec).
+An add-on is a **Docker Compose application with a Yubeos manifest** (`addon.yaml`). Yubeos is designed to add what Compose lacks: catalogue, schema-validated configuration form, dataset-backed storage mapping, port-conflict detection, health, lifecycle jobs, sidebar integration and an authenticated reverse proxy. **As built** only the catalogue, manifest validation, the lifecycle actions and the permission confirmation exist (§6c). First-party features may ship as add-ons (e.g. Repo-Papers is *bundled and pre-installed* but built-in, see its spec).
 
 Runtime types: `compose` (v1). `native` (systemd unit) is reserved in the schema, not implemented.
 
@@ -51,20 +51,24 @@ available ─install─▶ installing ─▶ starting ─▶ running ⇄ stopped
 running/stopped ─remove─▶ removing ─▶ removed (data kept unless "delete data" chosen + step-up)
 ```
 
-All transitions are **jobs**. Compose project name `yubeos-<id>`; all objects labelled `dev.yubeos.addon=<id>`, `dev.yubeos.managed=true`. Yubeos only manages objects carrying its labels.
+All transitions run synchronously inside the HTTP request; the job registry is not implemented. Compose project name `yubeos-<id>`; all objects labelled `dev.yubeos.addon=<id>`, `dev.yubeos.managed=true`. Yubeos only manages objects carrying its labels.
 
 **Install flow:** fetch manifest → schema validate → capability checks (Docker present, GPU runtime if requested) → permission review dialog (admin approves privileged/hostNetwork/devices) → storage resolution (create `appdata` dataset/dir under `/mnt/<pool>/yubeos/addons/<id>/`; bind selected datasets) → port allocation (range 20000–29999 by default; conflict check against `ss -ltn` and other add-ons) → render override file `compose.yubeos.yaml` (labels, limits, ports, bind mounts) → `compose pull` (progress) → `compose up -d` → wait healthy (timeout 5 min) → register sidebar entry.
 
-**Update:** pull new digest → recreate → health check → on failure automatic rollback to previous image digest (kept until success). **Backup of appdata** snapshot taken first when appdata is a ZFS dataset.
+**As built:** fetch manifest → validate → permission approval → `compose.lifecycle install`. There is no port allocation, dataset creation, health wait, sidebar registration or appdata snapshot.
+
+**Update (designed):** pull new digest → recreate → health check → automatic rollback to the previous image digest. **As built** `update` runs `compose up -d --remove-orphans --force-recreate` and `rollback` re-runs the same command from the installed files: no previous digest is kept, so it is not a real image rollback. Appdata is not snapshotted.
 
 ## 4. Catalogue
 
 - A catalogue is a **git repository or HTTPS tarball** with `index.json` (generated in CI) + `addons/<id>/{addon.yaml,compose.yaml,icon,README.md}`.
-- `official` catalogue (`serpis172/Yubeos-addons`) is signed (minisign/cosign); verification on refresh; unsigned/foreign catalogues require explicit admin opt-in and are badged *Community*.
-- Refresh daily + manual; ETag caching; stored in SQLite `addon_catalog_entries`.
-- First-party manifests **pin images by digest**; community ones are flagged if they use mutable tags.
+- Catalogue signatures (minisign/cosign) are **planned, not implemented**: `catalogues[].verify` is validated and stored but never enforced, and catalogues are not badged.
+- Refresh on request with ETag caching and a parsed copy in SQLite `addon_catalog`; there is no scheduled daily refresh or refresh endpoint.
+- Image-digest pinning and mutable-tag warnings are **not implemented**.
 
 ## 5. UI access and isolation ([ADR-0018](../adr/0018-addon-ui-isolation.md))
+
+**As built:** only the direct-link mode exists (`GET /addons` returns a URL on a different hostname, or `urlBlocked: "same-host"`). The isolated-subdomain proxy, the scoped ticket and the WebSocket bridge are not implemented (TD-006); the table below is the design.
 
 Add-on code is untrusted. Its UI is **never served from Yubeos' origin or hostname**:
 
@@ -78,7 +82,7 @@ Rules for any proxied response: Yubeos cookies/headers are never forwarded upstr
 
 ## 6. Security
 
-Privileged operations go through `yubeos-priv` (`compose.*`); `yubeosd` never reaches `docker.sock`. Defaults per container: `no-new-privileges`, `cap_drop: [ALL]` unless the manifest lists required caps, read-only root FS when the manifest says `readOnlyRootfs: true`, memory/CPU limits applied, no `--net=host`, no `--privileged`, no `docker.sock`. Anything beyond defaults is shown to the admin in the install dialog and recorded in the audit log.
+Privileged operations go through `yubeos-priv` (`compose.list`, `compose.lifecycle`); `yubeosd` never reaches `docker.sock`. Defaults per container: `no-new-privileges`, `cap_drop: [ALL]` unless the manifest lists required caps, read-only root FS when the manifest says `readOnlyRootfs: true`, memory/CPU limits applied, no `--net=host`, no `--privileged`, no `docker.sock`. Anything beyond defaults is shown to the admin in the install dialog and recorded in the audit log.
 
 ## 6b. Implemented so far: list and open
 
@@ -98,9 +102,9 @@ The read-only slice ships before the lifecycle (install/update/rollback, tickete
 
 ## 6c. Implemented lifecycle and catalogue
 
-- **Manifest (`internal/addons/manifest.go`):** loads `addon.yaml` and validates it with `schemas/addon.schema.json` semantics (id pattern, version, image pinning, ports, volumes constrained to `/var/lib/yubeos/addons/<id>`, declared permissions, health check). Unknown permission names are an error, not a warning.
-- **Catalogue (`catalog.go`):** merges the local catalogue directory with the signed catalogue document, attaches `installed` and the installed version, supports `q`/`category` filters and keeps the list usable when the network or signature check fails (only the cached entries are served).
-- **Lifecycle (`lifecycle.go` + `internal/privd/compose_lifecycle.go`):** the helper accepts exactly `install`, `start`, `stop`, `restart`, `update`, `remove`; the compose project directory must resolve inside `/var/lib/yubeos/addons`, the compose file is generated from the validated manifest, and `docker compose` runs with a fixed argv (no shell). `remove` keeps the data directory unless `deleteData=1`, which also requires step-up.
+- **Manifest (`internal/addons/manifest.go`):** strict YAML decoding (`KnownFields`) plus validation of `apiVersion`/`kind`, id and version patterns, `spec.compose` (relative, no `..`), `ui.embed`/`path`/`port`, storage names/mounts/kinds, network ports and `expose`, `resources.gpu`, `config` keys/types/URLs, `permissions.devices` and `healthcheck.intervalSeconds`. It does **not** check image digests/pinning, does not constrain declared volumes to `/var/lib/yubeos/addons/<id>`, and does not validate the compose file's own content beyond it being YAML with a `services` map.
+- **Catalogue (`catalog.go`):** an HTTP `index.json` client with an ETag and a parsed copy cached in SQLite (`addon_catalog`); when a fetch fails the API reports the error per catalogue and serves whatever the cached copy contains. There is no merge with a local directory and **no signature verification** (the `catalogues[].verify` setting is validated but not used).
+- **Lifecycle (`lifecycle.go` + `internal/privd/compose_lifecycle.go`):** the helper accepts `install`, `start`, `stop`, `restart`, `update`, `rollback`, `remove`; the compose project directory must resolve inside `/var/lib/yubeos/addons`, `compose.yaml` comes from the catalogue (only `compose.yubeos.yaml` is generated from the manifest) and `docker compose` runs with a fixed argv (no shell). `remove` runs `compose down` without `--volumes` unless `deleteData=1`, and the `DELETE` route always requires step-up. `rollback` currently re-runs `compose up --force-recreate` from the installed files: it is not a real image rollback (no previous digest is kept).
 - **Permission review:** the manifest preview lists declared permissions; the first install without `acceptPermissions` is refused with `422` and the UI asks for explicit confirmation before retrying — no add-on gets capabilities from a silent default.
 - **API/UI:** `GET /addons/catalog`, `GET /addons/{id}/manifest`, `POST /addons/{id}/action`, `DELETE /addons/{id}?deleteData=`; `/addons` shows installed add-ons with start/stop/remove and the catalogue with install.
 - **Not verified here:** Docker is unavailable in the build environment, so the compose argv and state transitions are unit-tested against a fake runner (TD-038). The isolated subdomain proxy is still open (TD-006).

@@ -92,9 +92,9 @@ Format: YAML (JSON is accepted too), normally `/etc/yubeos/config.yaml`; see `pa
 | `behindProxy` | `false` | TLS is terminated by a proxy/tunnel in front |
 | `trustedProxies` | `[]` | IPs/CIDRs allowed to set forwarded-client headers; required with `behindProxy` |
 | `treatOverlayAsLocal` | `true` | Treat `100.64.0.0/10` (Tailscale/CGNAT) as local |
-| `tls.mode` | `selfsigned` | `selfsigned`, `files` or `acme` (built-in Let’s Encrypt) |
+| `tls.mode` | `selfsigned` | `selfsigned` or `files`; `acme` is reserved and rejected until built-in Let’s Encrypt exists (TD-013) |
 | `tls.certFile` / `tls.keyFile` | — | For `files` mode |
-| `tls.acmeDomains` / `tls.acmeEmail` | — | For `acme` mode |
+| `tls.acmeDomains` / `tls.acmeEmail` | — | Reserved for `acme` (not implemented) |
 
 ### `auth`
 

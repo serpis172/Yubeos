@@ -6,11 +6,11 @@
 |---|---|---|---|
 | Unit (Go) | `go test -race`, table tests | parsers, ranking, path policy, manifest validation, RBAC, ring buffers | every PR |
 | Golden / fixture | captured real outputs under `test/fixtures` | `zpool`, `zfs`, `smartctl`, `lsblk`, `nvidia-smi`, `/proc` files, Samba `testparm` | every PR |
-| Contract | OpenAPI validation middleware in test mode | every response/request vs spec | every PR |
+| Contract | 🟦 planned: response validation middleware; today `make check-schemas` only validates the documents | every response/request vs spec | every PR (planned) |
 | Unit (UI) | Vitest + Testing Library | hooks, components, theme engine, formatters | every PR |
-| Component visual | Storybook + Playwright screenshots (3 presets) | components & key pages in `--demo` | every PR (diff review) |
-| E2E | Playwright against `--demo` | login, dashboard live data, file ops (mock FS), disk alias, add-on install (mock), theme change | every PR |
-| Integration (real) | VM lab (QEMU) via `make vm-test` | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ACME (Pebble), ZFS create/scrub/replace, Samba, terminals, fsworker, Docker add-ons | nightly + before release |
+| Component visual | 🟦 planned (Storybook + Playwright screenshots, TD-011) | components & key pages in `--demo` | every PR (planned) |
+| E2E | 🟦 planned Playwright suite (TD-011); Go HTTP-flow tests cover the auth/API paths today | login, dashboard live data, file ops, disk alias, add-on install, theme change | every PR (planned) |
+| Integration (real) | VM lab (QEMU); `make vm-test` is a placeholder that exits with "not implemented yet" | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (no fsworker, no ACME — neither exists) | nightly + before release |
 | Security | `govulncheck`, CodeQL (workflow present), `gitleaks` (CI), `npm audit`, `gosec` (planned), ZAP baseline vs demo, hostile-input suites, fuzzing (`go test -fuzz`) on parsers/path/manifest | | PR (static) / nightly (dynamic) |
 | Performance | `k6` (API), soak script (metrics/ws), Lighthouse CI | budgets from ARCHITECTURE §1 & UI-DESIGN §6 | nightly |
 | Accessibility | axe-core in Playwright | each page × 2 themes | every PR |
@@ -34,7 +34,7 @@ Fixtures are sanitised (serial numbers, WWNs, hostnames, IPs, MACs replaced) by 
 
 ## 5. Quality gates
 
-Coverage is a signal, not a goal: ≥ 80 % on `internal/{auth,rbac,privd,files,storage,addons,repopapers}`, ≥ 70 % overall; **no merge** with failing required checks, new `// TODO` without issue link, or new debt without a TECH-DEBT entry. Flaky test policy: quarantined within 24 h, fixed within a week or deleted.
+Coverage is a signal, not a goal: ≥ 80 % on `internal/{auth,privd,files,storage,addons,repopapers}`, ≥ 70 % overall; **no merge** with failing required checks, new `// TODO` without issue link, or new debt without a TECH-DEBT entry. Flaky test policy: quarantined within 24 h, fixed within a week or deleted.
 
 ## 6. Release checklist (excerpt)
 

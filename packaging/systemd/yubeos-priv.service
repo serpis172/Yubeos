@@ -18,8 +18,8 @@ StateDirectory=yubeos-priv
 StateDirectoryMode=0700
 
 # Hardening. The helper is root by design, so the capability set is the real boundary: only the
-# capabilities the allow-listed methods need are kept (socket chown, PTY spawn, Samba/NFS/ZFS writes,
-# mount helpers for datasets and add-on appdata). Every new privileged method that needs more widens this
+# capabilities the allow-listed methods need are kept (socket chown, PTY spawn, Samba/NFS writes,
+# mount helpers for add-on appdata). Every new privileged method that needs more widens this
 # list in the same change, and the method registry stays the first gate (docs/SECURITY.md).
 # NOTE: NoNewPrivileges must be re-evaluated when terminals arrive (docs/modules/terminal.md §3, ADR-0014);
 # shells are spawned by the helper itself, so setuid helpers cannot raise privileges anyway.
@@ -56,7 +56,7 @@ SystemCallErrorNumber=EPERM
 
 # Paths written through the helper: rendered Samba/NFS configuration, dataset mountpoints, add-on compose
 # files and the credential store. ProtectSystem=strict makes everything else read-only.
-ReadWritePaths=/var/lib/yubeos /var/lib/yubeos-priv /var/lib/yubeos/addons /etc/samba /etc/exports /run/samba /dev/pts
+ReadWritePaths=/var/lib/yubeos /var/lib/yubeos-priv /var/lib/yubeos/addons /etc/samba /etc/exports /etc/exports.d /run/samba /dev/pts
 
 [Install]
 WantedBy=multi-user.target

@@ -26,14 +26,14 @@ make test lint                                        # verify your checkout
 | Passkey marked **blocked: possible clone** | Its signature counter went backwards. Remove it and enrol a new one; check the audit log. |
 | Every remote request returns 503 | Lockdown is on: `sudo yubeosctl lockdown off` (or Settings → Security from a local address). |
 | Lost authenticator and recovery codes | `sudo yubeosctl user reset <user> --2fa` on the server, then re-enrol from the LAN. |
-| ACME certificate not issued | Ports 443 and 80 must reach `yubeosd` from the internet, `acmeDomains` must resolve to this host, and `allowedHosts` must include them. Check the log for `acme` messages. |
+| Let's Encrypt / ACME | Not implemented yet: `tls.mode: acme` is refused by config validation ([TD-013](../engineering/TECH-DEBT.md)). Obtain the certificate with certbot, Caddy or `tailscale cert` and use `tls.mode: files`. |
 | `-no-tls` is rejected | Plain HTTP is allowed only with `--demo` (for the Vite dev proxy). |
 | `yubeosd` refuses to start with `exposure=remote …` | A remote-mode rule failed. Read the message: it names the missing item (`allowedHosts`, trusted certificate or `behindProxy`, `auth.mode=native`, `require2fa=all`, `allowRoot=false`). See [chapter 4](04-remote-access.md#43-the-safety-net). |
 | `unknown field` when loading the config | Keys are validated strictly; fix the typo or check [`config.schema.json`](../../schemas/config.schema.json). |
 | `make demo` fails on `npm ci` | Needs Node ≥ 22. Check `node -v`. |
 | Port 8443 busy | `make demo DEMO_PORT=9443` or `yubeosd --demo --listen :9443`. |
 | UI shows stale API types after editing the contract | Run `make gen`. |
-| Theme or language resets on another browser | They are stored per browser for now ([TD-028](../engineering/TECH-DEBT.md)). Export your custom theme from Appearance and import it elsewhere. |
+| Theme or language differs on another browser | They are saved to your account through `/me/preferences`, custom themes included. Check that you are signed in as the same user and that the `PUT` is not blocked by a proxy. |
 
 ## FAQ
 

@@ -8,16 +8,16 @@ Yubeos is a **layer** installed on a stock **Ubuntu Server 24.04 LTS** (or Debia
 
 | Path | Content |
 |---|---|
-| `/usr/bin/yubeosd`, `/usr/libexec/yubeos/yubeos-priv`, `/usr/libexec/yubeos/yubeos-fsworker`, `/usr/bin/yubeosctl` | binaries (static where possible; priv dynamically linked to libpam) |
-| `/lib/systemd/system/{yubeosd,yubeos-priv}.service` (+ `yubeos-priv.socket` optional) | units |
+| `/usr/bin/yubeosd`, `/usr/libexec/yubeos/yubeos-priv`, `/usr/bin/yubeosctl` | binaries (static, `CGO_ENABLED=0`) |
+| `/lib/systemd/system/{yubeosd,yubeos-priv}.service` | units (there is no socket unit: the helper creates `/run/yubeos/priv.sock` itself) |
 | `/etc/yubeos/config.yaml` | config (conffile; never overwritten without prompt) |
 | `/var/lib/yubeos-priv/` | credential store, pepper and secret keys (root, `0700`) — **never** readable by `yubeosd` |
-| `/etc/pam.d/yubeos` | PAM service (only when built with the `pam` tag, LAN mode) |
+| `/etc/pam.d/yubeos` | planned PAM service; `auth.mode: pam` is not implemented (TD-037), so this file is not shipped |
 | `/etc/fail2ban/filter.d/yubeos.conf`, `/etc/fail2ban/jail.d/yubeos.local` | fail2ban filter/jail on `yubeos-auth` log lines (installed if fail2ban present) |
-| `/var/lib/yubeos/` | DB, secret key, fonts, backups (`0750 yubeos`) |
+| `/var/lib/yubeos/` | SQLite database, TLS material, add-on compose files (`0750 yubeos`); the font store and automatic DB backups are not implemented |
 | `/run/yubeos/priv.sock` | RPC socket (`0660 root:yubeos`) |
 | `/etc/samba/yubeos.conf`, `/etc/exports.d/yubeos.exports` | managed share fragments (created on first share) |
-| `/usr/share/yubeos/` | presets, catalogue public key, docs |
+| `/usr/share/yubeos/` | docs (theme presets are compiled into the web bundle; there is no catalogue public key) |
 
 Packages `Depends:` on `zfsutils-linux`, `smartmontools`, `samba`, `nfs-kernel-server`, `docker-ce`/`docker.io` + `docker-compose-plugin` are `Recommends:` so a minimal install is possible; the UI reflects missing capabilities.
 
@@ -25,7 +25,7 @@ Packages `Depends:` on `zfsutils-linux`, `smartmontools`, `samba`, `nfs-kernel-s
 
 | Unit / file | Runs as | Purpose |
 |---|---|---|
-| `yubeos-priv.service` | root, 1 capability (`CAP_CHOWN`), no network | credential store + typed privileged RPC on `/run/yubeos/priv.sock` (`0660 root:yubeos`) |
+| `yubeos-priv.service` | root, reduced capability set (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_FOWNER`, `CAP_KILL`, …), no network | credential store + typed privileged RPC on `/run/yubeos/priv.sock` (`0660 root:yubeos`) |
 | `yubeosd.service` | `yubeos` (system user, nologin), `CAP_NET_BIND_SERVICE` only | HTTPS API and web UI |
 | `sysusers.d/yubeos.conf` | — | creates user `yubeos` and groups `yubeos-admin`, `yubeos-user` |
 | `fail2ban/{filter.d/yubeos.conf,jail.d/yubeos.local}` | — | bans addresses that repeatedly fail logins (log line `yubeos-auth fail user=… ip=… reason=…`) |
@@ -33,7 +33,7 @@ Packages `Depends:` on `zfsutils-linux`, `smartmontools`, `samba`, `nfs-kernel-s
 Sources are under `packaging/`; they have **not yet been validated with `systemd-analyze`** (TD-022) — run
 `systemd-analyze verify` and `systemd-analyze security yubeosd yubeos-priv` after installing.
 
-Manual install of a build (until the `.deb` exists, Phase 9):
+Manual install of a build (still the supported path in the lab; `make deb` produces a package but there is no repository yet). If you want the File Explorer to write under `files.roots`, add those paths to `ReadWritePaths=` in `yubeosd.service` — `ProtectSystem=strict` makes everything else read-only. Pool create/scrub/destroy need `zpool` privileges the daemon does not have as packaged (see ROADMAP P5):
 
 ```bash
 sudo systemd-sysusers packaging/sysusers.d/yubeos.conf
@@ -48,6 +48,8 @@ sudo yubeosctl doctor
 
 ## 3. Install, first run, upgrade, rollback
 
+**Not available yet:** there is no `install.sh` and no apt repository; use the manual steps in §2 until the packaging work in ROADMAP P9 is finished. The commands below are the target.
+
 ```bash
 curl -fsSL https://github.com/serpis172/Yubeos/releases/latest/download/install.sh | sudo bash   # verifies checksum + cosign signature
 # or: add apt repo (key pinned), apt install yubeos
@@ -57,7 +59,7 @@ sudo yubeosctl user add <your-user> --admin       # prints the one-time setup li
 ```
 
 - **First run:** generates TLS cert + keys, creates DBs, prints URL and certificate fingerprint. **No default password exists:** create the first admin with `sudo yubeosctl user add <linux-user> --admin`, which prints a one-time setup link (1 h, local origin only) where you choose a password and enrol a passkey/TOTP ([AUTHENTICATION §9](AUTHENTICATION.md#9-bootstrap-recovery-and-administration)).
-- **Upgrade:** `apt upgrade`; `preinst` backs up DB; migrations run on start; if start fails, systemd keeps the previous binary available (`yubeos-previous`) and `yubeosctl rollback` restores DB backup + binary.
+- **Upgrade (planned):** `apt upgrade`; `preinst` backs up the DB; migrations run on start; if start fails, the previous binary and DB backup are restored. There is no `yubeosctl rollback` command and no upgrade path has been tested yet.
 - **Uninstall:** `apt remove` leaves data; `apt purge` removes `/var/lib/yubeos` after confirmation. Pools, shares data and containers are **never** removed.
 
 ## 4. Network and ports
@@ -74,11 +76,11 @@ Exposure guidance: the recommended way to reach Yubeos from outside is a private
 ## 5. Operations
 
 - **Logs:** journald (`yubeosd`, `yubeos-priv`, `yubeos-audit`).
-- **Backup:** config + DB are small; `yubeosctl export-config > backup.tar.zst` (no secrets unless `--with-secrets`); ZFS data is protected by snapshots/replication, not by Yubeos.
-- **Monitoring:** `/healthz`, optional `/metrics` (Prometheus).
-- **Certificates:** the daemon re-checks every 6 h and on `SIGHUP`: self-signed certificates are regenerated 30 days before expiry, replaced `files` certificates are picked up without a restart (a failed reload keeps the previous certificate). Built-in ACME arrives in Phase 1d.
+- **Backup:** config + DB are small; `yubeosctl export-config` is **not implemented** yet, so copy `/etc/yubeos/config.yaml` and the SQLite databases (`/var/lib/yubeos/yubeos.db`, `/var/lib/yubeos-priv/credentials.db`, with the service stopped). ZFS data is protected by snapshots/replication, not by Yubeos.
+- **Monitoring:** `/healthz` is the only health endpoint; there is no Prometheus `/metrics` endpoint (the `/api/v1/metrics/*` routes are the dashboard's JSON API).
+- **Certificates:** the daemon re-checks every 6 h and on `SIGHUP`: self-signed certificates are regenerated 30 days before expiry, replaced `files` certificates are picked up without a restart (a failed reload keeps the previous certificate). Built-in ACME is **not implemented** (`tls.mode: acme` is rejected by config validation, TD-013); use `tls.mode: files` with a certificate from certbot/Caddy or a TLS-terminating proxy.
 - **Time:** relies on system NTP; clock jumps invalidate nothing but are logged.
 
 ## 6. Release artifacts
 
-Tarballs (`linux-amd64`), `.deb`, apt repo metadata, `install.sh`, `SHA256SUMS`, cosign signatures, CycloneDX SBOM, release notes from CHANGELOG. Built only by GitHub Actions from signed tags.
+**Planned, not produced yet:** tarballs, apt repository metadata, `install.sh`, `SHA256SUMS`, cosign signatures and a CycloneDX SBOM. Today `make build`/`make deb` produce local artifacts (unsigned) and there is no GitHub release pipeline.

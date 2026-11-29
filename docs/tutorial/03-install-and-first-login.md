@@ -1,6 +1,6 @@
 # 3. First login and second factors ✅
 
-> **Status:** the sign-in flows below are implemented (Phase 1a–1e). Packaging (`.deb`, `apt`) arrives in Phase 9, so for now you build and install by hand ([Deployment](../DEPLOYMENT.md)). Design details: [Authentication](../AUTHENTICATION.md). Remaining confirmations on the real toolchain are tracked in [TD-024](../engineering/TECH-DEBT.md).
+> **Status:** the sign-in flows below are implemented (Phase 1a–1e). Packaging (`.deb`, `apt`) arrives in Phase 9, so for now you build and install by hand ([Deployment](../DEPLOYMENT.md)). Design details: [Authentication](../AUTHENTICATION.md). Remaining confirmations on the real toolchain are tracked in [TD-015](../engineering/TECH-DEBT.md) (Go version) and [TD-022](../engineering/TECH-DEBT.md) (unit files).
 
 ## 3.1 What you need
 

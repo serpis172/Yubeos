@@ -16,9 +16,10 @@ Goal: a login system that is safe to expose to the internet, usable daily (passk
 | Credential epoch (reset/password change ends sessions within 60 s), role re-validation | ✅ |
 | TOTP (RFC 6238, secrets sealed with AES-256-GCM in the helper, replay-proof), recovery codes, login challenge (single use, 5 min, 5 attempts, bound to the browser), enrolment-only → full session upgrade, step-up window (5 min) for TOTP removal and recovery-code regeneration | ✅ implemented, tested end to end |
 | TOTP, recovery codes, WebAuthn passkeys, trusted devices, step-up windows | ✅ implemented (see `internal/auth/factors.go`, `devices.go`) |
-| API tokens | ⏳ later |
-| Global login cool-down, built-in ACME, `lockdown`, `doctor --remote` | ⏳ Phase 1d |
-| Enrollment wizard, trusted-device UI, i18n, theme editor | ⏳ Phase 1e (a minimal login and setup page exist) |
+| API tokens (`read`, `files`, `admin`; 1–365 d; step-up to create; bearer auth) | ✅ implemented; the scope list is stored but only `admin` changes the effective role, `read`/`files` are not enforced per route (TD-021) |
+| Global login cool-down, `lockdown`, `yubeosctl doctor --remote`, readiness endpoint | ✅ implemented |
+| Built-in ACME | ⏳ not implemented: `tls.mode: acme` is rejected by config validation (TD-013) |
+| Login, setup/enrolment and Security pages, theme editor, i18n en/it | ✅ implemented (step-up and enrollment-only sessions are covered by HTTP-flow tests) |
 
 Password change requires the **current password** as proof; other sensitive actions use the second-factor step-up window (TD-019 tracks moving password change to it too).
 
@@ -35,7 +36,7 @@ Password change requires the **current password** as proof; other sensitive acti
 
 ## 2. Why not simply "log in with the Linux password"?
 
-`auth.mode: pam` (Linux password via PAM) remains available **for LAN-only installs**, but the default is `native`, because an internet-reachable login that checks real system passwords turns a web brute-force into a system compromise. With `native`:
+`auth.mode: pam` (Linux password via PAM) is **not implemented**: the value is accepted but native credentials are always used and the daemon warns at startup (TD-037). The default and only mode is `native`, because an internet-reachable login that checks real system passwords would turn a web brute-force into a system compromise. With `native`:
 
 - The web password is **separate from the Linux password** (an attacker who phishes or guesses it still cannot SSH in or `sudo`).
 - Passkeys and TOTP can be attached to the account (not possible with PAM alone).
@@ -45,19 +46,19 @@ Password change requires the **current password** as proof; other sensitive acti
 
 ## 3. Credential storage and verification
 
-**Principle:** credential material is stored and verified by the root helper `yubeos-priv`, not by the network-facing daemon. The daemon relays requests and never holds password verifiers or TOTP secrets at rest, so a compromised daemon cannot dump or forge them ([SECURITY §4.3](SECURITY.md#43-step-up-confirmation-for-destructive-operations)).
+**Principle:** secret credential material is stored and verified by the root helper `yubeos-priv`, not by the network-facing daemon. The daemon relays requests and never holds password verifiers or TOTP secrets at rest, so a compromised daemon cannot dump or forge them ([SECURITY §4.3](SECURITY.md#43-step-up-confirmation-for-destructive-operations)). The exception is **passkeys**: their public keys live in the daemon database (public material only) and assertions are verified there; the helper holds the secrets (password verifiers, TOTP secrets, recovery hashes).
 
 | Material | Where | Format |
 |---|---|---|
 | Password verifier | helper store `/var/lib/yubeos-priv/credentials.db` (root, `0600`) | **Argon2id**, `m=64 MiB, t=3, p=2`, 16-byte random salt, 32-byte output; parameters calibrated at install to ≥ 250 ms on the host (never below m=19 MiB, t=2) and re-hashed on login when parameters change; optional server-side pepper in `/var/lib/yubeos-priv/pepper.key` |
-| TOTP secret | helper store | 160-bit secret, AES-256-GCM encrypted with `/var/lib/yubeos-priv/secret.key`; `lastUsedStep` stored for replay protection |
-| Passkey public keys (not implemented yet) | helper store | credential ID, COSE public key, signature counter, transports, AAGUID, backup flags, label |
-| Recovery codes | helper store | 10 codes × 80 bit, shown once, stored as SHA-256, single use |
+| TOTP secret | helper store (`totp`) | 160-bit secret, AES-256-GCM encrypted with a key derived from `/var/lib/yubeos-priv/pepper.key`; the highest accepted time step is stored for replay protection |
+| Passkey public keys | daemon SQLite (`passkeys`, migration `0002`) | credential ID, public key (uncompressed P-256), signature counter, label, RP ID, flagged flag; public material only |
+| Recovery codes | helper store (`recovery_codes`) | shown once, stored as HMAC-SHA256(pepper, normalised code), single use |
 | Sessions, trusted devices, throttling counters | daemon SQLite (`yubeos.db`) | hashed identifiers (SHA-256 of 256-bit random tokens) |
 
-The helper exposes `auth.*` RPC methods (`auth.password.verify`, `auth.password.set`, `auth.totp.verify`, `auth.recovery.verify`, `auth.webauthn.*`, `auth.stepup.issue`, …). They are rate-limited inside the helper as well (defence in depth).
+The helper exposes the credential-side `auth.*` methods: `auth.password.verify|change`, `auth.epoch.get`, `auth.setup.create|consume`, `auth.totp.begin|confirm|verify|remove`, `auth.recovery.verify|regenerate`, `auth.factors.get`. There is no `auth.webauthn.*` method (assertions are verified in the daemon) and no `auth.stepup.issue`: the step-up window is a session field, see §7. The helper also rate-limits its own methods (defence in depth).
 
-**Password policy:** minimum 12 characters (no composition rules), maximum 1 024, must differ from the username, checked against an embedded list of the 10 000 most common passwords; optional k-anonymity breach check (HIBP range API) when `auth.breachCheck: true` (off by default: outbound call). Unicode NFKC-normalised before hashing. Changing the password revokes all sessions except the current one, and all trusted devices.
+**Password policy:** minimum 12 characters (no composition rules), maximum 1 024, must differ from the username, checked against an embedded denylist of ~180 common stems expanded over 20 suffixes and numbers (entries of at least 12 characters; a few leet spellings are listed explicitly, there is no algorithmic leet expansion). `auth.breachCheck` is validated and stored, but the k-anonymity HIBP lookup itself is **not implemented** (the daemon warns at startup when the setting is enabled). Unicode NFKC-normalised before hashing. Changing the password revokes all sessions except the current one, and all trusted devices.
 
 **No user enumeration:** unknown usernames run a dummy Argon2id verification, identical response bodies and similar timing, identical lockout behaviour.
 
@@ -107,7 +108,7 @@ After a successful second factor the user may tick **"Trust this device"**.
 | What it skips | **Only the TOTP prompt** of a normal login, and **only after the password (or passkey) succeeded**. It never replaces the password, never satisfies step-up, never applies to first logins from a new account, never applies to recovery/credential changes. |
 | Rotation | The token is **rotated on every use**. The previous token hash is kept **until the next rotation plus 24 h** (not a short window), so reuse is detected even after hours. Presenting an already-rotated (old) token signals theft or cloning: that device record and all sessions from it are revoked, the user is notified at next login, an audit alert is written, and a full 2FA is demanded. |
 | Binding | Record keeps user-agent family + major version and OS; a big change (browser family/OS) invalidates trust. Not bound to IP (mobile networks change IPs) but IP/time of every use are recorded. |
-| Management | `Settings → Security → Devices`: label (editable), created, last used, last IP, browser/OS, expiry; **revoke one**, **revoke all / sign out everywhere**. Admins can revoke another user's devices. |
+| Management | `Settings → Security → Devices`: label (editable), created, last used, last IP, browser/OS, expiry; **revoke one**, **revoke all / sign out everywhere**. Only the caller's own sessions and devices are listed — there is no admin view of another user's devices yet. |
 | Notifications | New-device sign-in raises an in-app notice at next login and an audit event (`auth.device.new`); webhook notification (ntfy/Gotify/generic) in v1.1. |
 | Reset triggers | Password change, 2FA reset, recovery-code use, role change, Linux account locked/removed ⇒ all trusted devices of that user are revoked. |
 | Policy | Trusting a device from a non-local origin is allowed but capped to `min(trustedDeviceDays, 14)` for **admin** accounts (configurable `auth.adminRemoteTrustedDeviceDays`, default 14). |
@@ -124,7 +125,7 @@ Threat honesty: if an attacker steals both the cookie (e.g. malware on the devic
 
 ## 7. Step-up (re-authentication for dangerous actions)
 
-A **step-up window of 5 minutes** is opened by `POST /auth/stepup` (password **and** a second factor; a passkey with user verification alone also qualifies). Trusted devices do **not** bypass it. The helper issues the window as an HMAC-signed ticket `{user, sessionId, class, exp}` that `yubeos-priv` itself verifies on privileged calls.
+A **step-up window of 5 minutes** is opened by `POST /auth/stepup` (password **and** a second factor; a passkey with user verification alone also qualifies). Trusted devices do **not** bypass it. The window is stored on the session row (`sessions.reauth_until`, written by the daemon) and enforced by the API middleware on the routes marked `stepUp`, plus `stepUpIfRemote` for terminal access. There is **no helper-verified ticket**: `yubeos-priv` never sees the window, so the check is part of the daemon's trust boundary and a compromised daemon could skip it (accepted residual risk, [SECURITY §4.3](SECURITY.md#43-step-up-confirmation-for-destructive-operations)). An API token can never satisfy a step-up route and receives `403 step-up-required`.
 
 | Action | Step-up |
 |---|---|

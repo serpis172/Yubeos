@@ -1,6 +1,6 @@
 # Module: File Explorer
 
-Route `/files` · Roles: user, admin · Backend: `internal/files` + `fsworker` · API: [`/files/*`](../API.md#files)
+Route `/files` · Roles: user, admin · Backend: `internal/files` (no `fsworker` process) · API: [`/files/*`](../API.md#files)
 
 From the sketch: breadcrumb bar `/ … / … /`, a table with **Name · Date · Type**, expandable rows (`>`), and **Upload** / **Download** buttons at the bottom.
 
@@ -19,9 +19,11 @@ From the sketch: breadcrumb bar `/ … / … /`, a table with **Name · Date · 
 
 - Configured **roots** (`files.roots`, default `/mnt`) are the visible top level; the UI shows a root picker. Additional per-user roots: the user's `$HOME` if enabled.
 - All paths are API-relative to a root: `{root: "/mnt", path: "tank/media/films"}`. The server canonicalises, rejects `..`, NUL, and anything escaping the root; symlinks are *not followed* by default (shown with a link badge).
-- The **kernel** enforces real permissions because operations run as the user (see §3). Policy in Go is defence in depth, not the primary control.
+- **As built** operations run as the daemon account (`yubeos`), so the kernel enforces `yubeos`'s permissions and `files.roots` is the real boundary (see §6). The per-user model below is the design, not implemented.
 
-## 3. Execution model: operations as the requesting user
+## 3. Execution model (designed): operations as the requesting user
+
+**Not implemented.** The shipped code opens every path in-process with `os.Root` (per-root jail, no `..`/absolute/symlink escape) as `yubeos`; there is no helper method and no `cmd/yubeos-fsworker`. The design below explains why a per-user worker would be needed for real kernel isolation.
 
 Go cannot safely `setuid` per request (credentials are process-wide). Design:
 
@@ -40,8 +42,8 @@ yubeosd ⇄ fsworker over a socketpair (FD passed by SCM_RIGHTS): list / stat / 
 | Aspect | Decision |
 |---|---|
 | Download | `GET /files/download` honours `Range` and `If-Range`, `ETag` = size+mtime, `Content-Disposition: attachment; filename*=UTF-8''…`, always `attachment`, `nosniff` |
-| Archive | `POST /files/archive` → streamed ZIP (`archive/zip`, store method for already-compressed types, Zip64); no symlink traversal |
-| Upload | `PUT /files/upload?root=&path=&name=` raw body streaming (no multipart buffering); `Upload-Offset` based **resumable** chunks in v1.1; max size unlimited, free-space pre-check via `Content-Length` |
+| Archive | `POST /files/archive` → streamed ZIP (`archive/zip`, always Deflate for files, Store for directory entries); no symlink traversal, symlinks are skipped |
+| Upload | `PUT /files/upload?root=&path=&name=` raw body streaming (no multipart buffering); `Upload-Offset` based **resumable** chunks in v1.1; 32 GiB per request today, no free-space pre-check |
 | Conflicts | `409` with `existing` metadata; UI offers replace / keep both / skip |
 | Names | NFC-normalised on display only; byte-exact on disk; reject `/` and NUL; warn on trailing dots/spaces and case collisions (SMB clients) |
 | Large dirs | Server-side pagination (`limit`, `cursor`), default 500; sort server-side by name/date/size/type |
@@ -61,11 +63,11 @@ Unicode names, 255-byte limit, names beginning with `-`, spaces, sockets/FIFOs/d
 
 ## 6. As-built notes (Phase 4)
 
-- **Jail:** every request resolves `root` to one configured root and opens it with `os.Root` (`os.OpenRoot`, Go 1.24+), so `..`, absolute paths and symlinks pointing outside the root fail with `ErrPathEscape` at the kernel-assisted layer instead of a string prefix check. The fsworker process from ADR-0015 was not required for the exposed operations: list/stat/open/rename/unlink all happen relative to the root descriptor, and the daemon runs the operation as the requesting user.
-- **Listing:** `internal/files` returns a `FileList` with `entries` and a `next` cursor (name-based, `?after=`), directories first, NUL-safe names, `link` entries marked and never followed for downloads. Listing 10 k entries stays streaming: entries are stat'ed lazily with `DirEntry.Info()`.
-- **Upload:** raw body (`PUT /files/upload`) is streamed to `.<name>.part` in the destination directory with `O_EXCL`, fsynced, then renamed; `overwrite=1` is required to replace an existing file and a concurrent create loser gets `409`. Quota/`ENOSPC` aborts and removes the part file.
-- **ZIP:** `POST /files/archive` streams a standard ZIP with the UTF-8 flag; symlinks are stored as symlinks (never dereferenced), names are sanitised, and the total size is checked against the request limit before the first byte is written.
-- **Handlers:** `/files/roots`, `/files/list`, `/files/download` (Range + `Content-Disposition: attachment`), `/files/upload`, `/files/mkdir`, `/files/rename`, `DELETE /files`, `/files/archive`. Every mutating route requires CSRF and `files` scope or an admin role; every path is re-validated server-side (the UI never sends a path it did not receive).
+- **Jail:** every request resolves `root` to one configured root and opens it with `os.Root` (`os.OpenRoot`, Go 1.24+), so `..`, absolute paths and symlinks pointing outside the root fail at the kernel-assisted layer instead of a string prefix check. The fsworker process from ADR-0015 was not required for the exposed operations: list/stat/open/rename/unlink all happen relative to the root descriptor. **The operations run as the daemon's account (`yubeos`), not as the requesting user**, so the kernel enforces that account's permissions; per-user isolation is not implemented (acceptance item 1 is open).
+- **Listing:** `internal/files` returns a `FileList` with `entries` and a `next` cursor (name-based, `?after=`), NUL-safe names, `link` entries marked and never followed for downloads. The default order is case-insensitive name only (no directories first); `sort=size|date` puts folders first. The whole directory is read and every entry is `Info()`-ed before the page is sliced, so a 10 k-entry directory is bounded by the `limit` in the response but not streamed internally.
+- **Upload:** raw body (`PUT /files/upload`) is streamed to a hidden `.yubeos-upload-*` file in the destination directory with `O_EXCL`, fsynced, then renamed; `overwrite=1` is required to replace an existing file. The request body is capped at 32 GiB (`maxUploadBytes` in the handler) and a failed/aborted copy removes the temporary file. There is no `Content-Length` free-space pre-check.
+- **ZIP:** `POST /files/archive` streams a standard ZIP with the UTF-8 flag for non-ASCII names. Selected paths are capped at 5000 per request; symlinks, sockets, FIFOs and devices are skipped (never dereferenced, and not stored either); there is no total-size check before the first byte.
+- **Handlers:** `/files/roots`, `/files/list`, `/files/stat`, `/files/download` (Range + `ETag` + `Content-Disposition: attachment`), `/files/upload`, `/files/mkdir`, `/files/rename`, `DELETE /files`, `/files/archive`. Every route requires the `user` role and, for mutating methods, the session CSRF token and Origin check. The `files` API-token scope exists but is not enforced separately: any authenticated user (or any non-admin token, including a `read` token) can call the mutating routes. Every path is re-validated server-side.
 - **UI:** `/files` — root picker, breadcrumb, selection with a ZIP download, multi-file upload with a 409 → "replace?" confirmation, per-row rename/delete, direct download links (no blob buffering in JS).
 - **Tests:** jail escape (`..`, absolute, symlink out), paging, atomic upload with a concurrent writer, mkdir/rename/delete, ZIP contents and symlink handling.
 - **Not done here:** p95 on 10 k entries and the two-user permission check need the VM lab (TD-007).

@@ -1,16 +1,16 @@
 # 5. Sections tour
 
-Each section has a module specification in [`docs/modules/`](../modules/). This page summarises what you will be able to do and when. The navigation, theming and routing for every section exist today ✅; the pages themselves show a placeholder until their phase.
+Each section has a module specification in [`docs/modules/`](../modules/). This page summarises what each page does today and points at the parts still missing.
 
 | Section | Phase | Roles | Status |
 |---|---|---|---|
 | [Dashboard](#dashboard) | 2 | user, admin | ✅ |
-| [File Explorer](#file-explorer) | 4 | user, admin | 🟦 |
-| [Disk Manager](#disk-manager) | 5–6 | admin | 🟦 |
-| [Terminal](#terminal) | 3 | admin (users if enabled) | 🟦 |
-| [Add-ons](#add-ons) | 7 | browse: all · change: admin | 🟦 |
-| [Repo-Papers](#repo-papers) | 8 | user, admin | 🟦 |
-| [Appearance](#appearance) | 1 | everyone (per browser) | ✅ |
+| [File Explorer](#file-explorer) | 4 | user, admin | ✅ (single system account) |
+| [Disk Manager](#disk-manager) | 5–6 | admin (read: user) | ✅ read/write pools · 🟦 SMART jobs, datasets, snapshots |
+| [Terminal](#terminal) | 3 | admin (users if enabled) | ✅ (sandbox caveat) |
+| [Add-ons](#add-ons) | 7 | browse: all · change: admin | ✅ list/lifecycle · 🟦 proxy, config form |
+| [Repo-Papers](#repo-papers) | 8 | user, admin | ✅ |
+| [Appearance](#appearance) | 1 | everyone (per account) | ✅ |
 | [Security](#security) | 1 | user, admin | ✅ |
 
 ## Dashboard ✅
@@ -44,16 +44,16 @@ On a phone the cards stack into a single column:
 
 *Spec: [files](../modules/files.md)*
 
-A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder rows, multi-select, drag-and-drop upload with a progress queue, and download (folders and multi-selections stream as a ZIP). Operations run **as the requesting Linux user**, so ordinary file permissions apply; browsing is limited to the roots in `files.roots` (default `/mnt`).
+A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder rows, multi-select, drag-and-drop upload with a progress queue, and download (folders and multi-selections stream as a ZIP). Operations run with the **daemon's account (`yubeos`)**, so ordinary Linux permissions apply to that account; browsing is limited to the roots in `files.roots` (default `/mnt`). Per-user isolation is not implemented yet, and in a packaged install the roots must be listed in `ReadWritePaths` for uploads to work (see [files §6](../modules/files.md#6-as-built-notes-phase-4)).
 
 ## Disk Manager
 
 *Spec: [storage](../modules/storage.md)*
 
 1. **Disks:** inventory with stable identity, editable alias and tags, SMART health, utilisation.
-2. **Pools:** read-only ZFS pool and vdev view first, then plan-and-confirm pool creation, scrub and replace.
-3. **Datasets and snapshots:** CRUD, quotas, snapshot policies, rollback.
-4. **Sharing:** SMB/NFS shares bound to datasets, rendered into Yubeos-owned include files.
+2. **Pools:** pool and vdev view, plan-and-confirm creation, scrub, destroy with the pool name typed back. Replace/export are not implemented yet.
+3. **Datasets and snapshots:** the dataset list is read-only; dataset CRUD, quotas, snapshot policies and rollback are not implemented.
+4. **Sharing:** SMB/NFS share definitions rendered into Yubeos-owned configuration files (`testparm`/`exportfs` on apply). The `include` line in `smb.conf` still has to be added by hand.
 
 Safety rule: boot and in-use disks are never touched; destructive actions require a reviewed plan and step-up confirmation.
 
@@ -61,19 +61,19 @@ Safety rule: boot and in-use disks are never touched; destructive actions requir
 
 *Spec: [terminal](../modules/terminal.md)*
 
-Multiple tabs, each a real login-like shell for your Linux user (correct `HOME`, groups, `sudo` works), powered by xterm.js. Sessions survive page reloads: the server keeps the PTY alive and replays recent output when you reattach. From a remote origin, opening a terminal asks for step-up confirmation.
+Multiple tabs, each a real login-like shell for your Linux user (correct `HOME` and groups), powered by xterm.js. Sessions survive page reloads: the server keeps the PTY alive and replays recent output when you reattach. From a remote origin, opening a terminal asks for step-up confirmation. Caveat: the shell is a child of the helper's sandbox, so in a packaged install `sudo` and writes in your home do not work yet (see [terminal §6](../modules/terminal.md#6-as-built-notes-phase-3)).
 
 ## Add-ons
 
 *Spec: [addons](../modules/addons.md)*
 
-An add-on is a Docker Compose application plus a small `addon.yaml` manifest (validated by [`schemas/addon.schema.json`](../../schemas/addon.schema.json)). Yubeos adds a catalogue, a generated configuration form, dataset-backed storage mapping, port-conflict detection, lifecycle jobs and an authenticated reverse proxy. Each installed add-on gets its own sidebar entry that opens inside the shell. Add-on host ports are allocated from `addons.portRange` (default 20000–29999) and are LAN-only by default.
+An add-on is a Docker Compose application plus a small `addon.yaml` manifest (validated by [`schemas/addon.schema.json`](../../schemas/addon.schema.json)). The catalogue, the manifest preview and install/start/stop/restart/update/rollback/remove work; the permission declarations are shown and must be approved. Not implemented yet: a generated configuration form, dataset-backed storage mapping, port-conflict detection and allocation from `addons.portRange`, health waits, lifecycle jobs and the authenticated reverse proxy — each installed add-on opens as a **direct link** on its own hostname instead (see [addons §5](../modules/addons.md#5-ui-access-and-isolation-adr-0018)).
 
 ## Repo-Papers
 
 *Spec: [repo-papers](../modules/repo-papers.md)*
 
-Two views: **Repos** (the best repositories of the last 7/30/90/180 days, ranked by stars *and* growth) and **Papers** (important or widely discussed papers from reliable sources), both filterable by topic. Topics are saved queries (GitHub topics, keywords, languages, arXiv categories, minimum stars). Sources are configurable in `repopapers.sources`; an optional GitHub token (`repopapers.githubTokenFile`) raises rate limits.
+Two views: **Repos** (the best repositories of the last 7/30/90/180 days, ranked by stars *and* growth) and **Papers** (important or widely discussed papers from reliable sources), both filterable by topic. Topics are saved queries (GitHub topics, keywords, languages, arXiv categories, minimum stars). The sources are **fixed to GitHub Search and arXiv** (`repopapers.sources` is accepted but not applied — no Hugging Face, Semantic Scholar or OpenAlex); an optional GitHub token (`repopapers.githubTokenFile`) raises rate limits.
 
 ## Appearance ✅
 

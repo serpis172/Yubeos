@@ -38,11 +38,11 @@ In demo mode the Dashboard shows a deterministic fake server (2 CPU sockets, 64 
 yubeosd --demo --demo-seed 7        # a different, but reproducible, machine
 ```
 
-See [chapter 5](05-sections-tour.md#dashboard) for what each card shows.
+See [chapter 5](05-sections-tour.md) for what each card shows.
 
 ## 2.4 Themes
 
-Three built-in themes ship, selectable from the top bar and remembered in the browser; you can also build your own in **Appearance** ([chapter 5](05-sections-tour.md#appearance)). All colours come from design tokens (`--y-*`), so themes can be restyled without touching components (see [Appearance](../modules/appearance.md)).
+Three built-in themes ship, selectable from the top bar and remembered in the browser; you can also build your own in **Appearance** ([chapter 5](05-sections-tour.md)). All colours come from design tokens (`--y-*`), so themes can be restyled without touching components (see [Appearance](../modules/appearance.md)).
 
 | Yubeos Blue (default) | Yubeos Light | Yubeos Midnight |
 |---|---|---|

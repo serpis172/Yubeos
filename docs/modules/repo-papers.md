@@ -32,7 +32,7 @@ User state per item: *saved*, *hidden*, *read* (stored per user in SQLite).
 
 (Papers With Code is intentionally not a source: the service was folded into Hugging Face; its data is reachable through HF.)
 
-**How Hugging Face is used (Phase 8).** The *Daily Papers* feed is read once per refresh (public JSON, no key, polite caching). Each entry is matched to the arXiv ID of the paper and contributes an **attention signal** — the number of community upvotes and comments over the window — that is blended into the paper score next to citation counts and venue tier; it never overrides the reliability tier (a trending preprint stays labelled T2). The same arXiv ID links a paper to the GitHub repositories that implement it, so *Repos* and *Papers* can cross-reference each other. The source is enabled by default (`repopapers.sources: [github, arxiv, semanticscholar, huggingface]`), individually disableable, and its failure only removes the attention signal. *Phase 8 starts with a spike that confirms the exact endpoint and fields before the client is written.*
+**How Hugging Face was planned to be used (not implemented).** The design is a *Daily Papers* read once per refresh, matched to the arXiv ID and blended into the paper score as an attention signal. The shipped client does **not** call Hugging Face: `repopapers.sources` is validated (default `[github, arxiv, semanticscholar, huggingface]`) but no source after GitHub/arXiv is used, and the Sources endpoint simply reports `huggingface` with no fetch. Semantic Scholar and OpenAlex are likewise not implemented.
 
 ## 3. Topics
 
@@ -72,9 +72,9 @@ For windows ≤ 30 d citations are sparse, so the effective weights are renormal
 
 ## 5. Scheduler, caching and etiquette
 
-- In-process scheduler (`time.Ticker` + jobs table): GitHub search refresh every 6 h; snapshots daily 03:00; arXiv every 6 h (≤ 1 request/3 s); HF every 3 h; Semantic Scholar/OpenAlex enrichment lazily for the top N (N = 200) per list.
-- HTTP: conditional requests (ETag / If-Modified-Since), `User-Agent: yubeos/<ver> (+repo URL)`, global per-host token bucket, honour `Retry-After` and GitHub `X-RateLimit-*`, exponential back-off with jitter, circuit breaker per source.
-- Response caps: 5 MB per response, 10 s timeout; all strings length-capped before storage; HTML stripped (abstracts rendered as escaped text).
+- In-process scheduler (as built: one loop): one combined refresh every 6 h from `rpRefreshLoop`, with no jitter, no initial refresh at startup and no mutual exclusion; GitHub and arXiv are fetched in the same pass, arXiv at most once every 3 s. There are no per-source schedules, no daily snapshot job, no HF job and no Semantic Scholar/OpenAlex enrichment.
+- **HTTP (as built):** one `http.Client` with a 20 s timeout, `User-Agent: yubeos (+repo URL)`, and a 3 s pause between arXiv calls; a `429`/rate-limited answer is reported as an error with `Retry-After`. There are **no** conditional requests (ETag/If-Modified-Since), no per-host token bucket, no exponential back-off and no circuit breaker (all designed, not implemented).
+- **Response caps:** the JSON/Atom decoders read the response body without an explicit size limit, and strings are not length-capped beyond the source data; abstracts are rendered as escaped text in the UI, never raw HTML.
 - Offline: serves cache, shows `updated 3 h ago` badge; no errors surfaced beyond the Sources page.
 - Privacy: no user data is sent to any source; the only identifier is the optional GitHub token you provide.
 
@@ -95,11 +95,11 @@ For windows ≤ 30 d citations are sparse, so the effective weights are renormal
 
 ## 8. As-built notes (Phase 8)
 
-- **Snapshots:** each refresh stores `(source, item, captured_at, stars|upvotes|citations)` rows; rankings are computed from those snapshots at read time, so a ranking change is explainable by data, not by a scoring run.
-- **Ranking (`ranking.go`):** repository score = star growth over the window (log-dampened) × recency × topic match, with a fixed, documented weight table; when there is no earlier snapshot the item is marked `estimated` and ranked by absolute stars so a fresh install still shows something. Papers use venue tier (peer-reviewed first), citations/upvotes and recency.
-- **Cold start:** a fresh database triggers one refresh in the background at startup; requests never wait for the network and read the offline cache instead.
-- **Sources:** GitHub (search + repo metadata), arXiv (Atom API) and Hugging Face papers; each parser is a pure function with fixtures, and a source failure is recorded per source without emptying the list.
-- **Scheduler:** `rpRefreshLoop` runs every 6 h with jitter, one refresh at a time, respecting the per-source minimum interval; the admin `POST /repopapers/refresh` schedules the same job.
-- **State and filters:** `saved`, `hidden`, `read` per user and item; `hidden` items are filtered server-side. Topics come from the topic table and are matched against repository topics and paper categories.
+- **Snapshots:** each refresh stores one row per repository in `rp_snapshots` (`repo_id`, `taken_at`, `stars`, `forks`, `pushed_at`). Papers have no snapshot table; their attention/citation numbers come from the cached paper JSON. Only the repository star delta is computed from history; the score breakdown is recomputed from those inputs at read time.
+- **Ranking (`ranking.go`):** repository score = percentile ranks of star delta, growth, fork delta and recency, with the documented weight table; with no earlier snapshot the item is marked `estimated`, gets score 0 and is sorted after the scored ones. Papers use percentile attention (HF upvotes + comments as stored), citation velocity, venue tier, linked-repo stars and recency.
+- **Cold start:** a fresh database starts empty. Nothing refreshes at startup, so the first lists stay empty until the 6 h tick or an admin `POST /repopapers/refresh`; requests never wait for the network and read the cache.
+- **Sources:** GitHub Search (`sort=stars`, 30 per topic query) and the arXiv Atom API; there is no Hugging Face, Semantic Scholar or OpenAlex client, and the GitHub token is read from `repopapers.githubTokenFile`. Each parser is a pure function with fixtures, and a failing source is recorded in `Status()` without emptying the other list.
+- **Scheduler:** `rpRefreshLoop` runs every 6 h with no jitter and no concurrency guard; the admin `POST /repopapers/refresh` runs the same refresh synchronously and returns `202` with `ok:false` when a source failed.
+- **State and filters:** `saved`, `hidden`, `read` are stored per user; the API returns the whole list together with the state map, and the UI is what hides `hidden` items. **The server does not filter hidden items.** Topics come from the topic table and are matched against GitHub topics, keywords and languages for repos, and arXiv categories/keywords for papers.
 - **UI:** `/repo-papers` — Repositories/Papers tabs, 7d/30d/90d/180d windows, topic selector, score pills, star-growth labels, save/hide, abstracts in a disclosure, "estimated" markers.
 - **Not verified here:** live-network quality and rate-limit behaviour are untested in this environment (TD-008); the admin Sources page is still minimal.

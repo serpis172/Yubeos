@@ -68,7 +68,7 @@ make dev                   # hot reload: backend (plain HTTP) + Vite on http://l
 make test lint             # Go (race) + web tests, vet, tsc, eslint, schema checks
 ```
 
-Needs Go ≥ 1.26 and Node ≥ 22. `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available so far: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), appearance preferences, the Add-ons list (open an installed add-on in a new tab), the security page with the remote-access checklist and lockdown, and built-in Let's Encrypt (ACME) certificates. The other sections show the roadmap phase that delivers them.
+Needs Go ≥ 1.26 and Node ≥ 22. `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), the File Explorer, the Disk Manager, SMB/NFS sharing, the Add-ons catalogue and lifecycle (opened as direct links in a new tab), Repo-Papers, appearance preferences, and the security page with the remote-access checklist and lockdown. Built-in ACME is **not** implemented yet: use `tls.mode: files` or a reverse proxy ([TD-013](docs/engineering/TECH-DEBT.md)). The remaining gaps are listed in the [ROADMAP](docs/ROADMAP.md) (SMART test jobs, dataset/snapshot CRUD, add-on UI proxy, job registry).
 
 ## License
 

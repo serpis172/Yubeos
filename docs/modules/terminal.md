@@ -5,7 +5,7 @@ Route `/terminal` · Roles: admin, user (if `terminal.allowUsers`) · Backend: `
 ## 1. Features (v1)
 
 - Multiple tabs, each an independent PTY; rename, close, duplicate.
-- Real login-like shell for the authenticated Linux user (`$SHELL` from `/etc/passwd`, overridable), `$TERM=xterm-256color`, UTF-8, correct `HOME`, supplementary groups, `sudo` works.
+- Real login-like shell for the authenticated Linux user (`$SHELL` from `/etc/passwd`, overridable), `$TERM=xterm-256color`, UTF-8, correct `HOME`, supplementary groups. `sudo` works only outside the packaged sandbox: see the deviations below.
 - xterm.js with fit, search, web-links and WebGL renderer (canvas fallback); copy/paste, configurable font (follows Appearance), scrollback 10 000 lines, bell off by default.
 - **Survives page reload / network blips:** the server keeps the PTY alive and a 1 MiB output ring buffer per session; the UI re-attaches and replays.
 - Resize, Ctrl-C/Ctrl-D semantics, bracketed paste, OSC 52 clipboard *disabled* by default.
@@ -62,12 +62,13 @@ See [SECURITY §6](../SECURITY.md#6-module-specific-controls). Terminal input/ou
 - `internal/pty`: allocates the pair (`/dev/ptmx`, `TIOCSPTLCK`/`TIOCGPTN`), starts the login shell as a session leader with the slave as controlling terminal, sets the initial window size, forwards resize (`TIOCSWINSZ`) and terminates the whole process group (`SIGHUP`, then `SIGKILL`).
 - `internal/privd`: `pty.spawn` / `pty.resize` / `pty.kill`. The master descriptor follows the JSON frame with `SCM_RIGHTS`; the helper duplicates it so a shell that exits immediately cannot race the hand-off. It refuses uid 0, requires root to spawn for another account, caps concurrent sessions at 64, derives the environment itself (no daemon-supplied `LD_*`/`PAM_*`) and reads shell/home/groups from the account.
 - `internal/terminal`: one PTY per session, 1 MiB replay ring, one attached tab (a reload replaces the previous socket), 16 KiB output frames, a bounded per-client queue that drops only the slow client's backlog, a bounded input queue, `terminal.maxSessionsPerUser`, `terminal.detachedTtlMinutes`, `terminal.idleTimeoutMinutes`, and a janitor that reaps exited/detached/idle sessions.
-- API + UI: see [API](../API.md#terminal-implemented-in-phase-3); the `/terminal` page is lazy-loaded so xterm.js never ships in the initial bundle.
+- API + UI: see [API](../API.md#terminal); the `/terminal` page is lazy-loaded so xterm.js never ships in the initial bundle.
 - Audit: open/attach/close are logged as structured `audit` events with actor, IP and session id (`terminal.open`, `terminal.attach`, `terminal.close`); terminal bytes are never logged.
 
 **Deviations and open items**
 
-- Spike S-3 was **not** executed (no systemd in the build environment), so shells use the documented ADR-0014 fallback instead of `systemd-run --pty`. `sudo` works because the shell owns its terminal and runs as the target uid, but the session is not visible to `loginctl` and PAM session modules do not run (TD-033).
+- Spike S-3 was **not** executed (no systemd in the build environment), so shells use the documented ADR-0014 fallback instead of `systemd-run --pty`. The session is not visible to `loginctl` and PAM session modules do not run (TD-033).
+- The fallback spawner creates the shell as a child of the helper, so it inherits the helper's sandbox. As shipped, `yubeos-priv.service` sets `NoNewPrivileges=yes` and the AppArmor profile contains `deny /home/**` plus `deny /etc/shadow`: in a `.deb` install a terminal shell therefore cannot use `sudo`/`su`, and cannot read or write the user's home directory. The ADR-0014 warning is exactly about this; the fix is the `systemd-run --pty` model (or a much wider profile), not a documentation change. None of this was observed on a live install here — it is read from the unit and profile. The unit-relaxed path used by the tests does spawn and resize real PTYs.
 - `terminal.recordSessions` is not implemented (startup warning, TD-034). Tab names stay in the browser.
 - Verified by automated tests: real-shell output/echo, initial window size and resize, process-group termination, fd hand-off over the helper socket, replay after re-attach, per-client dropping, per-user limit, exit notification, REST and WebSocket bridging (including 404 for unknown sessions).
 - Not verified here: acceptance items 1 and 4 in a real browser/VM (vim/htop/tmux rendering, a 10 s and a 40 min disconnect), ten tabs while one floods output, `sudo` from a terminal, and the step-up prompt on a remote origin.

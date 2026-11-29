@@ -38,7 +38,7 @@ Full specification: [AUTHENTICATION](AUTHENTICATION.md) (credentials, passkeys, 
 - **Sessions:** 256-bit ID (hash stored), `__Host-` cookie `Secure; HttpOnly; SameSite=Strict`, idle 30 min (15 min for remote origins), absolute 12 h, ID rotation; role/account re-validated continuously.
 - **CSRF:** `SameSite=Strict` + `X-Yubeos-CSRF` header bound to the session on every non-GET; `Origin` check on all non-GET requests and WebSocket upgrades.
 - **Brute force:** per-account soft lockout, per-IP escalating bans (remote origins only), global cool-down, dummy hashing for unknown users, fail2ban-ready logs.
-- **API tokens:** `yb_<32 random bytes base64url>`, SHA-256 stored, scoped (`read`, `files`, `admin`), mandatory expiry ≤ 365 d, shown once; creation requires step-up.
+- **API tokens:** `yb_<32 random bytes base64url>`, SHA-256 stored, scoped (`read`, `files`, `admin`), mandatory expiry ≤ 365 d, shown once; creation requires step-up and a token can never satisfy a step-up route. **Scopes are recorded but only `admin` is enforced** (it maps to the admin role and is refused to a non-admin creator); a `read` or `files` token has the same access as its owner's `user` session (TD-021).
 - **Transport:** TLS 1.2+ (1.3 preferred); self-signed only in LAN mode; ACME/BYO certificate or trusted reverse proxy required for remote; HSTS on every response in remote mode; plain HTTP only redirects.
 
 ## 4. Privilege separation
@@ -53,22 +53,22 @@ A method exists only if it has: (1) a typed params struct with validation, (2) a
 
 Rules enforced by the framework, not by each handler:
 
-- Binaries are resolved to **absolute paths at start-up** from a fixed list (`/usr/sbin/zpool`, `/usr/sbin/smartctl`, …).
+- Binaries are resolved to **absolute paths at start-up** from a fixed list (`docker`, `testparm`, `exportfs`, `smbcontrol`, the login shell, …).
 - Arguments are passed as `[]string`; **never** through a shell; any value starting with `-` that is not an intended flag is rejected (`--` separator where supported).
 - Environment is rebuilt from scratch (`PATH`, `LANG=C`); no inherited variables.
 - Timeout per class (read 10 s, mutate 120 s, destructive 600 s) and stdout/stderr caps (4 MiB).
 - Identifiers (pool names, dataset paths, disk IDs) are validated against strict regexes **and** must exist in a fresh inventory read before use.
 
-Representative methods: `auth.password.{verify,set}`, `auth.totp.{enroll,verify}`, `auth.webauthn.{register,assert}`, `auth.recovery.verify`, `auth.stepup.issue`, `smart.read`, `smart.test.start`, `rapl.read`, `zfs.pool.{list,status,create,destroy,scrub,add,replace}`, `zfs.dataset.{create,set,destroy}`, `zfs.snapshot.{create,destroy,rollback}`, `shares.apply`, `compose.{up,down,restart,logs,ps}`, `pty.spawn`, `fsworker.spawn`.
+Methods as built (21): `system.ping`, `auth.password.{verify,change}`, `auth.epoch.get`, `auth.setup.{create,consume}`, `auth.totp.{begin,confirm,verify,remove}`, `auth.recovery.{verify,regenerate}`, `auth.factors.get`, `rapl.read`, `pty.{spawn,resize,kill}`, `shares.{smb,nfs,status}`, `compose.{list,lifecycle}`. There are **no** `zfs.*`, `smart.*`, mount or `fsworker.*` methods: `zpool` and `smartctl` run inside `yubeosd` ([ROADMAP](ROADMAP.md) P4/P5), so the daemon — not the helper — needs those privileges, and the packaged unit does not grant them yet.
 
 ### 4.3 Step-up confirmation for destructive operations
 
-Destructive class (pool destroy, disk wipe, dataset destroy, snapshot rollback, user-data delete over a threshold, add-on removal with data) requires **both**:
+Destructive class (pool destroy, add-on removal with data) requires **both**:
 
-1. UI typed confirmation (user types the resource name), and
-2. a **step-up ticket**: the user re-verifies with password **and** a second factor (or a passkey with user verification) → `auth.stepup.issue` in the helper returns an HMAC-signed ticket `{user, sessionId, opClass, exp ≤ 5 min}` using a key only the helper holds. The helper verifies the ticket on every destructive or sensitive call. A trusted-device cookie never satisfies step-up ([AUTHENTICATION §7](AUTHENTICATION.md#7-step-up-re-authentication-for-dangerous-actions)).
+1. UI typed confirmation (user types the resource name, e.g. the pool name), and
+2. a **step-up window**: the user re-verifies with password **and** a second factor (or a passkey with user verification). `POST /auth/stepup` sets `sessions.reauth_until` for 5 minutes and the API middleware (`require(..., stepUp)`, `stepUpIfRemote` for terminals) checks it before the handler runs. A trusted-device cookie never satisfies step-up ([AUTHENTICATION §7](AUTHENTICATION.md#7-step-up-re-authentication-for-dangerous-actions)). **The helper does not receive or verify a ticket**, so the window protects the HTTP surface but not the helper's own callers: a compromised daemon (A5) can call any allow-listed method without one.
 
-A compromised daemon (A5) cannot read credential material (it lives in the helper store) and cannot mint tickets without the user's live factors, so it cannot destroy data or change credentials through the helper. *Residual risk:* a compromised daemon can capture a password and a TOTP code in transit while a user logs in and use them once within their 30 s validity; mitigated by single-use TOTP steps, short ticket lifetime, audit, and passkeys (whose assertions are bound to the origin and challenge and cannot be replayed).
+A compromised daemon (A5) cannot read password verifiers, TOTP secrets or recovery hashes (they live in the helper store) and cannot change credentials without the current password. It can, however, use the allow-listed methods directly (shares, compose, PTY) and can destroy pools through `yubeosd`'s own `zpool` calls; keeping the helper's method list small and moving destructive work into it are the remaining hardening steps. *Residual risk:* a compromised daemon can capture a password and a TOTP code in transit while a user logs in and use them once within their 30 s validity; mitigated by single-use TOTP steps, the 5-minute step-up window, audit, and passkeys (whose assertions are bound to the origin and challenge and cannot be replayed).
 
 ### 4.4 Hardening of the two units
 
@@ -101,18 +101,22 @@ ConfigurationDirectory=yubeos
 # PrivateDevices intentionally omitted: GPU collectors read /dev/nvidia*
 ```
 
-`yubeos-priv.service` (a `SystemCallFilter` is **not** applied until validated together with `systemd-run` terminals — spike S-3; tracked as TD-014): runs as root with a **reduced capability bounding set** (`CAP_SYS_ADMIN`, `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_FOWNER`, `CAP_SETUID`, `CAP_SETGID`, `CAP_KILL`, `CAP_SYS_RESOURCE`), `IPAddressDeny=any` (no network), `RestrictAddressFamilies=AF_UNIX AF_NETLINK`, `ProtectHome=read-only`, `PrivateTmp=yes`. `NoNewPrivileges` is **not** set on the helper **because user terminals must be able to `sudo`**; therefore terminal sessions are *not* spawned as children of the helper's sandbox but as transient systemd units ([terminal](modules/terminal.md), [ADR-0014](adr/0014-terminal-spawn.md)).
+`yubeos-priv.service`: runs as root with a **reduced capability bounding set** (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`, `CAP_FSETID`, `CAP_KILL`, …), `IPAddressDeny=any` (no network), `RestrictAddressFamilies=AF_UNIX AF_NETLINK`, `ProtectSystem=strict` with `ReadWritePaths` for the files it writes, `ProtectHome=yes`, `PrivateTmp=yes`, `SystemCallFilter=@system-service @mount` with a deny list (TD-014 closed, behaviour still unverified under real systemd — TD-022), and `NoNewPrivileges=yes`.
 
-An AppArmor profile for `yubeosd` (deny write outside state/runtime dirs; deny exec except none) ships in `packaging/apparmor/`.
+That last setting contradicts the original terminal design: spike S-3 was never run and `pty.spawn` still uses the ADR-0014 fallback, so a shell is a **child of this sandbox**. As shipped it cannot `sudo`, cannot read/write the user's home, and the AppArmor profile additionally denies `/home/**` and `/etc/shadow` ([terminal](modules/terminal.md#6-as-built-notes-phase-3), TD-033). The fix is the planned `systemd-run --pty` transient unit, not a wider profile.
+
+`yubeosd.service` writes only its state and runtime directories; `files.roots` is **not** in `ReadWritePaths`, so with `ProtectSystem=strict` uploads, renames and deletes under those roots fail with a read-only filesystem until the roots are added to the unit.
+
+Only the helper has an AppArmor profile (`packaging/apparmor/usr.libexec.yubeos.yubeos-priv`); there is **no** profile for `yubeosd`, which relies on its systemd sandbox. The audit log has no HTTP endpoint yet — `yubeosctl audit verify` checks the hash chain locally.
 
 ## 5. Authorization matrix
 
 | Capability | user | admin |
 |---|:-:|:-:|
 | Dashboard / metrics read | ✔ | ✔ |
-| File Explorer (own permissions, enforced by running as the user) | ✔ | ✔ (+ any path as self; no implicit root) |
+| File Explorer (inside `files.roots`, with the daemon account's permissions) | ✔ | ✔ (no implicit root) |
 | Terminal as self (step-up when the session origin is remote) | ✔ (if `terminal.allowUsers`) | ✔ |
-| Disk Manager read | – | ✔ |
+| Disk Manager read (disks, pools, datasets) | ✔ | ✔ |
 | Pools / datasets / shares mutate | – | ✔ (+ step-up for destructive) |
 | Add-ons browse | ✔ | ✔ |
 | Add-ons install / remove / configure | – | ✔ |
@@ -120,7 +124,7 @@ An AppArmor profile for `yubeosd` (deny write outside state/runtime dirs; deny e
 | Repo-Papers sources & tokens | – | ✔ |
 | Appearance (own preferences) | ✔ | ✔ |
 | Appearance (global default theme) | – | ✔ |
-| Audit log, sessions/trusted devices of others, tokens of others | – | ✔ |
+| Sessions/trusted devices of others | – | – (every caller sees only their own; there is no admin override yet) |
 | Remote-access settings, lockdown | – | ✔ (step-up) |
 
 Authorization is enforced in **middleware by route metadata** (`requires: admin|user`), default-deny; handlers never check roles ad hoc.
@@ -129,10 +133,10 @@ Authorization is enforced in **middleware by route metadata** (`requires: admin|
 
 | Module | Controls |
 |---|---|
-| Files | Operations run **as the requesting Linux user** (fs worker with `Credential{uid,gid,groups}`), so kernel permissions apply, not Yubeos logic. Root list (`files.roots`) is a UX boundary and an extra guard, not the only one. Path canonicalisation via `openat2(RESOLVE_BENEATH)` semantics (symlinks not followed by default). Download `Content-Disposition` sanitised; `X-Content-Type-Options: nosniff`; user files are never served inline as HTML (always `attachment`) to prevent stored XSS. |
-| Terminal | Authenticated WS, bound to session; PTY runs as the user in a systemd transient unit; audit of open/close (not keystrokes by default; optional `terminal.recordSessions`). Admin shell ≈ root via sudo — documented, not hidden. |
+| Files | Operations run **as the daemon account `yubeos`**, not the requesting user: there is no fs worker, so kernel permissions are the daemon's. `files.roots` is therefore the real boundary and any signed-in user can reach every file `yubeos` can read. Path containment uses `os.Root` (no `..`, absolute paths or symlink escape; symlinks are not followed). Download `Content-Disposition` sanitised; `X-Content-Type-Options: nosniff`; user files are never served inline as HTML (always `attachment`) to prevent stored XSS. |
+| Terminal | Authenticated WS, bound to session; the PTY is spawned by the helper with the target uid/gid (ADR-0014 fallback, not a systemd transient unit), inside the helper's sandbox, so in a packaged install `sudo` and home access do not work yet (TD-033); audit of open/close (not keystrokes; `terminal.recordSessions` is not implemented). Admin shell ≈ root via sudo — documented, not hidden. |
 | Storage | Disk IDs only; dry-run (`zpool create -n`) preview mandatory before create; boot/OS disk and in-use disks are *refused* for wipe/add; destructive ⇒ step-up. |
-| Add-ons | Manifest schema validation (no `..` in any path); catalogue signature verification (minisign/cosign) for `official` — **enabled by default, `verify` defaults to true when omitted**; unsigned catalogues flagged; image digests pinned (`@sha256`) in first-party manifests; `privileged`, `network_mode: host`, `docker.sock`, `/dev` or host-path mounts outside add-on datasets are **blocked unless declared and approved** with a risk dialog. **Add-on UIs never share Yubeos' origin or hostname** ([ADR-0018](adr/0018-addon-ui-isolation.md)): isolated subdomain with a scoped ticket, or a direct link on a different hostname; Yubeos cookies are never forwarded. |
+| Add-ons | Manifest field validation (id/version patterns, relative `compose`, storage mounts, ports, GPU, config keys, permissions) and `compose.yaml` parsed as YAML with a `services` map. **No catalogue signature verification and no image-digest pinning**: `catalogues[].verify` is stored but not enforced, and first-party manifests use mutable tags. `privileged`, `network_mode: host`, `docker.sock`, `/dev` mounts are **blocked unless declared and approved** with a risk dialog (`422`, retry with `acceptPermissions`). **Add-on UIs never share Yubeos' origin or hostname** ([ADR-0018](adr/0018-addon-ui-isolation.md)): isolated subdomain with a scoped ticket, or a direct link on a different hostname; Yubeos cookies are never forwarded. |
 | Repo-Papers | Outbound allow-list per source; response size and time caps; all fetched text rendered as escaped text/Markdown-sanitised, never raw HTML; GitHub token read from `0600` file. |
 | Appearance | Themes are **data only** (validated JSON; hex/rgb colours, font names, numeric ranges). No custom CSS/JS injection in v1; uploaded fonts validated (woff2 magic, ≤ 2 MB) and served with `font-src 'self'`. |
 
@@ -160,7 +164,7 @@ In `remote` mode additionally: `Strict-Transport-Security: max-age=31536000; inc
 ## 9. Supply chain and release integrity
 
 - Go: `go.sum` pinned, `govulncheck` in CI; npm: lockfile with `npm ci`, `--ignore-scripts`, `npm audit` + Dependabot weekly.
-- Reproducible builds (`-trimpath`, fixed `SOURCE_DATE_EPOCH`), SBOM (CycloneDX) attached to every release, artifacts signed with **cosign** (keyless, GitHub OIDC); `.deb` and apt repository metadata signed; installer verifies checksums and signature.
+- `make build` uses `-trimpath`. The rest of this bullet is **not implemented yet**: there is no SBOM, no cosign signature, no `SOURCE_DATE_EPOCH` pinning, no signed apt repository and no `install.sh`; `make deb` produces an unsigned local package (ROADMAP P9).
 - GitHub: branch protection, required reviews, signed tags, CodeQL, secret scanning, 2FA mandatory for maintainers.
 - Dependency admission criteria: [ADR-0013](adr/0013-dependency-policy.md).
 
@@ -176,3 +180,5 @@ Report privately through GitHub Security Advisories on the repository (`Security
 4. A compromised daemon can read everything the `yubeos` user can (SQLite, session store) — hence short sessions and hashed tokens.
 5. A stolen trusted-device cookie **plus** the password lets an attacker skip TOTP until the device expires, is revoked, or reuse is detected ([AUTHENTICATION §5](AUTHENTICATION.md#5-trusted-devices-remember-this-device)). Passkeys avoid this trade-off.
 6. Publishing the login page to the internet always carries residual risk from unknown vulnerabilities in the web stack; the overlay-VPN option in [REMOTE-ACCESS](REMOTE-ACCESS.md) removes it.
+7. Step-up is enforced by `yubeosd`, not by `yubeos-priv` (§4.3): a compromised daemon skips it for the methods it can call itself.
+8. File operations run as the daemon account, so the File Explorer does not isolate two signed-in users from each other's files (§6).

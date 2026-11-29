@@ -26,7 +26,7 @@ Yubeos is built in phases ([Roadmap](../ROADMAP.md)). Every feature in this tuto
 | ✅ **Available** | Implemented in this repository; you can try it now (`make demo`). |
 | 🟦 **Specified** | Contract and design are written and reviewed; implementation lands in the phase shown. Commands and screens are documented as designed and may change before the phase ships. |
 
-> **Where the project stands.** Phase 1 (sign-in, second factors, trusted devices, remote access, Appearance) and Phase 2 (Dashboard) are implemented and badged ✅. The web UI and the Go side are covered by automated tests (end-to-end API tests on the real helper and database); a few confirmations on the real toolchain remain ([TD-024](../engineering/TECH-DEBT.md)), so treat it as ready for review rather than released. Dashboard and shell screenshots come from a real `yubeosd --demo` instance; the sign-in, enrolment and Security screens come from the production web build with simulated API answers ([TD-030](../engineering/TECH-DEBT.md)).
+> **Where the project stands.** Phase 1 (sign-in, second factors, trusted devices, remote access, Appearance) and Phase 2 (Dashboard) are implemented and badged ✅. The web UI and the Go side are covered by automated tests (end-to-end API tests on the real helper and database); a few confirmations on the real toolchain remain ([TD-015](../engineering/TECH-DEBT.md), [TD-022](../engineering/TECH-DEBT.md)), so treat it as ready for review rather than released. Dashboard and shell screenshots come from a real `yubeosd --demo` instance; the sign-in, enrolment and Security screens come from the production web build with simulated API answers.
 
 ## Five-minute path
 

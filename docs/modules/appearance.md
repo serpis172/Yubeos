@@ -1,6 +1,8 @@
 # Module: Appearance (themes and preferences)
 
-Route `/settings/appearance` (quick toggle in the top bar) · Roles: user (own), admin (global default) · Backend: `internal/appearance` · API: [`/appearance/*`](../API.md#appearance) · Schema: [`schemas/theme.schema.json`](../../schemas/theme.schema.json)
+Route `/settings/appearance` (quick toggle in the top bar) · Roles: user (own preferences); there is no admin global default yet · Backend: `internal/prefs` (SQLite `user_prefs`) · API: [`/me/preferences`](../API.md#metrics) · Schema: [`schemas/theme.schema.json`](../../schemas/theme.schema.json)
+
+**Implementation status (2026-11-29).** The page, the presets, the live editor with contrast warnings, theme import/export (JSON handled in the browser) and per-account persistence exist. Everything is stored through `GET/PUT /me/preferences`: there is no `/appearance/*` API, no admin global default and no font upload. The background-image and generative options are not implemented.
 
 Requirement: *change the page style — colours, fonts, etc.* Yubeos' default look is TrueNAS-inspired; the theme engine makes every visual decision a token.
 
@@ -52,10 +54,10 @@ Presets ship in the binary and are read-only; users **duplicate → edit → sav
 
 - **Live preview:** editing a token updates the whole UI instantly (writes CSS variables in a scoped preview layer); *Save* persists, *Revert* discards.
 - **Accessibility guard:** the editor computes contrast ratios (text/background, accent/background, accent-contrast/accent) and warns below WCAG AA (4.5:1 text, 3:1 UI); saving a failing theme is allowed but flagged.
-- **Scope & precedence:** `user preference` > `admin global default` > `built-in default`. A user can follow *system* (light/dark via `prefers-color-scheme`) by choosing a light+dark pair.
+- **Scope & precedence:** `user preference` > `built-in default` (the admin global default is not implemented). A user can follow *system* (light/dark via `prefers-color-scheme`) by choosing a light+dark pair.
 - **Flash prevention:** the last applied theme tokens are cached in `localStorage` and applied by a 1 KB inline-free bootstrap script *before* first paint (served as a hashed static file, CSP-safe).
 - **Import / export:** themes as `*.yubeos-theme.json`, validated against the schema (unknown keys rejected, colour formats `#rgb/#rrggbb/#rrggbbaa` only, numeric ranges clamped). Shareable on GitHub.
-- **Fonts:** Inter, JetBrains Mono, Space Grotesk, IBM Plex Sans/Mono and a system stack are **bundled and self-hosted** (offline-first, no CDN). Users may upload `.woff2` fonts (≤ 2 MB, validated magic bytes, stored in `/var/lib/yubeos/fonts`, served `font-src 'self'`, licence acknowledgement checkbox). *No external font CDNs, ever* (privacy, offline server).
+- **Fonts:** Inter, JetBrains Mono, Space Grotesk and a system stack are **bundled and self-hosted** (offline-first, no CDN). Uploading `.woff2` fonts, the `/var/lib/yubeos/fonts` store and the `/appearance/fonts` endpoints are **not implemented**: the editor offers the bundled font names only. *No external font CDNs, ever* (privacy, offline server).
 - **No custom CSS/JS in 1.0** (security; see [SECURITY §6](../SECURITY.md#6-module-specific-controls)). An "advanced: extra CSS" field is tracked as TD-004 and would be admin-only with sanitisation.
 
 ## 5. Generative background (optional, post-1.0)

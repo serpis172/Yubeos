@@ -1,7 +1,9 @@
 # AppArmor profile for the root helper (P9 hardening).
 # The helper only touches its state directory, the runtime socket, the PTY
-# devices it creates, and the CLI tools it is allowed to run (zfs, testparm,
-# exportfs, docker compose). Everything else is denied.
+# devices it creates, and the CLI tools it is allowed to run (testparm,
+# exportfs, smbcontrol, docker compose, login shells). Everything else is denied.
+# zpool/zfs are run by yubeosd, not by this helper, so the /dev/zfs and /etc/zfs
+# rules below are only kept for future helper-side storage methods.
 # Load with: apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv
 # (the .deb does this in postinst when AppArmor is present).
 
@@ -45,7 +47,7 @@ profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,m
   /proc/[0-9]*/ r,
   /proc/[0-9]*/** r,
 
-  # Processes the helper spawns (shells, zfs, samba tools, docker compose).
+  # Processes the helper spawns (shells, samba tools, docker compose).
   /usr/bin/ r,
   /usr/bin/* ix,
   /usr/sbin/ r,
@@ -60,6 +62,8 @@ profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,m
   /etc/samba/ r,
   /etc/samba/** rw,
   /etc/exports rw,
+  /etc/exports.d/ rw,
+  /etc/exports.d/** rw,
   /etc/zfs/ r,
   /etc/zfs/** r,
   /run/samba/** rw,

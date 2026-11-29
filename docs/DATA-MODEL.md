@@ -14,6 +14,15 @@ Engine: **SQLite** (WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NO
 
 ## 2. Tables
 
+**Design model.** The migrations that ship (`0001`–`0008`) are authoritative; the core tables below (`settings`, `users_meta`, `trusted_devices`, `sessions`, `login_failures`, `ip_bans`, `api_tokens`, `audit_log`, `jobs`) match them. The module tables are simpler in the code:
+
+- `user_prefs` (one row per user, JSON) instead of `ui_preferences`; there is no `themes` or `fonts` table — custom themes are inside the preferences JSON.
+- `metrics_rollup(series, ts, min, avg, max, n)` (per-minute rows, 30 days).
+- `passkeys` (credential id, public key, counter, label, RP id, flag) — in this database, because a public key is not a secret.
+- `addon_catalog(catalog_id, url, etag, data, fetched_at)` instead of `addon_catalogs` + `addon_catalog_entries`.
+- `rp_snapshots`, `rp_cache`, `rp_topics`, `rp_user_state(username, item_id, state)` instead of `rp_repos`, `rp_papers`, `rp_repo_snapshots` and `rp_source_state`: repository and paper payloads live in the cache JSON, and state is one enum per item, not three booleans.
+- No `snapshot_policies` table: dataset snapshots are not implemented.
+
 ```sql
 -- core
 CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
@@ -115,8 +124,9 @@ CREATE TABLE fonts(id TEXT PRIMARY KEY, family TEXT NOT NULL, file TEXT NOT NULL
 
 Source of truth: `internal/privd/credstore/migrations/`. Tables: `settings` (calibrated Argon2id parameters), `credentials`
 (`username`, PHC hash over `HMAC-SHA256(pepper, NFKC(password))`, `epoch`, `pending_reset`), `setup_links` (SHA-256 of the
-token, purpose, expiry, `used_at`). The pepper is the 32-byte file `pepper.key` (`0600`) next to it. TOTP secrets, passkey
-public keys and recovery-code hashes live in this store.
+token, purpose, expiry, `used_at`). The pepper is the 32-byte file `pepper.key` (`0600`) next to it. TOTP secrets and recovery-code hashes live in this
+store (migrations `0002`/`0003`); **passkey public keys do not** — they are in the daemon database (`passkeys`) because
+they are public material, and assertions are verified there.
 
 The core daemon tables above are generated from `internal/db/migrations/0001_init.sql`, which is authoritative when they differ.
 

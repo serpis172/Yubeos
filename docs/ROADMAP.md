@@ -26,7 +26,7 @@ P2..P8 ─▶ P9 Hardening & Release 1.0
 
 ## Phases
 
-### P0 — Foundations · `v0.0.x` — **status: implemented, 2 items deferred (checklist below)**
+### P0 — Foundations · `v0.0.x` — **status: implemented (the two P0 deferrals were delivered in P1a)**
 **Goal:** a repo where every later PR is cheap and safe.
 **Deliver:** repo skeleton per [ARCHITECTURE §4.1](ARCHITECTURE.md#41-repository-layout-adr-0001); LICENSE, issue/PR templates, CODEOWNERS, Dependabot; `Makefile` (`make dev|test|lint|build|demo|docs`); Go module, `web/` scaffold (Vite+TS strict); CI (lint, unit, build, `govulncheck`, `npm audit`, OpenAPI lint, schema validation, link check); `api/openapi.yaml` with `/healthz`, `/system/info`, error model; config loader + schema; slog; DB open + migration runner + `0001_init.sql`; ADRs 0001–0014 accepted.
 **DoD:** `make demo` serves an empty shell at `https://localhost:8443`; CI green on a PR from a fork; docs site/README render.
@@ -47,22 +47,25 @@ P2..P8 ─▶ P9 Hardening & Release 1.0
 | CI workflow (go, web, contracts, docs links) and `make` targets | ✅ (workflow not yet run on GitHub) |
 | ADRs 0001–0015 | ✅ |
 | **Review hardening (2026-11-13):** config `verify` default, acme rejected until built, runtime TLS renewal + `SIGHUP`, non-fatal HTTP redirect, loopback-only demo, strict CSP, HSTS (remote), gzip, ETag, body limits, request IDs in problems, cached host probing, OpenAPI completed and reference-checked, mobile drawer, error boundary, no-flash theme, self-hosted fonts, DCO/CodeQL/gitleaks in CI | ✅ |
-| SQLite open + migration runner + `0001_init.sql` | ⏳ deferred → TD-010 |
-| YAML config decoding | ⏳ deferred → TD-009 |
+| SQLite open + migration runner + `0001_init.sql` | ✅ delivered in P1a (TD-010 closed) |
+| YAML config decoding | ✅ delivered in P1a (TD-009 closed) |
 
-### P1 — Core spine, authentication and remote access · `v0.1.0` — **status: 1a ✅ 1b ✅ 1c ✅ 1d ✅ 1e ✅ P2 ✅ (2a–2c; 2d open) — 1c–1e implemented and tested in a sandbox; confirm on Go 1.26 after `go mod tidy` (TD-024), remaining acceptance tests TD-025**
+### P1 — Core spine, authentication and remote access · `v0.1.0` — **status: 1a–1d ✅, 1e ✅ except the jobs tray and `/ws/events` (not implemented), P2 ✅ (2a–2d) — implemented and tested in a sandbox with Go 1.26 (`go.mod`); the CI workflow has never run on GitHub, and the acceptance tests in [AUTHENTICATION §11](AUTHENTICATION.md#11-acceptance-criteria-phase-1b1c) and [REMOTE-ACCESS §9](REMOTE-ACCESS.md#9-test-plan-phase-1d) still need the VM lab**
 The largest security-critical phase; sub-phases are **sequential** (each builds on the previous), UI work (1e) can start in parallel after 1b's contract is merged.
 - **1a Privilege spine:** `yubeos-priv` + RPC framing + method registry + audit + SQLite layer in `yubeosd` (clears TD-010) + YAML config (clears TD-009); in-process fake helper for demo; hostile-input tests.
 - **1b Credentials & sessions:** credential store in the helper (Argon2id, calibration), `auth.password.*`, `setup` links + `yubeosctl user add/reset`, login/logout/me, sessions (hashed IDs, rotation, idle/absolute, origin class), CSRF + Origin checks, RBAC middleware (default-deny, already scaffolded), API tokens, audit hash chain, lockout + dummy hashing.
-- **1c Second factors & devices:** TOTP (RFC 6238 vectors, replay protection), recovery codes, **WebAuthn passkeys**, challenges, **trusted devices** (rotation + reuse detection, revocation list), step-up tickets, enrollment-required flow.
+- **1c Second factors & devices:** TOTP (RFC 6238 vectors, replay protection), recovery codes, **WebAuthn passkeys**, challenges, **trusted devices** (rotation + reuse detection, revocation list), step-up window (`sessions.reauth_until`, checked by the API; there is no helper-verified ticket), enrollment-required flow.
 - **1d Remote access:** origin classification + trusted-proxy parsing, `exposure: remote` guard rails (already enforced at config level), built-in ACME, HSTS, IP bans + global cool-down, `access.allowCidrs`, fail2ban filter, `yubeosctl lockdown` and `doctor --remote`, readiness endpoint.
-- **1e Shell, login UI & Appearance:** login page (passkey first, password + 2FA, trust-device checkbox), enrollment wizard (QR, recovery codes), Security settings (devices, sessions, passkeys, tokens, remote status), theme engine + editor, i18n en/it, jobs tray, `/ws/events`.
+- **1e Shell, login UI & Appearance:** login page (passkey first, password + 2FA, trust-device checkbox), enrollment wizard (QR, recovery codes), Security settings (devices, sessions, passkeys, tokens, remote status), theme engine + editor, i18n en/it. **Not delivered:** jobs tray and `/ws/events` (there is no job registry); themes and preferences go through `me/preferences`, not `/appearance/*`.
 **Done so far (verified by unit tests, HTTP-flow tests and `test/e2e/auth-smoke.sh` against the real binaries):**
 
 | Sub-phase | Delivered |
 |---|---|
 | 1a | `yubeos-priv` (typed RPC registry, peer-credential check, root-only methods, per-class timeouts), SQLite layer with embedded migrations + pre-migration backup, hash-chained audit log, YAML/JSON config (TD-009 ✅, TD-010 ✅), systemd units / sysusers / fail2ban filter, `yubeosctl` (`user add/reset`, `doctor`, `audit verify`) |
 | 1b | Argon2id credential store, setup/reset links, login/logout/me/setup/password/devices endpoints, sessions with CSRF + Origin protection, lockout and IP bans, origin classification and trusted proxies, enrollment-only sessions, minimal login and setup pages |
+| 1c | TOTP (RFC 6238, replay-proof), recovery codes, WebAuthn passkeys, login challenges, trusted devices with rotation/reuse detection, step-up window, enrollment-only sessions |
+| 1d | Origin classification + trusted proxies, `exposure: remote` guard rails, HSTS, IP bans, global cool-down, `lockdown`, `doctor --remote`, readiness endpoint. Built-in ACME is **not** implemented (TD-013) |
+| 1e | Shell, login/setup/security/appearance pages, theme engine + editor, i18n en/it. No jobs tray, no `/ws/events` |
 
 **First action on a networked machine:** run `make deps` (it runs `go mod tidy`, which resolves `golang.org/x/crypto`, `golang.org/x/text`, `gopkg.in/yaml.v3`, `modernc.org/sqlite` and writes `go.sum`) and commit `go.mod`/`go.sum`; CI fails until then.
 
@@ -72,34 +75,34 @@ The largest security-critical phase; sub-phases are **sequential** (each builds 
 
 ### P2 — Dashboard · `v0.2.0`
 2a collectors + ring buffers + `/metrics/*` + `/ws/metrics` (CPU, RAM+ARC, net) · 2b GPU (NVIDIA) + RAPL via helper + disk IO · 2c UI widgets per sketch, heat grid, responsive · 2d (optional) draggable layout.
-**Status:** 2a–2c implemented (see [dashboard §7](modules/dashboard.md#7-as-built-notes)); 2d delivered — the card order is stored in `me/preferences` (`dashboardLayout`, validated server-side) and cards are reordered by drag and drop; real-hardware validation and soak test open (TD-031, `scripts/soak.sh`).
+**Status:** 2a–2c implemented (see [dashboard implementation notes](modules/dashboard.md#implementation-notes-backend)); 2d delivered — the card order is stored in `me/preferences` (`dashboardLayout`, validated server-side) and cards are reordered by drag and drop; real-hardware validation and soak test open (TD-031, `scripts/soak.sh`).
 **DoD:** acceptance in [dashboard §6](modules/dashboard.md#6-acceptance-criteria-phase-2); soak test passes.
 
 ### P3 — Terminal · `v0.3.0` — **status: implemented with the ADR-0014 fallback spawner**
 **Spike S-3 first** (systemd-run vs fork+Credential) → ADR-0014 finalised → `pty.spawn` + FD passing → WS bridge + ring buffer → xterm UI with tabs.
 **Delivered:** `internal/pty` (PTY pair, `setsid` + `TIOCSCTTY`, resize, process-group kill), helper methods `pty.spawn/resize/kill` with the master fd over `SCM_RIGHTS`, `internal/terminal` (1 MiB replay ring, per-client backpressure, per-user limits, detached TTL), REST + `/ws/terminal/{id}` with step-up for remote sessions, `/terminal` page with tabs/reconnect (xterm.js, lazy-loaded), tests against real PTYs, en/it strings. As-built notes: [terminal §6](modules/terminal.md#6-as-built-notes-phase-3).
-**Open:** spike S-3 (no systemd in the build environment — sessions use the documented fork+Credential fallback; `systemd-run --pty`, PAM session modules and `loginctl` visibility pending, TD-033); manual browser acceptance (vim/htop/tmux, 10-tab flood, 10 s/40 min disconnect) and a real `sudo` check in the VM lab.
+**Open:** spike S-3 (no systemd in the build environment — sessions use the documented fork+Credential fallback; `systemd-run --pty`, PAM session modules and `loginctl` visibility pending, TD-033); manual browser acceptance (vim/htop/tmux, 10-tab flood, 10 s/40 min disconnect) and a real `sudo` check in the VM lab. The packaged sandbox is also not compatible with the fallback spawner yet: `yubeos-priv.service` sets `NoNewPrivileges=yes` and the AppArmor profile denies `/home/**`, so a shell started by the installed helper cannot use `sudo` or write in its home (see [terminal §6](modules/terminal.md#6-as-built-notes-phase-3)).
 **DoD:** [terminal §5](modules/terminal.md#5-acceptance-criteria-phase-3).
 
 ### P4 — File Explorer · `v0.4.0` — **status: implemented with the `os.Root` jail (ADR-0015 fallback)**
 **Spike S-2:** fsworker model (SCM_RIGHTS, `openat2`) on both distros → list/stat → download/ZIP → upload (atomic) → mkdir/rename/delete → UI table with tree rows, upload queue.
-**Delivered:** `internal/files` (per-root `os.Root` jail, no symlink escape, paged listing, atomic upload via temp+rename, mkdir/rename/delete, streamed ZIP), `/files/*` handlers, `/files` page (breadcrumb, selection, multi-upload with overwrite confirmation, download links with `Range`, ZIP of the selection), en/it strings. The daemon opens the file as the requesting user in production; the separate `fsworker` process was not needed because `os.Root` provides the same TOCTOU guarantees for the operations exposed. As-built notes: [files §6](modules/files.md#6-as-built-notes-phase-4).
+**Delivered:** `internal/files` (per-root `os.Root` jail, no symlink escape, paged listing, atomic upload via temp+rename, mkdir/rename/delete, streamed ZIP), `/files/*` handlers, `/files` page (breadcrumb, selection, multi-upload with overwrite confirmation, download links with `Range`, ZIP of the selection), en/it strings. Every operation runs with the daemon's own account, not the signed-in user's: the kernel enforces the permissions of `yubeos`, so the two-user isolation the spec asks for is not implemented. The packaged `yubeosd.service` also runs with `ProtectSystem=strict`/`ProtectHome=yes` and no `ReadWritePaths` for `files.roots`, so in a `.deb` install listing works where `yubeos` can read but uploads/rename/delete fail with a read-only filesystem until the roots are added to the unit. The separate `fsworker` process was not needed because `os.Root` provides the same TOCTOU guarantees for the operations exposed. As-built notes: [files §6](modules/files.md#6-as-built-notes-phase-4).
 **Open:** two-user permission test and p95 on 10 k entries in the VM lab (S-2 pass criteria).
 **DoD:** [files §5](modules/files.md#5-acceptance-criteria-phase-4); two-user permission test.
 
 ### P5 — Storage · `v0.5.0` — **status: 5a, 5b (read), 5c and 5d (plan/create/scrub/destroy) implemented; 5e partial**
 - **5a Disks (read-only):** inventory + by-id identity + SMART read + UI list/detail/hover. *Fixtures from ≥ 3 real machines.*
 - **5b Metadata & health:** alias/tags, system tags, SMART tests (job), health verdicts, dashboard disk widgets linked.
-- **5c Pools (read-only):** `zpool list/status` parsers (2.2 text + 2.3 JSON), datasets read-only, UI.
+- **5c Pools (read-only):** `zpool list/status` text parsers (the 2.3 JSON format was planned but is not implemented), datasets read-only, UI.
 - **5d Pools (write):** plan → create → scrub → replace → export; destroy with step-up; VM tests with virtual disks.
 - **5e Datasets & snapshots:** CRUD, quotas, snapshot policies, rollback.
-**Delivered:** `internal/storage` (sysfs inventory, SMART read, `zpool list/status` parsers for 2.2 text and 2.3 `-j`, dataset listing, alias/tag metadata in SQLite, plan → confirm with a server-side plan store, scrub, destroy guarded by name confirmation + step-up) with a `Mock` backend used by `--demo`; `/storage/*` handlers; `/disks` page (inventory, aliases, pool health/scrub, datasets). As-built notes and the parser fixture list: [storage §8](modules/storage.md#8-as-built-notes-phase-5).
+**Delivered:** `internal/storage` (sysfs inventory, SMART read, `zpool list/status` text parsers, dataset listing, alias/tag metadata in SQLite, plan → confirm with a server-side plan store, scrub, destroy guarded by name confirmation + step-up) with a `Mock` backend used by `--demo`; `/storage/*` handlers; `/disks` page (inventory, aliases, pool health/scrub, datasets). The write paths call `zpool` directly from `yubeosd`, which the packaged unit runs as `yubeos` with only `CAP_NET_BIND_SERVICE`: in a `.deb` install `zpool create/scrub/destroy` therefore fail with a permission error, and only the mock backend is executable as packaged. As-built notes and the parser fixture list: [storage §8](modules/storage.md#8-as-built-notes-phase-5).
 **Open:** 5d replace/export, 5e dataset CRUD/snapshots/rollback, virtual-disk VM tests (TD-007), multi-distro `zpool status` fixtures (S-4).
-**DoD:** [storage §7](modules/storage.md#7-acceptance-criteria) 5a/5d criteria; no destructive path reachable without plan + step-up (negative tests).
+**DoD:** [storage §7](modules/storage.md#7-acceptance-criteria) 5a/5d criteria; pool creation is unreachable without a plan and every destructive action needs step-up (destroy: typed name + step-up, no plan).
 
 ### P6 — Sharing · `v0.6.0` — **status: implemented (renderer, apply, drift, UI); SMB user mapping open**
 Samba renderer + `testparm` validation + reload, NFS exports, share UI, service control, drift detection, SMB user mapping.
-**Delivered:** `internal/shares` (validated share model, deterministic `smb.conf`/`exports` rendering with managed-block markers, drift detection against the files on disk, SQLite store, service layer), privileged `shares.smb` / `shares.nfs` / `shares.status` methods running `testparm` and `exportfs`, `/shares*` handlers, `/sharing` page with drift chips and "apply". As-built notes: [storage §8](modules/storage.md#8-as-built-notes-phase-5).
+**Delivered:** `internal/shares` (validated share model, deterministic `smb.conf`/`exports` rendering with a managed-file header, drift detection against the files on disk, SQLite store, service layer), privileged `shares.smb` / `shares.nfs` / `shares.status` methods running `testparm` and `exportfs`, `/shares*` handlers, `/sharing` page with drift chips and "apply". As-built notes: [storage §9](modules/storage.md#9-as-built-notes-phase-6-sharing). Two install-time pieces are still missing: nothing adds `include = /etc/samba/yubeos.conf` to `smb.conf` (so Samba never reads the generated file) and the SMB user mapping is absent. The unit and AppArmor profile now allow `/etc/exports.d` for the NFS fragment.
 **Open:** SMB user mapping, Windows-client acceptance and reboot persistence in the VM lab.
 **DoD:** Windows client mounts/reads/writes per ACL; drift scenario handled; reboot persistence.
 
@@ -117,7 +120,7 @@ Sources + scheduler + cache → repo snapshots & ranking → papers ranking → 
 
 ### P9 — Hardening & Release · `v1.0.0` — **status: packaging, hardening config, soak script and checklist in place; VM/repo items open**
 Packaging (`.deb`, apt repo, installer, upgrade/rollback tested), AppArmor, full security review ([CODE-REVIEW](engineering/CODE-REVIEW.md) pass over privileged code), pen-test checklist, load/soak tests, docs site, screenshots, demo video, issue triage, tech-debt burn-down ([TECH-DEBT](engineering/TECH-DEBT.md)), 1.0 changelog.
-**Delivered so far:** `scripts/build-deb.sh` + `make deb` (conffile config, sysusers, both units, AppArmor profile, maintainer scripts), `packaging/apparmor/usr.libexec.yubeos.yubeos-priv`, `SystemCallFilter`/capability set/`ReadWritePaths` in `yubeos-priv.service`, `scripts/soak.sh` + `make soak`, the checklist in [RELEASE](RELEASE.md).
+**Delivered so far:** `scripts/build-deb.sh` + `make deb` (conffile config, sysusers, both units, AppArmor profile, maintainer scripts), `packaging/apparmor/usr.libexec.yubeos.yubeos-priv`, `SystemCallFilter`/capability set/`ReadWritePaths` in `yubeos-priv.service`, `scripts/soak.sh` + `make soak`, the checklist in [RELEASE](RELEASE.md). The units are packaged but not yet consistent with the features they are supposed to host (terminal `sudo`/home, writable file roots, `zpool` writes): see the P3, P4 and P5 notes.
 **Open:** apt repository, `install.sh`, VM-lab acceptance (S-2/S-3/S-4, TD-007/TD-022/TD-031), screenshots, demo video, independent security review, 1.0 changelog finalisation.
 **DoD:** clean install + upgrade from every previous pre-release on Ubuntu 24.04 and Debian 13; all P1–P8 acceptance tests green in nightly VM CI; zero open critical/high security findings.
 

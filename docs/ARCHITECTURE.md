@@ -48,13 +48,13 @@ Yubeos is a web control plane for a single Linux home server. Operators manage h
                  │ Unix socket /run/yubeos/priv.sock  (JSON-RPC 2.0, SO_PEERCRED-checked)
 ┌────────────────▼────────────────────────────────────────────────────────────────────┐
 │ yubeos-priv  (root · no network · allow-listed typed RPC · audits every call)       │
-│  auth store · zfs · smart · rapl · samba/nfs · docker compose · pty/fs workers        │
+│  auth store · rapl · samba/nfs · docker compose · pty (no zfs/smart/fs worker)        │
 └───────┬────────┬─────────┬──────────┬──────────┬──────────┬─────────────────────────┘
         ▼        ▼         ▼          ▼          ▼          ▼
     cred.db   OpenZFS   smartctl   Samba/NFS   Docker   systemd (transient units)
 ```
 
-Network egress (yubeosd only): GitHub, arXiv, Semantic Scholar, Hugging Face (Repo-Papers); add-on catalogue over git/HTTPS. All optional and individually disableable.
+Network egress (yubeosd only): GitHub Search and arXiv (Repo-Papers) and the configured add-on catalogue over HTTPS. Semantic Scholar, Hugging Face and OpenAlex are **not implemented**, and `repopapers.sources` is validated but not applied: the source list is fixed.
 
 ## 4. Components
 
@@ -62,7 +62,7 @@ Network egress (yubeosd only): GitHub, arXiv, Semantic Scholar, Hugging Face (Re
 |---|---|---|---|
 | `yubeosd` | Go | `yubeos` | HTTP/WS API, embedded UI (`go:embed`), auth, RBAC, audit, jobs, collectors, module logic, SQLite |
 | `yubeos-priv` | Go (cgo only with optional `pam` build tag) | `root` | Only component allowed to touch privileged resources **and the credential store** — see [SECURITY](SECURITY.md), [AUTHENTICATION](AUTHENTICATION.md) |
-| `yubeosctl` | Go | any | Local CLI: `status`, `doctor`, `reset-2fa`, `export-config`, `demo` |
+| `yubeosctl` | Go | any | Local CLI: `status`, `doctor [--remote]`, `audit verify`, `lockdown on|off|status`, `user add|reset`, `version` |
 | `web/` | TypeScript/React | browser | SPA, generated API client, theme engine |
 | `packaging/` | shell, systemd, nfpm | — | `.deb`, unit files, installer, AppArmor profile |
 | `addons/` | YAML | — | First-party add-on manifests; community catalogues use the same schema |
@@ -75,7 +75,7 @@ yubeos/
 ├── internal/
 │   ├── api/          routing, middleware, problem+json, OpenAPI handlers
 │   ├── auth/         sessions, TOTP, API tokens, CSRF, rate limit
-│   ├── rbac/  audit/  config/  events/  jobs/
+│   ├── audit/  config/  clock/  identity/  netx/  problem/
 │   ├── db/           SQLite open, embedded .sql migrations, repositories
 │   ├── metrics/      cpu/ mem/ net/ gpu/ disk/  (each: provider.go linux.go mock.go)
 │   ├── storage/      Backend interface; zfs/ plain/ mock/
@@ -83,8 +83,8 @@ yubeos/
 │   ├── files/        path policy, listing, transfer
 │   ├── terminal/     session registry, ring buffer, WS bridge
 │   ├── addons/       manifest, catalogue, lifecycle, reverse proxy
-│   ├── repopapers/   sources/ ranking/ scheduler/
-│   ├── appearance/   themes, preferences, fonts
+│   ├── repopapers/   GitHub + arXiv clients, ranking, 6 h refresh loop
+│   ├── prefs/        per-user theme, language, units, custom themes
 │   ├── priv/         RPC client (yubeosd side) + shared wire types
 │   └── privd/        RPC server + method handlers (yubeos-priv side)
 ├── web/              Vite + React + TS (src/modules/<section>/)
@@ -125,7 +125,7 @@ type Provider interface {
 
 `yubeosd --demo` wires every provider to its mock with a seeded PRNG (`--demo-seed`), so screenshots, UI tests and docs are reproducible. Demo mode also replaces `yubeos-priv` with an in-process fake: **no root, ZFS or GPU is needed to run the whole product**. This is what makes development on Windows + WSL2 practical, where ZFS and GPUs are not available.
 
-Provider selection is explicit (`providers.storage: auto|zfs|plain|mock`); `auto` probes the host once at start-up and logs the decision.
+`providers.*` is not wired yet: the daemon always selects the ZFS storage backend outside `--demo` (there is no `plain` backend), the metrics providers are chosen from host capability, and the config setting only produces a startup warning.
 
 ## 7. Real-time data flow
 
@@ -147,6 +147,8 @@ Anything that may exceed ~2 s (pool create, scrub, add-on install, archive build
 
 States: `queued → running → succeeded | failed | cancelled`. Jobs persist in SQLite. After a daemon restart, `running` jobs become `failed(reason=interrupted)`; idempotent ones offer *retry*. A job records `actor`, `kind`, redacted `params`, `progress`, `logTail`.
 
+**As built:** there is no job runner and no HTTP job API. The `jobs` table exists but nothing writes to it. Long operations (pool create/scrub, add-on action, Repo-Papers refresh) run inside the HTTP handler and return their result; some answer `202` for compatibility without a `jobId`. `/ws/events` is likewise not implemented. This is tracked in [ROADMAP](ROADMAP.md) P1 (1e).
+
 ## 9. State ownership
 
 | Data | Owner | Stored |
@@ -162,7 +164,7 @@ States: `queued → running → succeeded | failed | cancelled`. Jobs persist in
 | Themes, preferences | Yubeos | SQLite + `/var/lib/yubeos/fonts` |
 | Repo-Papers data | Yubeos | SQLite `rp_*` |
 
-**Reconciliation:** every 60 s and on relevant events, `shares` and `addons` compare desired vs actual and emit a *drift* event (visible in UI) before correcting. Auto-correct is on for add-on container state, **off for destructive storage drift** — Yubeos never auto-destroys or auto-imports pools.
+**Reconciliation (as built):** there is no background reconciler. Share drift is computed on `GET /shares` (desired hash vs. the file on disk) and add-on state is read from the helper on each list call. Nothing is corrected automatically: applying shares is an explicit admin action, and storage is never auto-imported or auto-destroyed.
 
 ### 9.1 Stable device identity
 
@@ -173,13 +175,13 @@ Storage code addresses devices only via `/dev/disk/by-id/*` (WWN → `nvme-eui` 
 - **Stack:** React 19, TypeScript (strict), Vite, React Router, TanStack Query (server state), Zustand (ephemeral UI state), TanStack Table, uPlot (charts), `@xterm/xterm`, Radix primitives (a11y), i18next (`en`, `it`), CSS Modules + design tokens. **No CSS framework, no component kit** ([ADR-0004](adr/0004-react-spa.md), [ADR-0011](adr/0011-theming.md)).
 - **Structure:** `web/src/{app,shell,modules,components,lib,theme,i18n}`; one lazy-loaded route chunk per module.
 - **API client:** generated from `api/openapi.yaml`; hand-written API types are forbidden.
-- **Real-time:** one connection manager for `/ws/events` + `/ws/metrics`, exponential back-off, pauses when the tab is hidden.
-- **State rules:** server data only in TanStack Query; Zustand only for ephemeral UI; persisted preferences go through `/appearance/preferences` (plus a pre-auth theme cache in `localStorage` to avoid a flash of wrong theme).
+- **Real-time:** one connection manager for `/ws/metrics` (and `/ws/events` once it exists), exponential back-off, pauses when the tab is hidden.
+- **State rules:** server data only in TanStack Query; Zustand only for ephemeral UI; persisted preferences go through `/me/preferences` (plus a pre-auth theme cache in `localStorage` to avoid a flash of wrong theme).
 - **Accessibility:** WCAG 2.2 AA; keyboard-navigable tables/tree; `prefers-reduced-motion` honoured.
 
 ## 11. Configuration
 
-`/etc/yubeos/config.yaml`, validated against `schemas/config.schema.json`, env override `YUBEOS_<PATH>` (json-tag path upper-cased and joined by `_`, e.g. `YUBEOS_SERVER_TLS_MODE`, `YUBEOS_AUTH_REQUIRE2FAFORADMINS`). **Implementation note (Phase 0):** the loader currently reads JSON (a YAML subset); the YAML decoder is tracked as TD-009, so the sample below must be written as JSON until then:
+`/etc/yubeos/config.yaml`, validated against `schemas/config.schema.json`, env override `YUBEOS_<PATH>` (json-tag path upper-cased and joined by `_`, e.g. `YUBEOS_SERVER_TLS_MODE`, `YUBEOS_AUTH_REQUIRE2FAFORADMINS`). The loader reads YAML **and** JSON with the same strictness (TD-009 is closed), and warns about every setting that is accepted but not enforced:
 
 ```yaml
 server:     { listen: ":443", httpRedirect: ":80", exposure: lan, allowedHosts: [], behindProxy: false, trustedProxies: [],
@@ -202,7 +204,7 @@ Secrets are referenced by **file path** (`…TokenFile`), never inline; the file
 
 - **Errors:** RFC 9457 `application/problem+json`, stable `type` URIs (`https://yubeos.dev/problems/<code>`), `title`, `status`, `detail`, `instance`, optional `errors[]`. Internal errors never leak paths or command output to non-admins.
 - **Logging:** `log/slog` JSON → journald; fields `ts level msg reqId user module`. The request ID is propagated to privileged calls and audit rows.
-- **Self-metrics:** optional `/metrics` (Prometheus text), localhost-only by default.
+- **Self-metrics:** there is no Prometheus endpoint; `/metrics/catalog`, `/metrics/snapshot` and `/metrics/history` are the dashboard's JSON API.
 - **Audit:** append-only table + journald mirror ([SECURITY §7](SECURITY.md#7-audit)).
 
 ## 13. Failure modes
@@ -218,7 +220,7 @@ Secrets are referenced by **file path** (`…TokenFile`), never inline; the file
 
 ## 14. Compatibility and version probing
 
-At start-up `yubeosd` records versions of OpenZFS, smartmontools, Samba, Docker, Compose and `nvidia-smi` (exposed in `GET /system/info`). Parsers are chosen by **capability, not distro name**. Notably, Ubuntu 24.04 ships OpenZFS 2.2.x, which has no `-j` JSON output for `zpool status`; the ZFS backend uses scriptable `-H -p` output where available plus a fixture-tested text parser for `zpool status`, and switches to `-j` when OpenZFS ≥ 2.3 is detected ([ADR-0006](adr/0006-zfs-primary.md)).
+At start-up `yubeosd` records versions of OpenZFS, smartmontools, Samba, Docker, Compose and `nvidia-smi` (exposed in `GET /system/info`). Parsers are chosen by **capability, not distro name**. Ubuntu 24.04 ships OpenZFS 2.2.x, which has no `-j` JSON output; the ZFS backend therefore reads `zpool list -H -p` and `zpool status -p -L` through a text parser for **both** 2.2 and 2.3 — there is no JSON parser yet ([ADR-0006](adr/0006-zfs-primary.md)).
 
 ## 15. Trade-offs and what we will revisit
 
@@ -226,7 +228,7 @@ At start-up `yubeosd` records versions of OpenZFS, smartmontools, Samba, Docker,
 |---|---|---|
 | Two processes (daemon + helper) | IPC layer, more packaging | Never — security foundation |
 | SQLite only | Single writer, no HA | Multi-node or > 10 k writes/s |
-| Per-session fs workers ([files](modules/files.md)) | Spawn latency on first op | p95 list latency > 300 ms |
+| File operations run as the daemon account ([files](modules/files.md)) | No per-user kernel isolation; `files.roots` is the boundary | Two-user acceptance test or a credential-based spawner |
 | `nvidia-smi` streaming instead of NVML | CSV parsing, extra process | Need MIG details / sub-second sampling |
 | Compose CLI via helper instead of Docker SDK | Less typed control | Per-container streaming stats at scale |
 | Layer on stock Ubuntu, no own ISO | Less control of base image | Demand for appliance install → `live-build` ISO (post-1.0) |
