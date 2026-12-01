@@ -41,12 +41,24 @@ Commit both files. After that `make lint test` and `make e2e` are the full local
 | `make build` | embeds `web/dist` and builds static binaries into `dist/` |
 | `make deb` | **planned (Phase 9)** — prints a notice and fails for now |
 | `make e2e` | builds the three binaries and runs `test/e2e/auth-smoke.sh` (needs root; creates test users — use the VM lab or a container) |
-| `make vm-test` | **planned** — arrives with the first privileged feature |
+| `make vm-test` | VM-lab smoke of the real libvirt/QEMU path: creates a domain, waits for it, opens and kills the serial console, stops and deletes it (needs root, libvirt, KVM and `/dev/kvm`; skips otherwise) |
 | `make docs` | link-check and render docs |
 
 ## 4. VM lab
 
 `test/vm/` contains a cloud-init + Multipass/QEMU recipe creating an Ubuntu 24.04 VM with **6 virtual disks** (for ZFS layouts), Samba, Docker, a second Linux user, and `yubeos` installed from the freshly built `.deb`. Fixture capture script `test/tools/capture-fixtures.sh` stores raw outputs of `zpool`, `zfs`, `smartctl -j`, `lsblk -J`, `nvidia-smi` into `test/fixtures/<tool>/<version>/…` (sanitised: serials replaced).
+
+`make vm-test` runs the tagged smoke test `internal/privd/vm_smoke_test.go` (`-tags vmlab`): it drives the real
+`vm.*` handlers in-process as root and creates a throw-away domain with a qcow2 disk, waits for `running`, opens,
+resizes and kills the serial console, then stops and deletes the domain and checks that its disks are gone. It skips
+when `virsh`, `qemu-img`, libvirt or `/dev/kvm` are missing, so it is safe to call on any machine. Two host-side
+prerequisites matter in the lab:
+
+- **libvirt's own AppArmor profile** (Ubuntu/Debian) allows QEMU to read disks under `/var/lib/libvirt/images` only.
+  A domain whose disk lives in `/var/lib/yubeos/vms` starts only after adding that path to
+  `/etc/apparmor.d/local/abstractions/libvirt-qemu` (`/var/lib/yubeos/vms/** rwk,` and `/var/lib/yubeos/isos/** r,`)
+  and reloading the profile — the same applies to a production install.
+- The `yubeos` daemon talks to `qemu:///system`; in the lab the helper runs as root and the socket is readable.
 
 ## 5. Conventions
 

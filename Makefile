@@ -64,8 +64,8 @@ deb: ## build dist/yubeos_<version>_<arch>.deb (needs dpkg-deb; see docs/RELEASE
 soak: ## run scripts/soak.sh against SOAK_URL (default http://127.0.0.1:8443)
 	bash scripts/soak.sh $(SOAK_SECONDS)
 
-vm-test: ## planned: VM integration lab (docs/DEVELOPMENT.md §4), arrives with the first privileged feature
-	@echo "make vm-test: not implemented yet — see docs/DEVELOPMENT.md §4"; exit 1
+vm-test: ## VM-lab smoke of the real libvirt/QEMU path (root + libvirt + /dev/kvm; docs/DEVELOPMENT.md §4)
+	sudo -E env "PATH=$$PATH" $(GO) test -tags vmlab -count=1 -run TestVMLabSmoke -v ./internal/privd
 
 clean:
 	rm -rf dist web/dist/* && touch web/dist/.gitkeep

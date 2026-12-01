@@ -1466,6 +1466,12 @@ paths:
           $ref: '#/components/responses/Problem'
         '422':
           $ref: '#/components/responses/Invalid'
+        '429':
+          description: Too many consoles are already waiting to attach (16 per daemon process)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/Problem'
 

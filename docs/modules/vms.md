@@ -105,13 +105,25 @@ the naming rule. A failed create removes the disks it just made; a failed start 
   The guest must expose a serial console on `ttyS0` (many installers do; a graphical-only guest shows nothing).
   The browser renders it with xterm.js, loaded only when the console is opened, and the page requires a step-up
   before the socket is opened: the POST opens the PTY and returns a one-time ticket, then the socket attaches to
-  it.
+  it. A ticket is valid for 2 minutes, is consumed by the first socket (the owner's only) and is closed by its own
+  timer if nothing attaches, so an abandoned console cannot hold a PTY open; at most 16 tickets may wait at once
+  (`429` beyond that). The ticket travels in the WebSocket path and therefore appears in the access log; it is
+  single-use, short-lived and admin-only.
 - **Packaging:** the AppArmor profile allows the libvirt socket (`/run/libvirt/**`), `/etc/libvirt/**` read access
   and the two managed directories.
 - **No database:** domains live in libvirt and disks on the filesystem; there is nothing to migrate, and
   `virsh`/`ls` remain authoritative.
+- **Tests:** `internal/api/vm_console_test.go` drives the console flow against the mock backend with the handlers'
+  principals injected: ticket issuance, WebSocket attach and banner, single use, expiry after the 2-minute TTL
+  (fake clock, no sleeping), a different owner refused and the ticket consumed, unknown/stopped machines and the
+  pending-ticket cap. `make vm-test` (build tag `vmlab`) is the real-path smoke in a host with
+  libvirt/KVM: it creates a throw-away domain with a qcow2 disk, waits for `running`, opens/resizes/kills the
+  serial console, then stops and deletes it and checks the domain and its disks are gone. It skips when `virsh`,
+  `qemu-img`, libvirt or `/dev/kvm` are missing.
 - **Not verified here:** the build environment has no libvirt, KVM or `qemu-img`, so creation, utilisation,
   start/shutdown, console and deletion are covered by unit tests (validation, mock lifecycle, mock console, error
-  mapping) and by the XML renderer only. A real install with libvirt/QEMU, a guest that exposes ttyS0, and the
-  AppArmor profile still need the VM lab ([DEVELOPMENT §4](../DEVELOPMENT.md#4-vm-lab)). VNC console proxying
-  (noVNC), snapshots, autostart toggling, extra NICs and cloud-init are not implemented.
+  mapping), by the handler tests above and by the XML renderer only. A real install with libvirt/QEMU, a guest that
+  exposes ttyS0, and the AppArmor profiles still need the VM lab ([DEVELOPMENT §4](../DEVELOPMENT.md#4-vm-lab));
+  note that libvirt's own QEMU AppArmor profile on Ubuntu/Debian must allow `/var/lib/yubeos/vms` before a domain
+  there can start. VNC console proxying (noVNC), snapshots, autostart toggling, extra NICs and cloud-init are not
+  implemented.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/serpis172/Yubeos/internal/problem"
 	"github.com/serpis172/Yubeos/internal/vms"
 )
 
@@ -20,14 +21,23 @@ type vmConsoleEntry struct {
 	con   vms.Console
 }
 
-// vmConsoleTTL bounds how long an opened console waits for its socket; the sweep closes the PTY otherwise.
-const vmConsoleTTL = 2 * time.Minute
+const (
+	// vmConsoleTTL is how long a ticket (and its PTY) waits for the WebSocket that will use it.
+	vmConsoleTTL = 2 * time.Minute
+	// maxVMConsoles bounds the tickets waiting for a socket in this process.
+	maxVMConsoles = 16
+)
 
 // vmConsoleOpen is the step-up gate: it opens `virsh console` and returns the ticket the WebSocket needs.
 // A WebSocket cannot read a 403, so the step-up check has to happen on a normal request.
 func (s *Server) vmConsoleOpen(w http.ResponseWriter, r *http.Request) {
 	svc, ok := s.vmsSvc(w, r)
 	if !ok {
+		return
+	}
+	if s.pendingConsoles() >= maxVMConsoles {
+		problem.Write(w, r, http.StatusTooManyRequests, "too-many-consoles", "Too many consoles are waiting to attach",
+			"close unused console windows and try again")
 		return
 	}
 	name := r.PathValue("name")
@@ -38,7 +48,13 @@ func (s *Server) vmConsoleOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	p, _ := PrincipalFrom(r.Context())
 	id := randomConsoleID()
-	s.storeConsole(id, &vmConsoleEntry{owner: p.Username, vm: name, at: time.Now(), con: con})
+	if !s.storeConsole(id, &vmConsoleEntry{owner: p.Username, vm: name, at: s.now(), con: con}) {
+		// Two opens raced past the fast-path check: the cap is enforced again under the lock.
+		_ = con.Close()
+		problem.Write(w, r, http.StatusTooManyRequests, "too-many-consoles", "Too many consoles are waiting to attach",
+			"close unused console windows and try again")
+		return
+	}
 	c := s.client(r)
 	s.opts.Log.Info("audit", "audit", true, "action", "vm.console.open", "result", "ok", "actor", p.Username,
 		"target", name, "ip", c.IP, "reqId", RequestID(r.Context()))
@@ -160,31 +176,59 @@ func (s *Server) vmConsoleWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) storeConsole(id string, e *vmConsoleEntry) {
+func (s *Server) now() time.Time {
+	if s.opts.Clock != nil {
+		return s.opts.Clock.Now()
+	}
+	return time.Now()
+}
+
+func (s *Server) pendingConsoles() int {
 	s.vmConsMu.Lock()
 	defer s.vmConsMu.Unlock()
+	return len(s.vmCons)
+}
+
+// storeConsole registers a ticket and arms a timer that closes its PTY if no socket ever attaches. Without the
+// timer an abandoned ticket would keep `virsh console` (and its PTY) alive indefinitely.
+func (s *Server) storeConsole(id string, e *vmConsoleEntry) bool {
+	s.vmConsMu.Lock()
 	if s.vmCons == nil {
 		s.vmCons = map[string]*vmConsoleEntry{}
 	}
-	for oldID, old := range s.vmCons {
-		if time.Since(old.at) > vmConsoleTTL {
-			delete(s.vmCons, oldID)
-			go old.con.Close()
-		}
+	if len(s.vmCons) >= maxVMConsoles {
+		s.vmConsMu.Unlock()
+		return false
 	}
 	s.vmCons[id] = e
+	s.vmConsMu.Unlock()
+	time.AfterFunc(vmConsoleTTL, func() { s.dropConsole(id) })
+	return true
 }
 
 func (s *Server) takeConsole(id string) *vmConsoleEntry {
 	s.vmConsMu.Lock()
-	defer s.vmConsMu.Unlock()
 	entry := s.vmCons[id]
 	delete(s.vmCons, id)
-	if entry != nil && time.Since(entry.at) > vmConsoleTTL {
+	s.vmConsMu.Unlock()
+	if entry == nil {
+		return nil
+	}
+	if s.now().Sub(entry.at) > vmConsoleTTL {
 		_ = entry.con.Close()
 		return nil
 	}
 	return entry
+}
+
+func (s *Server) dropConsole(id string) {
+	s.vmConsMu.Lock()
+	entry := s.vmCons[id]
+	delete(s.vmCons, id)
+	s.vmConsMu.Unlock()
+	if entry != nil {
+		_ = entry.con.Close()
+	}
 }
 
 func randomConsoleID() string {
