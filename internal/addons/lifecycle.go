@@ -25,9 +25,6 @@ const (
 	ActionRemove   = "remove"
 )
 
-var validActions = map[string]bool{ActionInstall: true, ActionStart: true, ActionStop: true, ActionRestart: true,
-	ActionUpdate: true, ActionRollback: true, ActionRemove: true}
-
 // Manager installs and controls add-ons. Package files live under Dir (owned by yubeosd); Docker runs through the
 // privileged helper, which never accepts an arbitrary command.
 type Manager struct {

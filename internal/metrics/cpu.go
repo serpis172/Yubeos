@@ -95,9 +95,8 @@ type cpuTopo struct {
 
 // CPU reports utilisation per logical CPU and per physical package, plus temperature and frequency.
 type CPU struct {
-	fs     FS
-	prev   map[int]cpuTimes
-	primed bool
+	fs   FS
+	prev map[int]cpuTimes
 }
 
 func NewCPU(fs FS) *CPU { return &CPU{fs: fs} }

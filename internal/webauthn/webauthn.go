@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/big"
 )
 
 var (
@@ -163,15 +162,15 @@ func coseES256(v any) ([]byte, error) {
 	out = append(out, 4)
 	out = append(out, x...)
 	out = append(out, y...)
-	if !onCurve(out) {
+	if _, err := parseP256(out); err != nil {
 		return nil, ErrMalformed
 	}
 	return out, nil
 }
 
-func onCurve(p []byte) bool {
-	x, y := new(big.Int).SetBytes(p[1:33]), new(big.Int).SetBytes(p[33:65])
-	return elliptic.P256().IsOnCurve(x, y)
+// parseP256 decodes an uncompressed point and rejects anything that is not on the curve.
+func parseP256(p []byte) (*ecdsa.PublicKey, error) {
+	return ecdsa.ParseUncompressedPublicKey(elliptic.P256(), p)
 }
 
 // VerifyAssertion validates a navigator.credentials.get() response and returns the new signature counter.
@@ -185,10 +184,10 @@ func VerifyAssertion(c *Credential, authData, clientDataJSON, sig, challenge []b
 	if err != nil {
 		return 0, err
 	}
-	if len(c.PublicKey) != 65 || c.PublicKey[0] != 4 || !onCurve(c.PublicKey) {
+	pub, err := parseP256(c.PublicKey)
+	if err != nil {
 		return 0, ErrMalformed
 	}
-	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(c.PublicKey[1:33]), Y: new(big.Int).SetBytes(c.PublicKey[33:65])}
 	cdh := sha256.Sum256(clientDataJSON)
 	digest := sha256.Sum256(append(bytes.Clone(authData), cdh[:]...))
 	if !ecdsa.VerifyASN1(pub, digest[:], sig) {

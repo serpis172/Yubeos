@@ -205,3 +205,64 @@ func TestArchiveSkipsSymlinks(t *testing.T) {
 		t.Fatalf("archive too small: %v", names)
 	}
 }
+
+// Walking every page must visit each entry exactly once, whatever the sort order and the case of the names.
+func TestPagingVisitsEveryEntryOnce(t *testing.T) {
+	dir := t.TempDir()
+	names := []string{"apple", "Banana", "cherry", "Zebra", "alpha", "Alpha", "beta", "Beta", "mango", "Mango", "x", "X"}
+	for i, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), bytes.Repeat([]byte("x"), (i%3)*10), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := New([]string{dir}, false)
+	for _, by := range []string{"", "name", "size", "date"} {
+		seen := map[string]int{}
+		after := ""
+		for pages := 0; ; pages++ {
+			if pages > len(names) {
+				t.Fatalf("sort %q: pagination does not terminate", by)
+			}
+			res, err := svc.List("r1", ".", 5, after, by)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range res.Entries {
+				seen[e.Name]++
+			}
+			if res.Next == "" {
+				break
+			}
+			after = res.Next
+		}
+		if len(seen) != len(names) {
+			t.Fatalf("sort %q: saw %d distinct names, want %d (%v)", by, len(seen), len(names), seen)
+		}
+		for n, c := range seen {
+			if c != 1 {
+				t.Fatalf("sort %q: %q returned %d times", by, n, c)
+			}
+		}
+	}
+}
+
+func TestPagingCursorSurvivesDeletedEntry(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"a", "B", "c", "D"} {
+		if err := os.WriteFile(filepath.Join(dir, n), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := New([]string{dir}, false)
+	res, err := svc.List("r1", ".", 2, "", "name")
+	if err != nil || res.Next != "B" {
+		t.Fatalf("page 1 = %+v, %v", res, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "B")); err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.List("r1", ".", 2, res.Next, "name")
+	if err != nil || len(next.Entries) != 2 || next.Entries[0].Name != "c" {
+		t.Fatalf("page 2 = %+v, %v", next, err)
+	}
+}

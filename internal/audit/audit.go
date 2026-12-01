@@ -36,11 +36,10 @@ type Entry struct {
 
 // Log writes and verifies the chain.
 type Log struct {
-	db    *db.DB
-	clk   clock.Clock
-	log   *slog.Logger
-	mu    sync.Mutex
-	hooks []func(Entry)
+	db  *db.DB
+	clk clock.Clock
+	log *slog.Logger
+	mu  sync.Mutex
 }
 
 func New(d *db.DB, clk clock.Clock, log *slog.Logger) *Log {

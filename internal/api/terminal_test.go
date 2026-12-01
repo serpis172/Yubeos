@@ -20,9 +20,9 @@ import (
 
 // apiFakePty is a terminal.Pty with a scripted output pipe and a captured input pipe.
 type apiFakePty struct {
-	outR, outW *io.PipeReader
+	outR       *io.PipeReader
 	outWriter  *io.PipeWriter
-	inR, inW   *io.PipeReader
+	inR        *io.PipeReader
 	inWriter   *io.PipeWriter
 	mu         sync.Mutex
 	terminated bool

@@ -49,10 +49,23 @@ var (
 	identRE = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._@-]{0,63}$`)
 )
 
+// reservedNames are special section names in smb.conf: a share called "global" would silently rewrite the global
+// settings, "homes" and "printers" are expanded by Samba itself. Share names are case-insensitive.
+var reservedNames = map[string]bool{"global": true, "homes": true, "printers": true}
+
+// badPathChar reports characters that would break out of a config line or be expanded by Samba/NFS:
+// control characters, backslash, comment markers and the % of Samba variable substitution.
+func badPathChar(r rune) bool {
+	return r < 0x20 || r == 0x7f || r == '\\' || r == '#' || r == ';' || r == '%' || r == '"'
+}
+
 // Validate checks a share against the configured file roots.
 func Validate(s *Share, roots []string) error {
 	if !nameRE.MatchString(s.Name) {
 		return fmt.Errorf("%w: name must be 1..32 characters of letters, digits, dot, underscore or dash", ErrInvalid)
+	}
+	if reservedNames[strings.ToLower(s.Name)] {
+		return fmt.Errorf("%w: %q is reserved by Samba", ErrInvalid, s.Name)
 	}
 	if s.Protocol != "smb" && s.Protocol != "nfs" {
 		return fmt.Errorf("%w: protocol must be smb or nfs", ErrInvalid)
@@ -63,6 +76,9 @@ func Validate(s *Share, roots []string) error {
 	clean := filepath.Clean(s.Path)
 	if !filepath.IsAbs(clean) || clean == "/" || strings.ContainsRune(clean, 0) || strings.Contains(s.Path, "..") {
 		return fmt.Errorf("%w: path must be an absolute directory inside a configured root", ErrInvalid)
+	}
+	if strings.IndexFunc(clean, badPathChar) >= 0 {
+		return fmt.Errorf("%w: path contains a character that is not allowed in a share path", ErrInvalid)
 	}
 	if !withinRoots(clean, roots) {
 		return fmt.Errorf("%w: path is outside the configured file roots", ErrInvalid)
@@ -139,11 +155,22 @@ func RenderSamba(list []Share) string {
 		if len(s.HostsAllow) > 0 {
 			fmt.Fprintf(&b, "   hosts allow = %s\n", strings.Join(s.HostsAllow, " "))
 		}
+		// One "vfs objects" line only: a second one would override the first. fruit must precede streams_xattr.
+		var vfs []string
 		if s.RecycleBin {
-			b.WriteString("   vfs objects = recycle\n   recycle:repository = .recycle\n   recycle:keeptree = yes\n   recycle:versions = yes\n")
+			vfs = append(vfs, "recycle")
 		}
 		if s.TimeMachine {
-			b.WriteString("   time machine = yes\n")
+			vfs = append(vfs, "fruit", "streams_xattr")
+		}
+		if len(vfs) > 0 {
+			fmt.Fprintf(&b, "   vfs objects = %s\n", strings.Join(vfs, " "))
+		}
+		if s.RecycleBin {
+			b.WriteString("   recycle:repository = .recycle\n   recycle:keeptree = yes\n   recycle:versions = yes\n")
+		}
+		if s.TimeMachine {
+			b.WriteString("   fruit:time machine = yes\n")
 		}
 		b.WriteString("\n")
 	}
@@ -172,7 +199,15 @@ func RenderExports(list []Share) string {
 		} else {
 			opts = append([]string{"rw"}, opts...)
 		}
-		fmt.Fprintf(&b, "%s %s(%s) # %s\n", s.Path, strings.Join(hosts, " "), strings.Join(opts, ","), s.Name)
+		// exports(5): options apply only to the client name they are attached to, so every client needs its own
+		// "(options)" — "a b(ro)" would leave "a" with the defaults (read-write).
+		group := "(" + strings.Join(opts, ",") + ")"
+		clients := make([]string, len(hosts))
+		for i, h := range hosts {
+			clients[i] = h + group
+		}
+		// A space inside the path is written as \040 (white space separates the fields).
+		fmt.Fprintf(&b, "%s %s # %s\n", strings.ReplaceAll(s.Path, " ", `\040`), strings.Join(clients, " "), s.Name)
 	}
 	return b.String()
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, deleteEntry, downloadArchive, fileDownloadUrl, getFileRoots, listFiles, makeDirectory,
   renameEntry, uploadFile } from "../lib/api";
@@ -32,9 +32,18 @@ export function FilesPage() {
     if (!root && roots.data?.roots.length) setRoot(roots.data.roots[0]!.id);
   }, [root, roots.data]);
   useEffect(() => { document.title = `${t("files.title")} · Yubeos`; }, [t]);
+  // A selection belongs to one folder: never carry it into another (the ZIP would pick the wrong items).
+  useEffect(() => { setSelected([]); }, [root, path]);
 
-  const list = useQuery({ queryKey: ["files", root, path], queryFn: ({ signal }) => listFiles(root, path, {}, signal), enabled: !!root });
-  const entries = list.data?.entries ?? [];
+  // The server pages large folders (cursor = last name of the previous page): keep fetching on demand.
+  const list = useInfiniteQuery({
+    queryKey: ["files", root, path],
+    queryFn: ({ pageParam, signal }) => listFiles(root, path, { after: pageParam || undefined }, signal),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next || undefined,
+    enabled: !!root,
+  });
+  const entries = useMemo(() => list.data?.pages.flatMap((p) => p.entries) ?? [], [list.data]);
   const segments = useMemo(() => (path === "." ? [] : path.split("/")), [path]);
 
   const refresh = () => { setSelected([]); void qc.invalidateQueries({ queryKey: ["files"] }); };
@@ -81,7 +90,7 @@ export function FilesPage() {
             {(roots.data?.roots ?? []).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </label>
-        <nav aria-label="breadcrumb" className={styles.muted}>
+        <nav aria-label={t("files.breadcrumb")} className={styles.muted}>
           <button className={styles.link} onClick={() => setPath(".")}>/</button>
           {segments.map((s, i) => (
             <span key={s + i}>
@@ -116,7 +125,7 @@ export function FilesPage() {
       {entries.length > 0 && (
         <table className={styles.table}>
           <thead>
-            <tr><th aria-label="select" /><th>{t("files.name")}</th><th>{t("files.size")}</th><th>{t("files.modified")}</th><th /></tr>
+            <tr><th aria-label={t("files.select")} /><th>{t("files.name")}</th><th>{t("files.size")}</th><th>{t("files.modified")}</th><th aria-label={t("files.actions")} /></tr>
           </thead>
           <tbody>
             {entries.map((e) => (
@@ -141,6 +150,11 @@ export function FilesPage() {
             ))}
           </tbody>
         </table>
+      )}
+      {list.hasNextPage && (
+        <button className={styles.secondary} onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
+          {list.isFetchingNextPage ? t("files.loading") : t("files.more")}
+        </button>
       )}
     </section>
   );

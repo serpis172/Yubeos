@@ -40,20 +40,6 @@ type challengeDTO struct {
 	ExpiresAt   time.Time      `json:"expiresAt"`
 }
 
-type needs2faDTO struct {
-	Needs2FA    bool     `json:"needs2fa"`
-	Methods     []string `json:"methods"`
-	ChallengeID string   `json:"challengeId"`
-}
-
-func toNeeds2FA(c *auth.Challenge) needs2faDTO {
-	m := c.Methods
-	if m == nil {
-		m = []string{}
-	}
-	return needs2faDTO{Needs2FA: true, Methods: m, ChallengeID: c.ID}
-}
-
 func toChallengeDTO(c *auth.Challenge) challengeDTO {
 	m := c.Methods
 	if m == nil {

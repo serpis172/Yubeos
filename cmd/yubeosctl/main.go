@@ -222,9 +222,7 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	permCheck("daemon database", filepath.Join(c.stateDir, "yubeos.db"), 0o600)
 
 	if *remote && err == nil {
-		for _, ch := range remoteChecks(cfg, c.stateDir) {
-			checks = append(checks, ch)
-		}
+		checks = append(checks, remoteChecks(cfg, c.stateDir)...)
 	}
 
 	code := 0

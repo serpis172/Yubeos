@@ -139,3 +139,50 @@ func TestMemStore(t *testing.T) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
+
+func TestValidateRejectsReservedNamesAndBadPaths(t *testing.T) {
+	roots := []string{"/mnt/tank"}
+	for _, name := range []string{"global", "Global", "HOMES", "printers"} {
+		s := share(name, "smb", "/mnt/tank/a")
+		if err := Validate(&s, roots); err == nil {
+			t.Fatalf("reserved name %q accepted", name)
+		}
+	}
+	for _, p := range []string{"/mnt/tank/a\n[global]", "/mnt/tank/a\r", "/mnt/tank/a#x", "/mnt/tank/a;x", "/mnt/tank/%U", "/mnt/tank/a\\b", "/mnt/tank/a\x7f"} {
+		s := share("x", "smb", p)
+		if err := Validate(&s, roots); err == nil {
+			t.Fatalf("path %q accepted", p)
+		}
+	}
+	ok := share("x", "smb", "/mnt/tank/My Media")
+	if err := Validate(&ok, roots); err != nil {
+		t.Fatalf("path with a space rejected: %v", err)
+	}
+}
+
+func TestExportsApplyOptionsToEveryClient(t *testing.T) {
+	a := share("media", "nfs", "/mnt/tank/My Media")
+	a.HostsAllow = []string{"192.168.1.0/24", "10.0.0.5"}
+	out := RenderExports([]Share{a})
+	want := `/mnt/tank/My\040Media 192.168.1.0/24(ro,sync,no_subtree_check,root_squash) 10.0.0.5(ro,sync,no_subtree_check,root_squash) # media`
+	if !strings.Contains(out, want) {
+		t.Fatalf("export line wrong, want %q in:\n%s", want, out)
+	}
+}
+
+func TestSambaTimeMachineUsesFruit(t *testing.T) {
+	a := share("tm", "smb", "/mnt/tank/tm")
+	a.TimeMachine, a.RecycleBin = true, true
+	out := RenderSamba([]Share{a})
+	if strings.Count(out, "vfs objects") != 1 || !strings.Contains(out, "vfs objects = recycle fruit streams_xattr") {
+		t.Fatalf("want exactly one vfs objects line with recycle+fruit+streams_xattr:\n%s", out)
+	}
+	if !strings.Contains(out, "fruit:time machine = yes") || strings.Contains(out, "\n   time machine") {
+		t.Fatalf("time machine must be set through the fruit module:\n%s", out)
+	}
+	b := share("tm2", "smb", "/mnt/tank/tm2")
+	b.TimeMachine, b.RecycleBin = true, false
+	if out := RenderSamba([]Share{b}); !strings.Contains(out, "vfs objects = fruit streams_xattr") {
+		t.Fatalf("fruit without recycle:\n%s", out)
+	}
+}

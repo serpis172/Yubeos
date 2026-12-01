@@ -58,10 +58,6 @@ type FactorStatus interface {
 	Has2FA(ctx context.Context, username string) (bool, error)
 }
 
-type noFactors struct{}
-
-func (noFactors) Has2FA(context.Context, string) (bool, error) { return false, nil }
-
 // Config of the service.
 type Config struct {
 	Require2FA                   string // none | admins | all

@@ -35,10 +35,10 @@ type HTTP struct {
 	HFURL     string // default https://huggingface.co/api/daily_papers
 	Token     string // optional GitHub PAT
 
-	mu       sync.Mutex
-	last     map[string]time.Time
-	lastErr  map[string]string
-	arxivGap time.Duration
+	mu        sync.Mutex
+	last      map[string]time.Time // last completed fetch per source (shown in Status)
+	lastErr   map[string]string
+	arxivNext time.Time // earliest start of the next arXiv request (see throttle)
 }
 
 func (h *HTTP) client() *http.Client {
@@ -55,18 +55,22 @@ func (h *HTTP) base(override, def string) string {
 	return def
 }
 
-// throttle enforces the arXiv policy (one request every 3 s).
+// throttle enforces the arXiv policy (one request every 3 s). Each caller reserves the next free slot, so
+// concurrent callers queue up instead of bursting. Its state is separate from last/lastErr, which only report
+// what Status shows.
 func (h *HTTP) throttle(ctx context.Context, gap time.Duration) error {
 	h.mu.Lock()
-	if h.last == nil {
-		h.last = map[string]time.Time{}
+	start := time.Now()
+	if h.arxivNext.After(start) {
+		start = h.arxivNext
 	}
-	wait := gap - time.Since(h.last["arxiv"])
-	h.last["arxiv"] = time.Now().Add(maxDur(wait, 0))
+	h.arxivNext = start.Add(gap)
 	h.mu.Unlock()
-	if wait > 0 {
+	if wait := time.Until(start); wait > 0 {
+		t := time.NewTimer(wait)
+		defer t.Stop()
 		select {
-		case <-time.After(wait):
+		case <-t.C:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -74,18 +78,13 @@ func (h *HTTP) throttle(ctx context.Context, gap time.Duration) error {
 	return nil
 }
 
-func maxDur(a, b time.Duration) time.Duration {
-	if a > b {
-		return a
-	}
-	return b
-}
-
 func (h *HTTP) record(name string, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.last == nil {
 		h.last = map[string]time.Time{}
+	}
+	if h.lastErr == nil {
 		h.lastErr = map[string]string{}
 	}
 	h.last[name] = time.Now()

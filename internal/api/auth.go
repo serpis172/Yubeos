@@ -182,6 +182,4 @@ func clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 }
 
-func roleOf(r identity.Role) string { return string(r) }
-
 func roleToIdentity(r Role) identity.Role { return identity.Role(r) }

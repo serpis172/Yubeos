@@ -185,11 +185,7 @@ func (s *Service) List(rootID, dir string, limit int, after, sortBy string) (Lis
 	}
 	sortEntries(entries, sortBy)
 	if after != "" {
-		idx := 0
-		for idx < len(entries) && entries[idx].Name <= after {
-			idx++
-		}
-		entries = entries[idx:]
+		entries = entries[afterIndex(entries, after, sortBy):]
 	}
 	res := ListResult{Root: root, Path: clean, Entries: entries}
 	if limit <= 0 || limit > 2000 {
@@ -202,25 +198,53 @@ func (s *Service) List(rootID, dir string, limit int, after, sortBy string) (Lis
 	return res, nil
 }
 
+// nameLess is the display order of names: case-insensitive, with the raw name as a tie-break so the order is total
+// and identical on every request (pagination depends on that).
+func nameLess(a, b string) bool {
+	if la, lb := strings.ToLower(a), strings.ToLower(b); la != lb {
+		return la < lb
+	}
+	return a < b
+}
+
 func sortEntries(entries []Entry, by string) {
-	less := func(i, j int) bool { return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name) }
+	less := func(i, j int) bool { return nameLess(entries[i].Name, entries[j].Name) }
 	switch by {
 	case "size":
 		less = func(i, j int) bool {
-			if entries[i].Dir != entries[j].Dir {
-				return entries[i].Dir
+			if a, b := entries[i], entries[j]; a.Dir != b.Dir {
+				return a.Dir
+			} else if a.Size != b.Size {
+				return a.Size > b.Size
 			}
-			return entries[i].Size > entries[j].Size
+			return nameLess(entries[i].Name, entries[j].Name)
 		}
 	case "date":
 		less = func(i, j int) bool {
-			if entries[i].Dir != entries[j].Dir {
-				return entries[i].Dir
+			if a, b := entries[i], entries[j]; a.Dir != b.Dir {
+				return a.Dir
+			} else if !a.ModifiedAt.Equal(b.ModifiedAt) {
+				return a.ModifiedAt.After(b.ModifiedAt)
 			}
-			return entries[i].ModifiedAt.After(entries[j].ModifiedAt)
+			return nameLess(entries[i].Name, entries[j].Name)
 		}
 	}
 	sort.SliceStable(entries, less)
+}
+
+// afterIndex returns the index of the first entry that follows the cursor `after` (the last name of the previous
+// page) in the already sorted list. If that entry vanished meanwhile, name order still gives an exact answer; for
+// the other orders the page restarts from the top rather than skipping entries.
+func afterIndex(entries []Entry, after, by string) int {
+	for i, e := range entries {
+		if e.Name == after {
+			return i + 1
+		}
+	}
+	if by == "" || by == "name" {
+		return sort.Search(len(entries), func(i int) bool { return nameLess(after, entries[i].Name) })
+	}
+	return 0
 }
 
 // Stat describes one path.
