@@ -34,6 +34,7 @@ tags:
 - name: terminal
 - name: files
 - name: storage
+- name: vms
 - name: sharing
 - name: repopapers
 paths:
@@ -1337,6 +1338,168 @@ paths:
           $ref: '#/components/responses/Problem'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /vms:
+    get:
+      operationId: listVMs
+      tags:
+      - vms
+      summary: List virtual machines
+      responses:
+        '200':
+          description: Virtual machines
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VMList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: createVM
+      tags:
+      - vms
+      summary: Create a virtual machine and its qcow2 disk (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VMCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VM'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /vms/host:
+    get:
+      operationId: getVMHost
+      tags:
+      - vms
+      summary: Virtualization host status, managed directories and install images
+      responses:
+        '200':
+          description: Host status (available=false carries a reason)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VMHost'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /vms/{name}/action:
+    post:
+      operationId: vmAction
+      tags:
+      - vms
+      summary: Start, shut down, force-stop or reboot a virtual machine (admin)
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VMAction'
+      responses:
+        '202':
+          description: Accepted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /vms/{name}/console:
+    post:
+      operationId: openVMConsole
+      tags:
+      - vms
+      summary: Open the serial console of a virtual machine (admin, step-up)
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '201':
+          description: Console opened; attach the WebSocket to /ws/vms/console/{id}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VMConsoleTicket'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /vms/{name}:
+    delete:
+      operationId: deleteVM
+      tags:
+      - vms
+      summary: Delete a virtual machine and its disk (admin, step-up, typed name)
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: query
+        required: true
+        description: The machine name typed back to confirm the deletion
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          $ref: '#/components/responses/Problem'
 
   /shares:
     get:
@@ -3245,6 +3408,206 @@ components:
         lastUsedAt:
           type: string
           format: date-time
+    VM:
+      type: object
+      required:
+      - name
+      - state
+      - vcpus
+      - memoryMiB
+      - diskGiB
+      - disks
+      - gpu
+      - stats
+      properties:
+        name:
+          type: string
+        state:
+          type: string
+          enum:
+          - running
+          - stopped
+          - paused
+          - crashed
+          - unknown
+        os:
+          type: string
+          description: Label from the domain title (free text chosen at creation)
+        vcpus:
+          type: integer
+          minimum: 1
+          maximum: 32
+        memoryMiB:
+          type: integer
+        diskGiB:
+          type: number
+        diskPath:
+          type: string
+        disks:
+          type: array
+          items:
+            $ref: '#/components/schemas/VMDisk'
+        iso:
+          type: string
+          description: Base name of the attached install ISO
+        gpu:
+          type: string
+          enum:
+          - none
+          - virtio
+          - virgl
+        autostart:
+          type: boolean
+        stats:
+          $ref: '#/components/schemas/VMStats'
+    VMDisk:
+      type: object
+      required:
+      - target
+      - path
+      - sizeGiB
+      - usedGiB
+      properties:
+        target:
+          type: string
+          description: Device name inside the guest (vda, vdb, …)
+        path:
+          type: string
+        sizeGiB:
+          type: number
+        usedGiB:
+          type: number
+          description: Allocated bytes reported by virsh domstats
+    VMStats:
+      type: object
+      required:
+      - cpuPct
+      - memUsedMiB
+      properties:
+        cpuPct:
+          type: number
+          description: CPU usage since the previous sample (0 for a stopped domain)
+        memUsedMiB:
+          type: integer
+          description: Guest RSS on the host
+    VMList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VM'
+    VMISO:
+      type: object
+      required:
+      - name
+      - sizeBytes
+      properties:
+        name:
+          type: string
+        sizeBytes:
+          type: integer
+    VMHost:
+      type: object
+      required:
+      - available
+      - isos
+      properties:
+        available:
+          type: boolean
+        reason:
+          type: string
+          description: Why virtualization is unavailable
+        version:
+          type: string
+          description: Running hypervisor version
+        diskDir:
+          type: string
+        isoDir:
+          type: string
+        network:
+          type: string
+        isos:
+          type: array
+          items:
+            $ref: '#/components/schemas/VMISO'
+    VMCreate:
+      type: object
+      required:
+      - name
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z]([a-z0-9-]{0,29}[a-z0-9])?$'
+        os:
+          type: string
+          maxLength: 60
+          description: Label shown in the list (for example "Ubuntu 24.04 LTS"); stored as the domain title
+        vcpus:
+          type: integer
+          minimum: 1
+          maximum: 32
+          default: 2
+        memoryMiB:
+          type: integer
+          minimum: 256
+          maximum: 262144
+          default: 2048
+        diskGiB:
+          type: integer
+          minimum: 1
+          maximum: 4096
+          default: 20
+        extraDiskGiB:
+          type: array
+          maxItems: 3
+          description: Additional data disks, each created as <name>.dataN.qcow2
+          items:
+            type: integer
+            minimum: 1
+            maximum: 4096
+        gpu:
+          type: string
+          enum:
+          - none
+          - virtio
+          - virgl
+          default: virtio
+          description: Video model; there is no PCI passthrough
+        iso:
+          type: string
+          description: File name of an image listed by GET /vms/host (no path)
+        start:
+          type: boolean
+          default: true
+    VMConsoleTicket:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: string
+          description: Single-use ticket for GET /ws/vms/console/{id}; expires after 2 minutes
+        cols:
+          type: integer
+        rows:
+          type: integer
+    VMAction:
+      type: object
+      required:
+      - action
+      additionalProperties: false
+      properties:
+        action:
+          type: string
+          enum:
+          - start
+          - shutdown
+          - stop
+          - reboot
 
   parameters:
     IdempotencyKey:

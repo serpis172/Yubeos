@@ -80,6 +80,14 @@ profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,m
   /var/lib/yubeos/addons/** rwk,
   /etc/yubeos/addons/** r,
 
+  # Virtual Machines: virsh talks to libvirtd, qemu-img writes the managed disks.
+  /run/libvirt/ r,
+  /run/libvirt/** rw,
+  /etc/libvirt/ r,
+  /etc/libvirt/** r,
+  /var/lib/yubeos/vms/** rwk,
+  /var/lib/yubeos/isos/** r,
+
   # Sockets the daemon may talk to (peer-credential checked).
   unix (connect, send, receive) type=stream peer=(addr="@/run/yubeos/priv.sock"),
 

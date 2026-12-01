@@ -22,6 +22,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/shares"
 	"github.com/serpis172/Yubeos/internal/storage"
 	"github.com/serpis172/Yubeos/internal/terminal"
+	"github.com/serpis172/Yubeos/internal/vms"
 )
 
 // Options are the dependencies of the API server.
@@ -56,6 +57,8 @@ type Options struct {
 	AddonsMgr     *addons.Manager
 	// RepoPapers serves the ranked repo/paper lists (nil: /repopapers/* answer 503).
 	RepoPapers *repopapers.Service
+	// VMs serves the Virtual Machines section (nil: /vms/* answer 503).
+	VMs *vms.Service
 	// Sleep implements the global login cool-down delay (nil: time.Sleep; tests inject a no-op).
 	Sleep func(time.Duration)
 	// LockdownFile is the flag file shared with `yubeosctl lockdown` ("" disables the switch).
@@ -73,6 +76,10 @@ type Server struct {
 	ld       *lockdown
 	ws       wsLimiter
 	memPrefs *prefs.Mem
+
+	// Serial consoles opened by POST /vms/{name}/console, waiting for their WebSocket (vm_console.go).
+	vmConsMu sync.Mutex
+	vmCons   map[string]*vmConsoleEntry
 
 	factsMu  sync.Mutex
 	facts    hostFacts
@@ -112,6 +119,7 @@ func New(o Options) http.Handler {
 	s.registerShareRoutes(mux)
 	s.registerRepoPapersRoutes(mux)
 	s.registerTerminalRoutes(mux)
+	s.registerVMRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.

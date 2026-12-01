@@ -9,7 +9,7 @@ export interface NavItem {
 }
 
 export type IconName =
-  | "dashboard" | "folder" | "disk" | "terminal" | "puzzle" | "book" | "palette" | "shield" | "info";
+  | "dashboard" | "folder" | "disk" | "terminal" | "vms" | "puzzle" | "book" | "palette" | "shield" | "info";
 
 export interface NavGroup {
   id: string;
@@ -25,6 +25,7 @@ export const navGroups: NavGroup[] = [
       { id: "disks", label: "Disk Manager", to: "/disks", phase: 5, icon: "disk" },
       { id: "sharing", label: "Sharing", to: "/sharing", phase: 6, icon: "folder" },
       { id: "terminal", label: "Terminal", to: "/terminal", phase: 3, icon: "terminal" },
+      { id: "vms", label: "Virtual Machines", to: "/vms", phase: 9, icon: "vms" },
     ],
   },
   {

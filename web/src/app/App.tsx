@@ -11,6 +11,7 @@ import { FilesPage } from "../files/FilesPage";
 import { DisksPage } from "../storage/DisksPage";
 import { SharingPage } from "../shares/SharingPage";
 import { RepoPapersPage } from "../repopapers/RepoPapersPage";
+import { VMsPage } from "../vms/VMsPage";
 import { Placeholder } from "../pages/Placeholder";
 import { SecurityPage } from "../pages/SecurityPage";
 import { Shell } from "../shell/Shell";
@@ -41,7 +42,8 @@ export function App() {
                 <Route path="/sharing" element={<SharingPage />} />
                 <Route path="/repo-papers" element={<RepoPapersPage />} />
                 <Route path="/terminal" element={<Suspense fallback={null}><TerminalPage /></Suspense>} />
-                {allNavItems.filter((i) => !["appearance", "security", "dashboard", "addons", "terminal", "files", "disks", "sharing", "repo-papers"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
+                <Route path="/vms" element={<VMsPage />} />
+                {allNavItems.filter((i) => !["appearance", "security", "dashboard", "addons", "terminal", "files", "disks", "sharing", "repo-papers", "vms"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
                 <Route path="*" element={<Placeholder />} />
               </Route>
             </Route>

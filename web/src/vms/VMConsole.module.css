@@ -1,0 +1,64 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--y-text) 45%, transparent);
+}
+
+.panel {
+  width: min(1000px, 100%);
+  height: min(680px, 92vh);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--y-surface-1);
+  border: 1px solid var(--y-border);
+  border-radius: var(--y-radius);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--y-border);
+}
+
+.header strong {
+  font-family: var(--y-font-display);
+  font-size: 15px;
+}
+
+.status {
+  margin-left: auto;
+  color: var(--y-text-muted);
+  font-size: 12px;
+}
+
+.close {
+  background: var(--y-surface-2);
+  color: var(--y-text);
+  border: 1px solid var(--y-border);
+  border-radius: var(--y-radius);
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.term {
+  min-height: 0;
+  padding: 6px;
+  background: var(--y-surface-2);
+}
+
+.hint {
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid var(--y-border);
+  color: var(--y-text-muted);
+  font-size: 12px;
+}

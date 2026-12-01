@@ -126,7 +126,9 @@ Packaging (`.deb`, apt repo, installer, upgrade/rollback tested), AppArmor, full
 
 ## After 1.0 (candidates, unscheduled)
 
-AMD/Intel GPU, alerts & notification channels (incl. new-device webhooks), OIDC/SSO login, DNS-01 ACME providers, WebAuthn-only enforcement mode, mdadm/LVM/btrfs backends, ZFS replication, native encryption UI, subdomain add-on proxy, ACME wizard, VM/libvirt module, arm64, appliance ISO (`live-build`), optional LLM summaries for Repo-Papers behind an add-on boundary, generative backgrounds.
+AMD/Intel GPU, alerts & notification channels (incl. new-device webhooks), OIDC/SSO login, DNS-01 ACME providers, WebAuthn-only enforcement mode, mdadm/LVM/btrfs backends, ZFS replication, native encryption UI, subdomain add-on proxy, ACME wizard, arm64, appliance ISO (`live-build`), optional LLM summaries for Repo-Papers behind an add-on boundary, generative backgrounds.
+
+**Delivered ahead of schedule:** the Virtual Machines section ([vms](modules/vms.md)) — list, create, start, shut down, force stop and delete libvirt/QEMU domains through the helper. VNC console access, snapshots, extra disks and cloud-init remain candidates.
 
 ## Version policy
 

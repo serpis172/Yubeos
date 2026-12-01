@@ -90,6 +90,7 @@ func run(args []string) int {
 	privd.RegisterSystem(srv)
 	privd.RegisterCompose(srv) // read-only add-on discovery
 	privd.RegisterShares(srv)  // Phase 6: validated Samba/NFS configuration
+	privd.RegisterVMs(srv)     // Virtual Machines: libvirt/QEMU domains and their disks
 	hw.Register(srv, "/sys")   // rapl.read: CPU/package power (root-only sysfs)
 	credstore.Register(srv, store)
 	ptySvc := privd.NewPTY(log) // pty.spawn/resize/kill: shells on real PTYs (docs/modules/terminal.md)

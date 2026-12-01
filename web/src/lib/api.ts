@@ -299,6 +299,23 @@ export const setRepoState = (itemId: string, state: "saved" | "hidden" | "read" 
   api<void>("/repopapers/state", { ...json({ itemId, state }), method: "PUT" });
 export const refreshRepoPapers = () => api<{ ok: boolean; error?: string }>("/repopapers/refresh", { method: "POST" });
 
+// ---- virtual machines ------------------------------------------------------------------------------------------
+export type VM = components["schemas"]["VM"];
+export type VMList = components["schemas"]["VMList"];
+export type VMHost = components["schemas"]["VMHost"];
+export type VMCreate = components["schemas"]["VMCreate"];
+
+export const listVMs = (signal?: AbortSignal) => api<VMList>("/vms", { signal });
+export const getVMHost = (signal?: AbortSignal) => api<VMHost>("/vms/host", { signal });
+export const createVM = (spec: VMCreate) => api<VM>("/vms", json(spec));
+export const vmAction = (name: string, action: "start" | "shutdown" | "stop" | "reboot") =>
+  api<{ name: string; action: string }>(`/vms/${encodeURIComponent(name)}/action`, json({ action }));
+export const deleteVM = (name: string, typed: string) =>
+  api<void>(`/vms/${encodeURIComponent(name)}?${new URLSearchParams({ name: typed }).toString()}`, { method: "DELETE" });
+export type VMConsoleTicket = components["schemas"]["VMConsoleTicket"];
+export const openVMConsole = (name: string) =>
+  api<VMConsoleTicket>(`/vms/${encodeURIComponent(name)}/console`, { method: "POST" });
+
 // ---- API tokens (TD-021) ----------------------------------------------------------------------------------------
 export type ApiToken = components["schemas"]["ApiToken"];
 export type ApiTokenCreated = components["schemas"]["ApiTokenCreated"];

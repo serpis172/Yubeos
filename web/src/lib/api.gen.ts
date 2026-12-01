@@ -1634,6 +1634,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List virtual machines */
+        get: operations["listVMs"];
+        put?: never;
+        /** Create a virtual machine and its qcow2 disk (admin) */
+        post: operations["createVM"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/host": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Virtualization host status, managed directories and install images */
+        get: operations["getVMHost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{name}/action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start, shut down, force-stop or reboot a virtual machine (admin) */
+        post: operations["vmAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{name}/console": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open the serial console of a virtual machine (admin, step-up) */
+        post: operations["openVMConsole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vms/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a virtual machine and its disk (admin, step-up, typed name) */
+        delete: operations["deleteVM"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares": {
         parameters: {
             query?: never;
@@ -2447,6 +2533,89 @@ export interface components {
             /** Format: date-time */
             lastUsedAt?: string;
         };
+        VM: {
+            name: string;
+            /** @enum {string} */
+            state: "running" | "stopped" | "paused" | "crashed" | "unknown";
+            /** @description Label from the domain title (free text chosen at creation) */
+            os?: string;
+            vcpus: number;
+            memoryMiB: number;
+            diskGiB: number;
+            diskPath?: string;
+            disks: components["schemas"]["VMDisk"][];
+            /** @description Base name of the attached install ISO */
+            iso?: string;
+            /** @enum {string} */
+            gpu: "none" | "virtio" | "virgl";
+            autostart?: boolean;
+            stats: components["schemas"]["VMStats"];
+        };
+        VMDisk: {
+            /** @description Device name inside the guest (vda, vdb, …) */
+            target: string;
+            path: string;
+            sizeGiB: number;
+            /** @description Allocated bytes reported by virsh domstats */
+            usedGiB: number;
+        };
+        VMStats: {
+            /** @description CPU usage since the previous sample (0 for a stopped domain) */
+            cpuPct: number;
+            /** @description Guest RSS on the host */
+            memUsedMiB: number;
+        };
+        VMList: {
+            items: components["schemas"]["VM"][];
+        };
+        VMISO: {
+            name: string;
+            sizeBytes: number;
+        };
+        VMHost: {
+            available: boolean;
+            /** @description Why virtualization is unavailable */
+            reason?: string;
+            /** @description Running hypervisor version */
+            version?: string;
+            diskDir?: string;
+            isoDir?: string;
+            network?: string;
+            isos: components["schemas"]["VMISO"][];
+        };
+        VMCreate: {
+            name: string;
+            /** @description Label shown in the list (for example "Ubuntu 24.04 LTS"); stored as the domain title */
+            os?: string;
+            /** @default 2 */
+            vcpus: number;
+            /** @default 2048 */
+            memoryMiB: number;
+            /** @default 20 */
+            diskGiB: number;
+            /** @description Additional data disks, each created as <name>.dataN.qcow2 */
+            extraDiskGiB?: number[];
+            /**
+             * @description Video model; there is no PCI passthrough
+             * @default virtio
+             * @enum {string}
+             */
+            gpu: "none" | "virtio" | "virgl";
+            /** @description File name of an image listed by GET /vms/host (no path) */
+            iso?: string;
+            /** @default true */
+            start: boolean;
+        };
+        VMConsoleTicket: {
+            /** @description Single-use ticket for GET /ws/vms/console/{id}; expires after 2 minutes */
+            id: string;
+            cols?: number;
+            rows?: number;
+        };
+        VMAction: {
+            /** @enum {string} */
+            action: "start" | "shutdown" | "stop" | "reboot";
+        };
     };
     responses: {
         /** @description RFC 9457 problem details */
@@ -3073,6 +3242,165 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listVMs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Virtual machines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    createVM: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VMCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VM"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getVMHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Host status (available=false carries a reason) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMHost"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    vmAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VMAction"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    openVMConsole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Console opened; attach the WebSocket to /ws/vms/console/{id} */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VMConsoleTicket"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    deleteVM: {
+        parameters: {
+            query: {
+                /** @description The machine name typed back to confirm the deletion */
+                name: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Problem"];
         };
     };
     listShares: {

@@ -82,6 +82,7 @@ yubeos/
 │   ├── shares/       SMB/NFS model + renderers
 │   ├── files/        path policy, listing, transfer
 │   ├── terminal/     session registry, ring buffer, WS bridge
+│   ├── vms/          libvirt domains through the helper (vm.* methods)
 │   ├── addons/       manifest, catalogue, lifecycle, reverse proxy
 │   ├── repopapers/   GitHub + arXiv clients, ranking, 6 h refresh loop
 │   ├── prefs/        per-user theme, language, units, custom themes

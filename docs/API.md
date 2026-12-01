@@ -77,6 +77,17 @@ There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` an
 | GET/POST/PUT/DELETE | `/shares[/{id}]` | SMB/NFS definitions; `GET /shares` also returns per-protocol `drift`; updates use `PUT` |
 | POST | `/shares/apply` | render, validate (`testparm`/`exportfs`) and reload; returns the new drift |
 
+### Virtual machines
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/vms` | `{items}` of libvirt domains, sorted by name; each has `os`, `gpu`, `disks[]` and live `stats` (`cpuPct`, `memUsedMiB`) |
+| GET | `/vms/host` | `{available, reason?, version?, diskDir, isoDir, network, isos[]}`; `available:false` when libvirt is missing, with a reason instead of an error |
+| POST | `/vms` | admin: `{name, os?, vcpus, memoryMiB, diskGiB, extraDiskGiB[]?, gpu?, iso?, start?}` → `201`; creates the qcow2 disks and defines the domain |
+| POST | `/vms/{name}/action` | admin: `{action: start|shutdown|stop|reboot}` → `202`; `stop` is a forced power-off, `shutdown` is ACPI |
+| DELETE | `/vms/{name}?name=<name>` | admin, step-up, typed name: undefines the domain and deletes its disks |
+| POST | `/vms/{name}/console` | admin, step-up: opens the serial console → `201 {id}`; the ticket is single-use and expires after 2 minutes |
+| WS | `/ws/vms/console/{id}` | attaches to that console; binary frames are TTY bytes, text frames carry `{"t":"resize"}` |
+
 ### Files
 | Method | Path | Notes |
 |---|---|---|
@@ -134,6 +145,7 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | GET | `/addons/{id}/logs` (SSE) · ANY `/addons/{id}/ui/…` | not implemented; add-on UIs open on their own origin |
 | GET | `/repopapers/items/{id}/score` · PATCH `/repopapers/sources` | not implemented |
 | GET/PUT | `/appearance/preferences` · `/appearance/defaults` · `/appearance/themes*` · `/appearance/fonts*` | not implemented |
+| GET/POST | `/vms/{name}/snapshots` · `/vms/{name}/autostart` | not implemented; the VNC console listens on `127.0.0.1` and is not proxied |
 | WS | `/ws/events` | not implemented; no job/drift/add-on event stream |
 
 ## 4. WebSocket channels
@@ -142,6 +154,7 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 |---|---|---|
 | `/ws/metrics` | live series | see above |
 | `/ws/terminal/{id}` | PTY | see terminal spec |
+| `/ws/vms/console/{id}` | VM serial console (ticket from `POST /vms/{name}/console`) | binary TTY bytes; `{"t":"resize","cols","rows"}` from the browser |
 
 Both check `Origin`, require a session, ping every 20 s, and cap messages at 1 MiB (terminal output is sent in binary frames).
 

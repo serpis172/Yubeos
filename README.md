@@ -18,6 +18,7 @@ It is a **platform layer**, not a new kernel or distribution. Linux, ZFS, Samba 
 | **File Explorer** | Tree/table browser, upload, download, basic file operations | [files](docs/modules/files.md) |
 | **Disk Manager** | Disk inventory, SMART health, aliases/tags, ZFS pools, RAID layouts, SMB/NFS sharing | [storage](docs/modules/storage.md) |
 | **Terminal** | Multi-tab PTY shell in the browser, per authenticated Linux user | [terminal](docs/modules/terminal.md) |
+| **Virtual Machines** | QEMU/KVM domains through libvirt: create with the CPU/RAM/GPU/disks you choose, live utilisation, serial console in the browser, start, shut down, force stop, delete | [vms](docs/modules/vms.md) |
 | **Add-ons** | Compose-based app catalogue with lifecycle management and embedded UIs | [addons](docs/modules/addons.md) |
 | **Repo-Papers** | Ranked GitHub repositories and papers by time window and topic | [repo-papers](docs/modules/repo-papers.md) |
 | **Security & remote access** | Passkeys / password + TOTP, trusted devices, sessions, API tokens, remote-access readiness | [authentication](docs/AUTHENTICATION.md), [remote access](docs/REMOTE-ACCESS.md) |
