@@ -197,13 +197,19 @@ func (m *MemoryApplier) Current(_ context.Context, protocol string) (string, err
 }
 
 // PrivApplier applies configurations through yubeos-priv, which validates Samba's syntax before replacing the file.
-type PrivApplier struct{ Caller priv.Caller }
+type PrivApplier struct {
+	Caller priv.Caller
+	// Roots are the configured file roots: the helper re-resolves every exported path against them, because the
+	// daemon's lexical check cannot see a symlink that leaves a root.
+	Roots []string
+}
 
 func (p PrivApplier) Apply(ctx context.Context, protocol, content string) error {
 	var out struct {
 		Hash string `json:"hash"`
 	}
-	return p.Caller.Call(ctx, "shares."+protocol, priv.Meta{}, map[string]string{"content": content}, &out)
+	params := map[string]any{"content": content, "roots": p.Roots}
+	return p.Caller.Call(ctx, "shares."+protocol, priv.Meta{}, params, &out)
 }
 
 // Current asks the helper for the hash of the installed files: yubeosd never reads /etc/samba itself.

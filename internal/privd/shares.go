@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +34,9 @@ func RegisterShares(s *Server) {
 
 type sharesInput struct {
 	Content string `json:"content"`
+	// Roots are the configured file roots (files.roots). The helper re-checks every exported path against them
+	// after resolving symlinks; it never installs a configuration whose paths it has not verified itself.
+	Roots []string `json:"roots"`
 }
 
 func checkManaged(content string) *priv.Error {
@@ -47,12 +52,116 @@ func checkManaged(content string) *priv.Error {
 	return nil
 }
 
+// checkPaths verifies that every directory the configuration exports stays inside the configured file roots
+// once symlinks are followed. The daemon checks the path lexically when a share is saved, but a symlink created
+// inside a root (e.g. /srv/media/escape -> /etc) passes that check while exporting its target. Only the helper
+// runs as root with read access to the real tree, so the containment test on the resolved path belongs here.
+func checkPaths(protocol, content string, roots []string) *priv.Error {
+	if len(roots) == 0 {
+		return priv.Errorf(priv.CodeInvalidParams, "no file roots configured: refusing to export an unchecked path")
+	}
+	cleanRoots := make([]string, 0, len(roots))
+	realRoots := make([]string, 0, len(roots))
+	for _, r := range roots {
+		clean := filepath.Clean(r)
+		if !filepath.IsAbs(clean) || clean == "/" || strings.Contains(r, "..") {
+			return priv.Errorf(priv.CodeInvalidParams, "invalid file root %q", r)
+		}
+		real, err := realPath(clean)
+		if err != nil {
+			return priv.Errorf(priv.CodeInvalidParams, "cannot resolve file root %q: %v", r, err)
+		}
+		cleanRoots = append(cleanRoots, clean)
+		realRoots = append(realRoots, real)
+	}
+	for _, p := range exportedPaths(protocol, content) {
+		clean := filepath.Clean(p)
+		if !filepath.IsAbs(clean) {
+			return priv.Errorf(priv.CodeInvalidParams, "share path %q is not absolute", p)
+		}
+		if !pathWithin(clean, cleanRoots) {
+			return priv.Errorf(priv.CodeInvalidParams, "share path %q is outside the configured file roots", p)
+		}
+		real, err := realPath(clean)
+		if err != nil {
+			return priv.Errorf(priv.CodeInvalidParams, "cannot resolve share path %q: %v", p, err)
+		}
+		if !pathWithin(real, realRoots) {
+			return priv.Errorf(priv.CodeInvalidParams, "share path %q resolves to %q, outside the configured file roots", p, real)
+		}
+	}
+	return nil
+}
+
+// exportedPaths extracts the directories a rendered configuration serves: "path = ..." values in smb.conf and
+// the leading field of each exports(5) line, with the \040 space escape decoded.
+func exportedPaths(protocol, content string) []string {
+	out := []string{}
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") || strings.HasPrefix(line, "[") {
+			continue
+		}
+		if protocol == "nfs" {
+			if f := strings.Fields(line); len(f) > 0 {
+				out = append(out, strings.ReplaceAll(f[0], `\040`, " "))
+			}
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(k), "path") {
+			out = append(out, strings.TrimSpace(v))
+		}
+	}
+	return out
+}
+
+// pathWithin reports whether p is root itself or below it.
+func pathWithin(p string, roots []string) bool {
+	for _, r := range roots {
+		if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
+// realPath resolves symlinks in the longest existing prefix of p. A component that does not exist yet cannot be
+// escaped through, so the missing suffix is appended to the resolved prefix unchanged.
+func realPath(p string) (string, error) {
+	p = filepath.Clean(p)
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("not an absolute path")
+	}
+	var suffix []string
+	for {
+		real, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			for i := len(suffix) - 1; i >= 0; i-- {
+				real = filepath.Join(real, suffix[i])
+			}
+			return real, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", err
+		}
+		suffix = append(suffix, filepath.Base(p))
+		p = parent
+	}
+}
+
 func applySamba(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error) {
 	var in sharesInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, priv.Errorf(priv.CodeInvalidParams, "invalid request")
 	}
 	if pe := checkManaged(in.Content); pe != nil {
+		return nil, pe
+	}
+	if pe := checkPaths("smb", in.Content, in.Roots); pe != nil {
 		return nil, pe
 	}
 	if err := os.MkdirAll(filepath.Dir(sambaConf), 0o755); err != nil {
@@ -94,6 +203,9 @@ func applyNFS(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error
 		return nil, priv.Errorf(priv.CodeInvalidParams, "invalid request")
 	}
 	if pe := checkManaged(in.Content); pe != nil {
+		return nil, pe
+	}
+	if pe := checkPaths("nfs", in.Content, in.Roots); pe != nil {
 		return nil, pe
 	}
 	dir := filepath.Dir(nfsExports)

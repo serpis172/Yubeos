@@ -230,7 +230,7 @@ func run(args []string, environ []string) int {
 		shareSvc.SeedDemo(ctx)
 	} else {
 		shareSvc = &shares.Service{Store: shares.DB{SQL: database.DB},
-			Applier: shares.PrivApplier{Caller: priv.NewClient(*privSocket)}, Roots: cfg.Files.Roots}
+			Applier: shares.PrivApplier{Caller: priv.NewClient(*privSocket), Roots: cfg.Files.Roots}, Roots: cfg.Files.Roots}
 	}
 
 	// Repo-Papers: deterministic ranking over cached data; --demo uses fixtures so it works offline.
