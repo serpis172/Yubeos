@@ -34,6 +34,16 @@ func CheckCompose(m Manifest, compose []byte) error {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	local := map[string]bool{}
+	for _, n := range names {
+		local[n] = true
+	}
+	// "service:<name>" is resolved inside this file, so the admin can see the target; "container:<name>" is
+	// resolved by docker against every container on the host, including ones the add-on did not ship.
+	inFile := func(ref string) bool {
+		kind, target, ok := strings.Cut(ref, ":")
+		return ok && kind == "service" && local[target]
+	}
 	for _, name := range names {
 		svc, _ := doc.Services[name].(map[string]any)
 		if svc == nil {
@@ -66,6 +76,29 @@ func CheckCompose(m Manifest, compose []byte) error {
 				return refuse("shares the host "+key+" namespace", false, "")
 			}
 		}
+		for _, key := range []string{"network_mode", "ipc", "pid", "userns_mode", "uts", "cgroup"} {
+			if v := str(svc[key]); v != "" && !inFile(v) && (strings.HasPrefix(v, "service:") || strings.HasPrefix(v, "container:")) {
+				return bad("compose service %q takes its %s from %q, which is not a service in this file", name, key, strings.TrimPrefix(strings.TrimPrefix(v, "service:"), "container:"))
+			}
+		}
+		for _, v := range list(svc["volumes_from"]) {
+			if ref := str(v); ref != "" && !local[ref] && !inFile(ref) {
+				return bad("compose service %q takes volumes from %q, which is not a service in this file", name, ref)
+			}
+		}
+		// Each of these widens what the container can reach on the host (kernel parameters, device cgroup rules,
+		// an extra group such as docker or disk), so it needs the privileged declaration the dialog shows.
+		for _, f := range []struct{ key, what string }{
+			{"sysctls", "sets kernel parameters"},
+			{"device_cgroup_rules", "adds device cgroup rules"},
+			{"group_add", "adds supplementary groups"},
+		} {
+			if hasEntries(svc[f.key]) {
+				if err := refuse(f.what, perms.Privileged, "permissions.privileged"); err != nil {
+					return err
+				}
+			}
+		}
 		for _, c := range list(svc["cap_add"]) {
 			if !benignCaps[strings.ToUpper(strings.TrimPrefix(strings.ToUpper(str(c)), "CAP_"))] {
 				if err := refuse("adds the capability "+str(c), perms.Privileged, "permissions.privileged"); err != nil {
@@ -75,7 +108,8 @@ func CheckCompose(m Manifest, compose []byte) error {
 		}
 		for _, o := range list(svc["security_opt"]) {
 			s := strings.ToLower(str(o))
-			if strings.Contains(s, "unconfined") || s == "no-new-privileges:false" || s == "no-new-privileges=false" {
+			if strings.Contains(s, "unconfined") || strings.Contains(s, "label:disable") || strings.Contains(s, "label=disable") ||
+				s == "no-new-privileges:false" || s == "no-new-privileges=false" {
 				if err := refuse("weakens its confinement ("+str(o)+")", perms.Privileged, "permissions.privileged"); err != nil {
 					return err
 				}
@@ -133,6 +167,17 @@ func str(v any) string {
 func list(v any) []any {
 	l, _ := v.([]any)
 	return l
+}
+
+// hasEntries reports a non-empty list or map (sysctls can be written either way).
+func hasEntries(v any) bool {
+	switch x := v.(type) {
+	case []any:
+		return len(x) > 0
+	case map[string]any:
+		return len(x) > 0
+	}
+	return false
 }
 
 // volumeSource returns the host side of a short ("src:dst[:mode]") or long ({type: bind, source: ...}) volume.

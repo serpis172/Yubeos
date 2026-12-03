@@ -31,7 +31,7 @@ function TerminalPageInner() {
   const t = useT();
   const stepUp = useStepUp(); // from a remote address the server asks for a recent second factor first
   const qc = useQueryClient();
-  const skipBlur = useRef(false);
+  const skipBlur = useRef<string | null>(null); // id of the tab whose blur must not commit
   const sessions = useQuery({
     queryKey: ["terminal-sessions"],
     queryFn: ({ signal }) => listTerminalSessions(false, signal),
@@ -117,7 +117,7 @@ function TerminalPageInner() {
               className={styles.tab}
               onSubmit={(e) => {
                 e.preventDefault();
-                skipBlur.current = true;
+                skipBlur.current = s.id;
                 commitRename(s.id, i, (e.currentTarget.elements[0] as HTMLInputElement).value);
               }}
             >
@@ -127,11 +127,11 @@ function TerminalPageInner() {
                 ref={(el) => el?.focus()}
                 defaultValue={label(s, i)}
                 onBlur={(e) => {
-                  if (skipBlur.current) { skipBlur.current = false; return; }
+                  if (skipBlur.current === s.id) { skipBlur.current = null; return; }
                   commitRename(s.id, i, e.target.value);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") { skipBlur.current = true; setRenaming(null); }
+                  if (e.key === "Escape") { skipBlur.current = s.id; setRenaming(null); }
                 }}
               />
             </form>
