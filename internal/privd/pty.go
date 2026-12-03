@@ -125,6 +125,12 @@ func (p *PTY) spawn(ctx context.Context, meta priv.Meta, raw json.RawMessage) (a
 	if euid != 0 && acct.uid != euid {
 		return nil, priv.Errorf(priv.CodeForbidden, "spawning a session for another account requires root")
 	}
+	// /usr/sbin/nologin and /bin/false exist to deny interactive login; a helper that runs as root must not hand
+	// that account a shell just because the daemon asked for one (terminal.shell or a crafted request).
+	if refuseNoLogin(acct.shell, euid) {
+		p.log.Warn("pty: refused, account has no login shell", "user", acct.name, "shell", acct.shell, "actor", meta.Actor, "ip", meta.IP, "reqId", meta.ReqID)
+		return nil, priv.Errorf(priv.CodeForbidden, "account %s has no login shell", acct.name)
+	}
 	shell := req.Shell
 	if shell == "" {
 		shell = acct.shell
@@ -281,6 +287,20 @@ func lookupAccount(name string) (*account, error) {
 		a.home = "/"
 	}
 	return a, nil
+}
+
+// refuseNoLogin reports whether a spawn must be refused because the account's passwd entry denies login while the
+// helper would be starting the shell as a different identity. Without root the helper can only run as itself, so the
+// account already made that choice by running the helper.
+func refuseNoLogin(passwdShell string, euid int) bool {
+	if euid != 0 {
+		return false
+	}
+	switch filepath.Base(passwdShell) {
+	case "nologin", "false":
+		return true
+	}
+	return false
 }
 
 // passwdFields reads the login shell and home directory for uid from /etc/passwd.

@@ -5,11 +5,13 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -153,11 +155,12 @@ func (p *Plans) now() time.Time {
 	return time.Now()
 }
 
-// Put stores a plan, computing its ID from the command and inventory hash.
+// Put stores a plan under a fresh random ID. The ID used to be derived from the command and the inventory hash, which
+// made two identical plans share one ID: the second silently replaced the first, and a planId a client had already
+// shown to the operator could point at a different (later) plan.
 func (p *Plans) Put(plan Plan) Plan {
-	sum := sha256.Sum256([]byte(strings.Join(plan.Command, "\x00") + plan.Hash + fmt.Sprint(plan.CreatedAt.UnixNano())))
-	plan.ID = hex.EncodeToString(sum[:8])
 	plan.CreatedAt = p.now()
+	plan.ID = newPlanID(plan.CreatedAt)
 	p.mu.Lock()
 	p.byID[plan.ID] = plan
 	for id, old := range p.byID { // opportunistic expiry
@@ -167,6 +170,15 @@ func (p *Plans) Put(plan Plan) Plan {
 	}
 	p.mu.Unlock()
 	return plan
+}
+
+// newPlanID returns a random 64-bit id in hex, falling back to the creation time if the system RNG is unavailable.
+func newPlanID(created time.Time) string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(created.UnixNano(), 16)
+	}
+	return hex.EncodeToString(b[:])
 }
 
 // Get returns the plan with id when it is still valid for inventoryHash, WITHOUT consuming it: a failed confirmation

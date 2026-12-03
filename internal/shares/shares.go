@@ -95,12 +95,20 @@ func Validate(s *Share, roots []string) error {
 	if len(s.ValidUsers) > 64 || len(s.ValidGroups) > 64 || len(s.HostsAllow) > 32 {
 		return fmt.Errorf("%w: too many users, groups or hosts", ErrInvalid)
 	}
-	for _, h := range s.HostsAllow {
+	for i, h := range s.HostsAllow {
+		// Brackets are how exportfs and mount.nfs write an IPv6 address on the command line, so people paste them
+		// here. exports(5) forbids them in /etc/exports ("[...]" is a character class there), so the brackets are
+		// stripped once, on input, and the stored value is what gets rendered.
+		h = strings.TrimSpace(h)
+		if len(h) > 1 && h[0] == '[' && h[len(h)-1] == ']' {
+			h = h[1 : len(h)-1]
+		}
 		if net.ParseIP(h) == nil {
 			if _, _, err := net.ParseCIDR(h); err != nil {
-				return fmt.Errorf("%w: %q is not an IP or CIDR", ErrInvalid, h)
+				return fmt.Errorf("%w: %q is not an IP or CIDR", ErrInvalid, s.HostsAllow[i])
 			}
 		}
+		s.HostsAllow[i] = h
 	}
 	if s.Protocol == "nfs" && s.TimeMachine {
 		return fmt.Errorf("%w: time machine is SMB-only", ErrInvalid)
