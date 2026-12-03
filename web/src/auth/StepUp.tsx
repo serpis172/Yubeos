@@ -15,15 +15,21 @@ interface Pending { resolve: () => void; reject: (e: unknown) => void }
 
 export function StepUpProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
+  // Concurrent sensitive calls share ONE dialog: a second setPending would orphan the first caller's promise.
+  const waiting = useRef<Promise<void> | null>(null);
+  const ask = useCallback((): Promise<void> => {
+    waiting.current ??= new Promise<void>((resolve, reject) => setPending({ resolve, reject })).finally(() => { waiting.current = null; });
+    return waiting.current;
+  }, []);
   const run = useCallback<Run>(async (action) => {
     try {
       return await action();
     } catch (e) {
       if (problemCode(e) !== "step-up-required") throw e;
-      await new Promise<void>((resolve, reject) => setPending({ resolve, reject }));
+      await ask();
       return action();
     }
-  }, []);
+  }, [ask]);
   const value = useMemo(() => ({ run }), [run]);
   const close = () => setPending(null);
   return (

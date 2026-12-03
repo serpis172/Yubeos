@@ -144,10 +144,28 @@ func (l *wsLimiter) release(user string) {
 }
 
 func (s *Server) wsOriginPatterns() []string {
-	if s.opts.Demo {
-		return []string{"localhost:*", "127.0.0.1:*", "[::1]:*"}
+	return originPatterns(s.opts.Config.Server.AllowedHosts, s.opts.Demo) // same host is always accepted
+}
+
+// originPatterns turns the allowed hosts into patterns for websocket.Accept, which matches them (path.Match) against
+// the Origin's host INCLUDING the port. Hosts are therefore allowed with and without a port, as the HTTP CSRF check
+// does, and the brackets of an IPv6 literal are escaped (inside a glob "[...]" is a character class).
+func originPatterns(hosts []string, demo bool) []string {
+	if demo {
+		hosts = []string{"localhost", "127.0.0.1", "::1"}
 	}
-	return append([]string(nil), s.opts.Config.Server.AllowedHosts...) // same host is always accepted
+	out := make([]string, 0, 2*len(hosts))
+	for _, h := range hosts {
+		h = strings.TrimSpace(strings.Trim(h, "[]"))
+		if h == "" {
+			continue
+		}
+		if strings.Contains(h, ":") { // IPv6 literal
+			h = `\[` + h + `\]`
+		}
+		out = append(out, h, h+":*")
+	}
+	return out
 }
 
 // metricsWS streams frames {t, v:{key:number}} for the requested series (exact keys or prefix.* patterns), an

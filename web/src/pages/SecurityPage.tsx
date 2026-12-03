@@ -113,8 +113,19 @@ function DevicesCard() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["devices"], queryFn: ({ signal }) => listDevices(signal) });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["devices"] });
+  const [error, setError] = useState("");
+  const revoke = async (id: string) => {
+    setError("");
+    try { await revokeDevice(id); refresh(); } catch (e) { setError(authErrorMessage(e)); }
+  };
+  const revokeAll = async () => {
+    if (!window.confirm(t("sec.revokeAllConfirm"))) return;
+    setError("");
+    try { await revokeAllDevices(); window.location.assign("/"); } catch (e) { setError(authErrorMessage(e)); }
+  };
   return (
     <Card title={t("sec.devices")} hint={t("sec.devicesHint")}>
+      {error && <p className={styles.error} role="alert">{error}</p>}
       {q.isPending && <p className={styles.hint}>{t("sec.loading")}</p>}
       {q.isError && <p className={styles.error}>{t("sec.loadFailed")}</p>}
       {q.data && (
@@ -127,13 +138,13 @@ function DevicesCard() {
                   {d.kind === "session" ? t("sec.kindSession") : t("sec.kindTrusted")}{d.lastIp ? ` · ${d.lastIp}` : ""} · {fmt(d.lastUsedAt)}{d.expiresAt ? ` · ${t("sec.expires", { date: fmt(d.expiresAt) })}` : ""}
                 </span>
               </div>
-              {!d.current && <button type="button" className={styles.danger} onClick={() => void revokeDevice(d.id).then(refresh)}>{t("sec.revoke")}</button>}
+              {!d.current && <button type="button" className={styles.danger} onClick={() => void revoke(d.id)}>{t("sec.revoke")}</button>}
             </li>
           ))}
         </ul>
       )}
       <div className={styles.row}>
-        <button type="button" className={styles.danger} onClick={() => void revokeAllDevices().finally(() => window.location.assign("/"))}>{t("sec.revokeAll")}</button>
+        <button type="button" className={styles.danger} onClick={() => void revokeAll()}>{t("sec.revokeAll")}</button>
       </div>
     </Card>
   );

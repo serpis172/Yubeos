@@ -29,6 +29,9 @@ function readTheme(styles: CSSStyleDeclaration): ITheme {
   return theme;
 }
 
+/** About 40 s of backoff (0.5 s doubling up to 8 s) before a session that once worked is declared ended. */
+const MAX_RECONNECTS = 8;
+
 /**
  * One xterm.js instance bound to one session. Reconnects with backoff and resets the terminal on the replay
  * frame, so a reload/network blip never duplicates output (the server keeps a 1 MiB ring buffer).
@@ -111,8 +114,11 @@ export function TerminalView({ id, onState, onExit }: Props) {
       socket.onclose = () => {
         window.clearInterval(pingTimer);
         if (disposed || exited) return;
-        if (!everOpened && retry >= 3) {
+        // Consecutive failures only (retry resets on open): a session that is gone on the server (closed from another
+        // tab, reaped when idle) must end here instead of "reconnecting" forever.
+        if (retry >= (everOpened ? MAX_RECONNECTS : 3)) {
           cb.current.onState("ended");
+          cb.current.onExit(); // refresh the session list: the tab shows as ended / disappears
           return;
         }
         cb.current.onState("reconnecting");

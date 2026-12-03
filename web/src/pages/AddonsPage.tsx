@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAddons } from "../addons/useAddons";
+import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useT, type Key } from "../i18n";
 import { Icon } from "../shell/Icon";
 import { ApiError, addonAction, getAddonCatalog, removeAddon } from "../lib/api";
@@ -8,7 +9,18 @@ import styles from "./Page.module.css";
 
 /** Lists installed add-ons. "Open" is a plain link to a different origin in a new tab (ADR-0018): no add-on HTML is ever served from Yubeos' origin. */
 export function AddonsPage() {
+  return (
+    <StepUpProvider>
+      <AddonsPageInner />
+    </StepUpProvider>
+  );
+}
+
+const cancelled = (e: unknown): boolean => e instanceof Error && e.message === "cancelled";
+
+function AddonsPageInner() {
   const t = useT();
+  const stepUp = useStepUp(); // add-on actions need a recent second factor (server: step-up-required)
   const q = useAddons();
   const qc = useQueryClient();
   const catalog = useQuery({ queryKey: ["addon-catalog"], queryFn: ({ signal }) => getAddonCatalog(signal) });
@@ -20,18 +32,18 @@ export function AddonsPage() {
   const items = q.data?.items ?? [];
   const run = async (id: string, fn: () => Promise<unknown>) => {
     setBusy(id); setError("");
-    try { await fn(); await qc.invalidateQueries(); } catch (e) { setError(e instanceof ApiError ? e.message : t("addons.actionFailed")); }
+    try { await fn(); await qc.invalidateQueries(); } catch (e) { if (!cancelled(e)) setError(e instanceof ApiError ? e.message : t("addons.actionFailed")); }
     finally { setBusy(""); }
   };
-  const act = (id: string, action: string) => void run(id, () => addonAction(id, action));
+  const act = (id: string, action: string) => void run(id, () => stepUp(() => addonAction(id, action)));
   // A 422 "permissions" answer means the manifest declares capabilities: confirm, then retry with consent.
   const install = async (id: string) => {
     setBusy(id); setError("");
-    try { await addonAction(id, "install"); }
+    try { await stepUp(() => addonAction(id, "install")); }
     catch (e) {
       if (e instanceof ApiError && e.status === 422 && window.confirm(t("addons.permissions", { list: e.message }))) {
-        try { await addonAction(id, "install", {}, true); } catch (e2) { setError(e2 instanceof ApiError ? e2.message : t("addons.actionFailed")); }
-      } else {
+        try { await stepUp(() => addonAction(id, "install", {}, true)); } catch (e2) { if (!cancelled(e2)) setError(e2 instanceof ApiError ? e2.message : t("addons.actionFailed")); }
+      } else if (!cancelled(e)) {
         setError(e instanceof ApiError ? e.message : t("addons.actionFailed"));
       }
     } finally { setBusy(""); await qc.invalidateQueries(); }
@@ -79,7 +91,7 @@ export function AddonsPage() {
               disabled={busy === a.id}
               onClick={() => {
                 if (window.confirm(t("addons.removeConfirm", { name: a.name }))) {
-                  void run(a.id, () => removeAddon(a.id, !!deleteData[a.id]));
+                  void run(a.id, () => stepUp(() => removeAddon(a.id, !!deleteData[a.id])));
                 }
               }}
             >

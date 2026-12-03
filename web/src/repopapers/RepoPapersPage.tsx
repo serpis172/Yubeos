@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { getPapers, getRepos, getTopics, refreshRepoPapers, setRepoState } from "../lib/api";
+import { ApiError, getPapers, getRepos, getTopics, refreshRepoPapers, setRepoState } from "../lib/api";
 import styles from "../pages/Page.module.css";
 
 const WINDOWS = ["7d", "30d", "90d", "180d"] as const;
@@ -11,19 +11,21 @@ export function RepoPapersPage() {
   const t = useT();
   const qc = useQueryClient();
   const [tab, setTab] = useState<"repos" | "papers">("repos");
-  const [window, setWindow] = useState<string>("7d");
+  const [period, setPeriod] = useState<string>("7d");
   const [topic, setTopic] = useState("");
   const [state, setState] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   useEffect(() => { document.title = `${t("rp.title")} · Yubeos`; }, [t]);
 
   const topics = useQuery({ queryKey: ["rp-topics"], queryFn: ({ signal }) => getTopics(signal) });
   const repos = useQuery({
-    queryKey: ["rp-repos", window, topic], queryFn: ({ signal }) => getRepos(window, topic, "trending", signal),
+    queryKey: ["rp-repos", period, topic], queryFn: ({ signal }) => getRepos(period, topic, "trending", signal),
     enabled: tab === "repos",
   });
   const papers = useQuery({
-    queryKey: ["rp-papers", window, topic], queryFn: ({ signal }) => getPapers(window, topic, "hot", signal),
+    queryKey: ["rp-papers", period, topic], queryFn: ({ signal }) => getPapers(period, topic, "hot", signal),
     enabled: tab === "papers",
   });
 
@@ -33,13 +35,24 @@ export function RepoPapersPage() {
   }, [tab, repos.data, papers.data]);
 
   const mark = async (id: string, next: "saved" | "hidden" | "read" | "") => {
-    await setRepoState(id, next);
-    setState((cur) => ({ ...cur, [id]: next }));
+    setError("");
+    try {
+      await setRepoState(id, next);
+      setState((cur) => ({ ...cur, [id]: next }));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("rp.actionFailed"));
+    }
   };
   const refresh = async () => {
-    await refreshRepoPapers();
-    void qc.invalidateQueries({ queryKey: ["rp-repos"] });
-    void qc.invalidateQueries({ queryKey: ["rp-papers"] });
+    setBusy(true); setError("");
+    try {
+      const res = await refreshRepoPapers();
+      if (!res.ok) setError(t("rp.refreshFailed", { error: res.error ?? "" }));
+      void qc.invalidateQueries({ queryKey: ["rp-repos"] });
+      void qc.invalidateQueries({ queryKey: ["rp-papers"] });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("rp.refreshFailed", { error: "" }));
+    } finally { setBusy(false); }
   };
 
   const hidden = (id: string) => state[id] === "hidden";
@@ -58,13 +71,15 @@ export function RepoPapersPage() {
           {t("rp.papers")}
         </button>
         <span className={styles.grow} />
-        <button className={styles.secondary} onClick={() => void refresh()}>{t("rp.window")} ↻</button>
+        <button className={styles.secondary} disabled={busy} onClick={() => void refresh()}>{busy ? t("rp.refreshing") : `${t("rp.refresh")} ↻`}</button>
       </div>
 
       <div className={styles.row}>
-        {WINDOWS.map((w) => (
-          <button key={w} className={window === w ? styles.button : styles.secondary} onClick={() => setWindow(w)}>{w}</button>
-        ))}
+        <div className={styles.row} role="group" aria-label={t("rp.window")}>
+          {WINDOWS.map((w) => (
+            <button key={w} className={period === w ? styles.button : styles.secondary} aria-pressed={period === w} onClick={() => setPeriod(w)}>{w}</button>
+          ))}
+        </div>
         <label>{t("rp.topic")}
           <select value={topic} onChange={(e) => setTopic(e.target.value)}>
             <option value="">{t("rp.allTopics")}</option>
@@ -73,6 +88,7 @@ export function RepoPapersPage() {
         </label>
       </div>
 
+      {error && <p className={styles.error} role="alert">{error}</p>}
       {list.isPending && <div className={styles.card} aria-busy="true">{t("rp.loading")}</div>}
       {list.isError && <p className={styles.error} role="alert">{t("rp.loadFailed")}</p>}
       {updated && <p className={styles.muted}>{t("rp.updated", { when: new Date(updated).toLocaleString() })}</p>}
@@ -88,7 +104,7 @@ export function RepoPapersPage() {
               <span className={styles.muted}>{r.description}</span>
               <span className={styles.muted}>
                 {r.language ? `${r.language} · ` : ""}★ {r.stars}
-                {Number(r.deltaStars ?? 0) > 0 ? ` · ${t("rp.starsDelta", { delta: r.deltaStars ?? 0, window })}` : ""}
+                {Number(r.deltaStars ?? 0) > 0 ? ` · ${t("rp.starsDelta", { delta: r.deltaStars ?? 0, window: period })}` : ""}
                 {r.estimated ? ` · ${t("rp.estimated")}` : ""}
                 {r.license ? ` · ${r.license}` : ""}
               </span>

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, createTerminalSession, killTerminalSession, listTerminalSessions, type TerminalSession } from "../lib/api";
+import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useT } from "../i18n";
 import { TerminalView, type ConnState } from "./TerminalView";
 import styles from "./TerminalPage.module.css";
@@ -17,8 +18,20 @@ const stateKey: Record<ConnState, "terminal.connecting" | "terminal.live" | "ter
 };
 
 export function TerminalPage() {
+  return (
+    <StepUpProvider>
+      <TerminalPageInner />
+    </StepUpProvider>
+  );
+}
+
+const cancelled = (e: unknown): boolean => e instanceof Error && e.message === "cancelled";
+
+function TerminalPageInner() {
   const t = useT();
+  const stepUp = useStepUp(); // from a remote address the server asks for a recent second factor first
   const qc = useQueryClient();
+  const skipBlur = useRef(false);
   const sessions = useQuery({
     queryKey: ["terminal-sessions"],
     queryFn: ({ signal }) => listTerminalSessions(false, signal),
@@ -42,7 +55,7 @@ export function TerminalPage() {
   }, [items, active]);
 
   const create = useMutation({
-    mutationFn: () => createTerminalSession(COLS, ROWS),
+    mutationFn: () => stepUp(() => createTerminalSession(COLS, ROWS)),
     onSuccess: (session) => {
       setActive(session.id);
       void qc.invalidateQueries({ queryKey: ["terminal-sessions"] });
@@ -50,7 +63,7 @@ export function TerminalPage() {
   });
 
   const kill = useMutation({
-    mutationFn: (id: string) => killTerminalSession(id),
+    mutationFn: (id: string) => stepUp(() => killTerminalSession(id)),
     onSuccess: (_data, id) => {
       setNames((prev) => {
         const next = { ...prev };
@@ -62,6 +75,14 @@ export function TerminalPage() {
     },
   });
 
+  // Enter and blur both commit, Escape cancels: unmounting the focused input may or may not fire blur (browser
+  // dependent), so the outcome must not depend on it.
+  const commitRename = (id: string, index: number, raw: string) => {
+    const name = raw.trim();
+    setNames((n) => ({ ...n, [id]: name || `${t("terminal.tab")} ${index + 1}` }));
+    setRenaming(null);
+  };
+
   const handleState = useCallback((state: ConnState) => setConn(state), []);
   const handleExit = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["terminal-sessions"] });
@@ -69,7 +90,7 @@ export function TerminalPage() {
 
   const current = items.find((s) => s.id === active) ?? null;
   const label = (s: TerminalSession, i: number) => names[s.id] ?? `${t("terminal.tab")} ${i + 1}`;
-  const createError = create.error instanceof ApiError ? create.error.message : create.error ? t("terminal.createFailed") : "";
+  const createError = create.error && !cancelled(create.error) ? (create.error instanceof ApiError ? create.error.message : t("terminal.createFailed")) : "";
 
   return (
     <div className={styles.page}>
@@ -96,7 +117,8 @@ export function TerminalPage() {
               className={styles.tab}
               onSubmit={(e) => {
                 e.preventDefault();
-                setRenaming(null);
+                skipBlur.current = true;
+                commitRename(s.id, i, (e.currentTarget.elements[0] as HTMLInputElement).value);
               }}
             >
               <input
@@ -105,12 +127,11 @@ export function TerminalPage() {
                 ref={(el) => el?.focus()}
                 defaultValue={label(s, i)}
                 onBlur={(e) => {
-                  const name = e.target.value.trim();
-                  setNames((n) => ({ ...n, [s.id]: name || `${t("terminal.tab")} ${i + 1}` }));
-                  setRenaming(null);
+                  if (skipBlur.current) { skipBlur.current = false; return; }
+                  commitRename(s.id, i, e.target.value);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") setRenaming(null);
+                  if (e.key === "Escape") { skipBlur.current = true; setRenaming(null); }
                 }}
               />
             </form>

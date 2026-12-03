@@ -76,10 +76,10 @@ func (s SysFS) Disks(ctx context.Context) ([]Disk, error) {
 				}
 			}
 		}
-		d.Mountpoints = mounts[d.Device]
-		if d.Mountpoints == nil {
-			d.Mountpoints = []string{}
-		}
+		// Mounts of the disk, of its partitions and of anything stacked on them (LVM, LUKS, md): a disk that carries
+		// the root filesystem through a mapper device must never look free.
+		d.Mountpoints = appendUnique([]string{}, mounts[d.Device]...)
+		d.Mountpoints = appendUnique(d.Mountpoints, s.holderMounts(dev, mounts, 0)...)
 		for _, mp := range d.Mountpoints {
 			if mp == "/" || mp == "/boot" || mp == "/boot/efi" || mp == "/usr" {
 				d.Boot = true
@@ -128,15 +128,90 @@ func (s SysFS) mounts() map[string][]string {
 		mp := strings.ReplaceAll(fields[1], `\040`, " ")
 		out[dev] = append(out[dev], mp)
 		// partition mount → attribute to the whole disk too
-		base := dev
-		for len(base) > 0 && (base[len(base)-1] >= '0' && base[len(base)-1] <= '9') {
-			base = base[:len(base)-1]
-		}
-		if base != dev && base != "" {
+		if base := wholeDisk(dev); base != dev {
 			out[base] = append(out[base], mp)
 		}
 	}
 	return out
+}
+
+// wholeDisk maps a partition node to its disk: /dev/sda3 → /dev/sda, /dev/nvme0n1p2 → /dev/nvme0n1,
+// /dev/mmcblk0p1 → /dev/mmcblk0. Anything that is not a partition (including nvme0n1 itself and /dev/mapper/*)
+// is returned unchanged.
+func wholeDisk(dev string) string {
+	name, ok := strings.CutPrefix(dev, "/dev/")
+	if !ok || strings.Contains(name, "/") {
+		return dev
+	}
+	i := len(name)
+	for i > 0 && name[i-1] >= '0' && name[i-1] <= '9' {
+		i--
+	}
+	if i == len(name) || i == 0 {
+		return dev // no trailing number
+	}
+	// nvme0n1p2, mmcblk0p1: the partition number follows a "p" that itself follows a digit
+	if i >= 2 && name[i-1] == 'p' && name[i-2] >= '0' && name[i-2] <= '9' {
+		return "/dev/" + name[:i-1]
+	}
+	if strings.HasPrefix(name, "nvme") || strings.HasPrefix(name, "mmcblk") {
+		return dev // nvme0n1, mmcblk0: the trailing number belongs to the disk name
+	}
+	return "/dev/" + name[:i]
+}
+
+// holderMounts lists the mount points of devices stacked on a disk or on one of its partitions (device-mapper,
+// md), following /sys/block/<dev>/**/holders. A holder that is not mounted (an LVM physical volume, a LUKS or
+// RAID member) is still reported, as "holder:<name>", so the disk is not offered as free.
+func (s SysFS) holderMounts(dev string, mounts map[string][]string, depth int) []string {
+	if depth > 4 {
+		return nil
+	}
+	dirs := []string{dev}
+	if parts, err := os.ReadDir(dev); err == nil {
+		for _, p := range parts {
+			if _, err := os.Stat(filepath.Join(dev, p.Name(), "partition")); err == nil {
+				dirs = append(dirs, filepath.Join(dev, p.Name()))
+			}
+		}
+	}
+	var out []string
+	for _, dir := range dirs {
+		holders, err := os.ReadDir(filepath.Join(dir, "holders"))
+		if err != nil {
+			continue
+		}
+		for _, h := range holders {
+			name := h.Name()
+			hdev := filepath.Join(s.sysRoot(), "block", name)
+			found := append([]string{}, mounts["/dev/"+name]...)
+			if dm := readText(filepath.Join(hdev, "dm", "name")); dm != "" {
+				found = append(found, mounts["/dev/mapper/"+dm]...)
+			}
+			found = append(found, s.holderMounts(hdev, mounts, depth+1)...)
+			if len(found) == 0 {
+				found = []string{"holder:" + name}
+			}
+			out = appendUnique(out, found...)
+		}
+	}
+	return out
+}
+
+func appendUnique(dst []string, add ...string) []string {
+	for _, a := range add {
+		dup := false
+		for _, d := range dst {
+			if d == a {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			dst = append(dst, a)
+		}
+	}
+	return dst
 }
 
 func (s SysFS) byID() map[string]string {

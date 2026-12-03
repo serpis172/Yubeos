@@ -60,7 +60,7 @@ export function Shell() {
     <div className={styles.shell}>
       <a className={styles.skip} href="#main">{t("shell.skip")}</a>
 
-      <nav id="main-nav" aria-label="Main" className={`${styles.sidebar} ${menuOpen ? styles.sidebarOpen : ""}`}>
+      <nav id="main-nav" aria-label={t("shell.mainNav")} className={`${styles.sidebar} ${menuOpen ? styles.sidebarOpen : ""}`}>
         <div className={styles.brand}>
           <span className={styles.logo} aria-hidden="true">Y</span>
           Yubeos

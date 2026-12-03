@@ -68,6 +68,9 @@ func (m *Manager) Install(ctx context.Context, entry CatalogEntry, values map[st
 	if manifest.NeedsApproval(acceptRisky) {
 		return Manifest{}, bad("this add-on requests privileged, docker.socket, host network or device access: confirm the permissions explicitly")
 	}
+	if err := CheckCompose(manifest, compose); err != nil {
+		return Manifest{}, err
+	}
 	override, err := RenderOverride(manifest, compose)
 	if err != nil {
 		return Manifest{}, err

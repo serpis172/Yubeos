@@ -70,13 +70,18 @@ export function FilesPage() {
         await uploadFile(root, path, f.name, f, false);
       } catch (e) {
         if (e instanceof ApiError && e.status === 409 && window.confirm(t("files.overwrite"))) {
-          await uploadFile(root, path, f.name, f, true);
+          try { await uploadFile(root, path, f.name, f, true); } catch (e2) { setError(e2 instanceof ApiError ? e2.message : t("files.actionFailed")); }
         } else {
           setError(e instanceof ApiError ? e.message : t("files.actionFailed"));
         }
       }
     }
     refresh();
+  };
+  const archive = async () => {
+    setBusy(true); setError("");
+    try { await downloadArchive(root, selected); } catch (e) { setError(e instanceof ApiError ? e.message : t("files.actionFailed")); }
+    finally { setBusy(false); }
   };
   const toggle = (p: string) => setSelected((s) => (s.includes(p) ? s.filter((x) => x !== p) : [...s, p]));
 
@@ -107,7 +112,7 @@ export function FilesPage() {
           {t("files.upload")}
           <input type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ""; }} />
         </label>
-        <button className={styles.button} disabled={!selected.length} onClick={() => void downloadArchive(root, selected)}>
+        <button className={styles.button} disabled={!selected.length} onClick={() => void archive()}>
           {t("files.archive")}
         </button>
         {path !== "." && (

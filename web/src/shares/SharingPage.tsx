@@ -15,6 +15,7 @@ export function SharingPage() {
   const [protocol, setProtocol] = useState<"smb" | "nfs">("smb");
   const [readOnly, setReadOnly] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { document.title = `${t("sharing.title")} · Yubeos`; }, [t]);
@@ -34,9 +35,14 @@ export function SharingPage() {
     } catch (e) { setError(e instanceof ApiError ? e.message : t("sharing.loadFailed")); }
     finally { setBusy(false); }
   };
+  const remove = async (s: Share) => {
+    if (!window.confirm(t("sharing.deleteConfirm", { name: s.name }))) return;
+    setError("");
+    try { await deleteShare(s.id ?? ""); refresh(); } catch (e) { setError(e instanceof ApiError ? e.message : t("sharing.loadFailed")); }
+  };
   const apply = async () => {
-    setBusy(true); setError("");
-    try { await applyShares(); refresh(); } catch (e) { setError(e instanceof ApiError ? e.message : t("sharing.loadFailed")); }
+    setBusy(true); setError(""); setNotice("");
+    try { await applyShares(); setNotice(t("sharing.applied")); refresh(); } catch (e) { setError(e instanceof ApiError ? e.message : t("sharing.loadFailed")); }
     finally { setBusy(false); }
   };
 
@@ -65,7 +71,9 @@ export function SharingPage() {
       )}
 
       {error && <p className={styles.error} role="alert">{error}</p>}
+      {notice && <p className={styles.notice} role="status">{notice}</p>}
       {shares.isError && <p className={styles.error} role="alert">{t("sharing.loadFailed")}</p>}
+      {shares.isPending && <div className={styles.card} aria-busy="true">{t("sharing.loading")}</div>}
       {shares.data?.items.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("sharing.empty")}</p></div>}
 
       <ul className={styles.list}>
@@ -75,10 +83,7 @@ export function SharingPage() {
               <strong>{s.name}</strong>
               <span className={styles.muted}>{s.protocol.toUpperCase()} · {s.path}{s.readOnly ? " · " + t("sharing.readOnly") : ""}</span>
             </div>
-            <button
-              className={styles.link}
-              onClick={() => void deleteShare(s.id ?? "").then(refresh).catch(() => setError(t("sharing.loadFailed")))}
-            >
+            <button className={styles.link} aria-label={`${t("sharing.delete")}: ${s.name}`} onClick={() => void remove(s)}>
               {t("sharing.delete")}
             </button>
           </li>

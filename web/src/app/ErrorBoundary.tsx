@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { t } from "../i18n";
 
 interface State { error: Error | null }
 
@@ -18,10 +19,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     if (!this.state.error) return this.props.children;
     return (
       <div role="alert" style={{ maxWidth: "40rem", margin: "4rem auto", padding: "0 1rem" }}>
-        <h1>Something went wrong</h1>
-        <p>The interface hit an unexpected error. Your data on the server is not affected.</p>
+        <h1>{t("crash.title")}</h1>
+        <p>{t("crash.body")}</p>
         <pre style={{ whiteSpace: "pre-wrap", opacity: 0.8 }}>{this.state.error.message}</pre>
-        <button type="button" onClick={() => window.location.reload()}>Reload</button>
+        <button type="button" onClick={() => window.location.reload()}>{t("crash.reload")}</button>
       </div>
     );
   }

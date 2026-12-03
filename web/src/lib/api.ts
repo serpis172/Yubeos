@@ -233,8 +233,11 @@ export async function downloadArchive(root: string, paths: string[]): Promise<vo
   const a = document.createElement("a");
   a.href = url;
   a.download = "yubeos-archive.zip";
+  a.hidden = true;
+  document.body.appendChild(a); // Firefox ignores a click on a detached link
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000); // revoking at once can cancel the download in Safari/Firefox
 }
 
 // ---- disk manager (Phase 5) ------------------------------------------------------------------------------------

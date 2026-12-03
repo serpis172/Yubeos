@@ -19,10 +19,12 @@ import (
 
 const (
 	sambaConf   = "/etc/samba/yubeos.conf"
-	nfsExports  = "/etc/exports.d/yubeos.exports"
 	maxConfSize = 256 << 10
 	managedHead = "# Managed by Yubeos"
 )
+
+// nfsExports is a variable only so tests can point it at a temporary directory.
+var nfsExports = "/etc/exports.d/yubeos.exports"
 
 // RegisterShares adds the Phase 6 sharing methods. The daemon never writes /etc itself: it sends the rendered file
 // here, where Samba's own parser validates it before the live configuration is replaced.
@@ -161,6 +163,9 @@ func applySamba(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, err
 	if pe := checkManaged(in.Content); pe != nil {
 		return nil, pe
 	}
+	if pe := checkSambaContent(in.Content); pe != nil {
+		return nil, pe
+	}
 	if pe := checkPaths("smb", in.Content, in.Roots); pe != nil {
 		return nil, pe
 	}
@@ -205,38 +210,56 @@ func applyNFS(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error
 	if pe := checkManaged(in.Content); pe != nil {
 		return nil, pe
 	}
+	if pe := checkExportsContent(in.Content); pe != nil {
+		return nil, pe
+	}
 	if pe := checkPaths("nfs", in.Content, in.Roots); pe != nil {
 		return nil, pe
 	}
-	dir := filepath.Dir(nfsExports)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(nfsExports), 0o755); err != nil {
 		return nil, priv.Errorf(priv.CodeUnavailable, "NFS not installed: %v", err)
 	}
-	tmp, err := os.CreateTemp(dir, ".yubeos-*.exports")
-	if err != nil {
-		return nil, priv.Errorf(priv.CodeInternal, "cannot write exports: %v", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := tmp.WriteString(in.Content); err != nil {
-		tmp.Close()
-		return nil, priv.Errorf(priv.CodeInternal, "cannot write exports: %v", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return nil, priv.Errorf(priv.CodeInternal, "%v", err)
-	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
-		return nil, priv.Errorf(priv.CodeInternal, "%v", err)
-	}
-	if err := os.Rename(tmpName, nfsExports); err != nil {
+	prev, prevErr := os.ReadFile(nfsExports) // kept to roll back: exportfs is the only validator NFS has
+	if err := writeAtomic(nfsExports, in.Content); err != nil {
 		return nil, priv.Errorf(priv.CodeInternal, "cannot install exports: %v", err)
 	}
 	rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	if out, err := exec.CommandContext(rctx, "exportfs", "-ra").CombinedOutput(); err != nil {
+		// Do not leave a rejected file behind: it would break the next exportfs / nfs-server reload as well.
+		if prevErr == nil {
+			_ = writeAtomic(nfsExports, string(prev))
+		} else {
+			_ = os.Remove(nfsExports)
+		}
+		bctx, bcancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer bcancel()
+		_ = exec.CommandContext(bctx, "exportfs", "-ra").Run()
 		return nil, priv.Errorf(priv.CodeInvalidParams, "exportfs rejected the exports: %s", strings.TrimSpace(string(out)))
 	}
 	return map[string]string{"hash": hashFile(nfsExports)}, nil
+}
+
+// writeAtomic replaces path with content (mode 0644) through a temporary file in the same directory.
+func writeAtomic(path, content string) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".yubeos-*.tmp")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer os.Remove(name) // no-op after a successful rename
+	if _, err := tmp.WriteString(content); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
 }
 
 func sharesStatus(context.Context, priv.Meta, json.RawMessage) (any, error) {
