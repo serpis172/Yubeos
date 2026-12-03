@@ -136,6 +136,9 @@ type Plan struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// inventory hash: the plan is only valid while the disks have not changed.
 	Hash string `json:"-"`
+	// Spec is the validated intent the plan was built from. It stays server-side so the privileged helper can
+	// rebuild the command instead of trusting an argv that crossed the API.
+	Spec *PoolSpec `json:"-"`
 }
 
 // Plans keeps short-lived dry-run plans (5 minutes, bound to the inventory hash).
@@ -297,7 +300,8 @@ func BuildPlan(spec PoolSpec, disks []Disk, inventoryHash string) Plan {
 		}
 	}
 	command := append([]string{"zpool"}, args...)
-	return Plan{PoolName: spec.Name, Command: command, Topology: fmt.Sprintf("%s × %d", spec.Layout, len(spec.Disks)), Warnings: warnings, Hash: inventoryHash}
+	intent := spec
+	return Plan{PoolName: spec.Name, Command: command, Topology: fmt.Sprintf("%s × %d", spec.Layout, len(spec.Disks)), Warnings: warnings, Hash: inventoryHash, Spec: &intent}
 }
 
 func findDisk(disks []Disk, id string) *Disk {

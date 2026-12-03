@@ -357,6 +357,16 @@ func TestPasswordChangeOverHTTP(t *testing.T) {
 	w, m := f.login("bob", flowPW)
 	ck := cookieOf(w).Value
 	hdr := []reqOpt{withCookie(ck), withCSRF(m.CSRF)}
+	// TD-019: the current password is no longer enough on its own, a recent step-up is required.
+	if w := f.do("PUT", "/api/v1/auth/password", map[string]string{"currentPassword": flowPW, "newPassword": "a-brand-new-password"}, hdr...); w.Code != 403 || problemType(t, w) != "step-up-required" {
+		t.Fatalf("change without step-up: %d %s", w.Code, w.Body)
+	}
+	b := decode[struct {
+		ChallengeID string `json:"challengeId"`
+	}](t, f.do("POST", "/api/v1/auth/stepup/begin", nil, hdr...))
+	if w := f.do("POST", "/api/v1/auth/stepup", map[string]any{"challengeId": b.ChallengeID, "method": "password", "password": flowPW}, hdr...); w.Code != 204 {
+		t.Fatalf("step-up: %d %s", w.Code, w.Body)
+	}
 	if w := f.do("PUT", "/api/v1/auth/password", map[string]string{"currentPassword": "not-it-at-all-1", "newPassword": "a-brand-new-password"}, hdr...); w.Code != 403 || problemType(t, w) != "wrong-password" {
 		t.Fatalf("wrong current: %d %s", w.Code, w.Body)
 	}

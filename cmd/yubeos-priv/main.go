@@ -90,6 +90,7 @@ func run(args []string) int {
 	privd.RegisterSystem(srv)
 	privd.RegisterCompose(srv) // read-only add-on discovery
 	privd.RegisterShares(srv)  // Phase 6: validated Samba/NFS configuration
+	privd.RegisterStorage(srv) // zpool create/scrub/destroy: the daemon cannot open /dev/zfs
 	privd.RegisterVMs(srv)     // Virtual Machines: libvirt/QEMU domains and their disks
 	hw.Register(srv, "/sys")   // rapl.read: CPU/package power (root-only sysfs)
 	credstore.Register(srv, store)

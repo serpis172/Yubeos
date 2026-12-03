@@ -15,6 +15,9 @@ type Service struct {
 	B     Backend
 	Meta  MetaStore
 	Plans *Plans
+	// Writes is the privileged executor for the mutating pool commands. When nil (demo, tests) the backend runs
+	// them itself; the packaged daemon sets it because it cannot open /dev/zfs.
+	Writes PoolWriter
 }
 
 // Capabilities reports what the backend supports.
@@ -192,7 +195,12 @@ func (s *Service) CreatePool(ctx context.Context, planID, typedName string) (Pla
 	if typedName == "" || typedName != plan.PoolName {
 		return Plan{}, fmt.Errorf("%w: type the pool name to confirm", ErrInvalid)
 	}
-	if err := s.B.Create(ctx, plan); err != nil {
+	if s.Writes != nil {
+		err = s.Writes.Create(ctx, plan)
+	} else {
+		err = s.B.Create(ctx, plan)
+	}
+	if err != nil {
 		return Plan{}, err
 	}
 	s.Plans.Delete(plan.ID)
@@ -204,6 +212,9 @@ func (s *Service) Scrub(ctx context.Context, pool, op string) error {
 	if s.B == nil {
 		return ErrNotSupported
 	}
+	if s.Writes != nil {
+		return s.Writes.Scrub(ctx, pool, op)
+	}
 	return s.B.Scrub(ctx, pool, op)
 }
 
@@ -214,6 +225,9 @@ func (s *Service) DestroyPool(ctx context.Context, pool, typedName string) error
 	}
 	if typedName != pool {
 		return fmt.Errorf("%w: type the pool name to confirm", ErrInvalid)
+	}
+	if s.Writes != nil {
+		return s.Writes.Destroy(ctx, pool)
 	}
 	return s.B.Destroy(ctx, pool)
 }

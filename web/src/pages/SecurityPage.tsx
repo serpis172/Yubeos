@@ -153,6 +153,7 @@ function DevicesCard() {
 function PasswordCard() {
   const t = useT();
   const uid = useId();
+  const stepUp = useStepUp();
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -166,7 +167,8 @@ function PasswordCard() {
     setBusy(true);
     setMsg(null);
     try {
-      await changePassword(cur, next);
+      // TD-019: a second factor, when enrolled, must confirm the change (the server asks for step-up).
+      await stepUp(() => changePassword(cur, next));
       setMsg({ ok: true, text: t("sec.passwordChanged") });
       setCur(""); setNext(""); setAgain("");
     } catch (err) {

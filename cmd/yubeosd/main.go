@@ -209,9 +209,10 @@ func run(args []string, environ []string) int {
 		runner := storage.ExecRunner{}
 		sysfs := storage.SysFS{SMART: runner}
 		storageSvc = &storage.Service{
-			B:     storage.ZFS{Run: runner, DisksFn: sysfs.Disks},
-			Meta:  storage.MetaDB{SQL: database.DB},
-			Plans: storage.NewPlans(),
+			B:      storage.ZFS{Run: runner, DisksFn: sysfs.Disks},
+			Writes: &storage.PrivilegedZFS{Caller: priv.NewClient(*privSocket)}, // zpool needs root: /dev/zfs
+			Meta:   storage.MetaDB{SQL: database.DB},
+			Plans:  storage.NewPlans(),
 		}
 	}
 

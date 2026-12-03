@@ -29,7 +29,9 @@ func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/auth/setup", s.setup)
 	mux.Handle("POST /api/v1/auth/logout", s.require(RoleUser, s.logout, allowEnrollment()))
 	mux.Handle("GET /api/v1/auth/me", s.require(RoleUser, s.me, allowEnrollment()))
-	mux.Handle("PUT /api/v1/auth/password", s.require(RoleUser, s.changePassword, allowEnrollment()))
+	// Changing the password requires a fresh second factor when one exists (TD-019): the current password alone was
+	// not proof the person at the keyboard is the operator.
+	mux.Handle("PUT /api/v1/auth/password", s.require(RoleUser, s.changePassword, allowEnrollment(), stepUp()))
 	mux.Handle("GET /api/v1/auth/devices", s.require(RoleUser, s.listDevices, allowEnrollment()))
 	mux.Handle("DELETE /api/v1/auth/devices/{id}", s.require(RoleUser, s.revokeDevice, allowEnrollment()))
 	mux.Handle("POST /api/v1/auth/devices:revokeAll", s.require(RoleUser, s.revokeAll, allowEnrollment()))
