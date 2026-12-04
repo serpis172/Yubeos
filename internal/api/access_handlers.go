@@ -21,6 +21,8 @@ func (s *Server) registerAccessRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/access/groups/{name}/members/{user}", s.require(RoleAdmin, s.accessRemoveMember, stepUp()))
 	mux.Handle("PUT /api/v1/access/rules", s.require(RoleAdmin, s.accessSetRule, stepUp()))
 	mux.Handle("DELETE /api/v1/access/rules/{id}", s.require(RoleAdmin, s.accessDeleteRule, stepUp()))
+	mux.Handle("PUT /api/v1/access/modules", s.require(RoleAdmin, s.accessSetDenials, stepUp()))
+	mux.Handle("PUT /api/v1/access/tags", s.require(RoleAdmin, s.accessSetTags, stepUp()))
 }
 
 func (s *Server) accessSvc(w http.ResponseWriter, r *http.Request) (*access.Policy, bool) {
@@ -78,12 +80,69 @@ func (s *Server) accessOverview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access.SortRules(rules)
+	denials, err := pol.Store.Denials(r.Context())
+	if err != nil {
+		s.writeAccessError(w, r, err)
+		return
+	}
+	tags, err := pol.Store.Tags(r.Context())
+	if err != nil {
+		s.writeAccessError(w, r, err)
+		return
+	}
 	roots := []files.Root{}
 	if s.opts.Files != nil {
 		p, _ := PrincipalFrom(r.Context())
 		roots = s.opts.Files.Roots(files.Access{User: p.Username, Admin: true})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": users, "groups": groups, "roots": roots, "rules": rules})
+	writeJSON(w, http.StatusOK, map[string]any{"users": users, "groups": groups, "roots": roots, "rules": rules,
+		"modules": access.Modules, "denials": denials, "tags": tags})
+}
+
+// accessSetDenials replaces the modules an account or group may not use. The administrator role is not affected.
+func (s *Server) accessSetDenials(w http.ResponseWriter, r *http.Request) {
+	pol, ok := s.accessSvc(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		SubjectKind string   `json:"subjectKind"`
+		Subject     string   `json:"subject"`
+		Denied      []string `json:"denied"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := pol.Store.SetDenials(r.Context(), in.SubjectKind, in.Subject, in.Denied); err != nil {
+		s.writeAccessError(w, r, err)
+		return
+	}
+	pol.Invalidate()
+	s.auditAccess(r, "access.modules.set", in.Subject, map[string]any{"subjectKind": in.SubjectKind, "denied": in.Denied})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// accessSetTags replaces the tags of an account or group.
+func (s *Server) accessSetTags(w http.ResponseWriter, r *http.Request) {
+	pol, ok := s.accessSvc(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		SubjectKind string   `json:"subjectKind"`
+		Subject     string   `json:"subject"`
+		Tags        []string `json:"tags"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := pol.Store.SetTags(r.Context(), in.SubjectKind, in.Subject, in.Tags); err != nil {
+		s.writeAccessError(w, r, err)
+		return
+	}
+	pol.Invalidate()
+	s.auditAccess(r, "access.tags.set", in.Subject, map[string]any{"subjectKind": in.SubjectKind, "tags": in.Tags})
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) accessCreateGroup(w http.ResponseWriter, r *http.Request) {

@@ -85,6 +85,17 @@ For windows ≤ 30 d citations are sparse, so the effective weights are renormal
 - "Reliable" is an allow-list judgement, exposed and editable — not a truth claim. Preprints are always labelled as such.
 - No LLM summarisation in 1.0 (non-goal); an optional, user-configured summariser hook is considered post-1.0 and would live behind an add-on boundary.
 
+## 6.1 Personal library
+
+Besides the ranked feeds, every account has its own **library**: links, repositories and papers saved by hand, with a title, an absolute `http(s)` URL, an optional note and up to 8 tags. It is private — the API only ever reads or writes the caller's rows — and it is meant as an organised shelf rather than another feed:
+
+- `GET /repopapers/library?q=&tag=&sort=recent|oldest|title` searches title, note, URL and tags, filters by one tag and orders by last update, oldest first or title;
+- `POST /repopapers/library`, `PUT /repopapers/library/{id}` and `DELETE /repopapers/library/{id}` add, rewrite and remove one item; an item of another account is `404`;
+- the page renders it as a card above the feeds: search box, tag filter, ordering select, the item list with links opening in a new tab, and a small add form;
+- limits: 5 000 items per account, title 1–200 characters, URL ≤ 2048, note ≤ 2 000, tag ≤ 24 characters (`[A-Za-z0-9:_-.]`), kind `link|repo|paper` (default `link`).
+
+Stored in `rp_library` (migration `0011_rp_library.sql`), one row per item with `username`, never shared with the saved/hidden/read state of the feeds.
+
 ## 7. Acceptance criteria (Phase 8)
 
 1. Fixture-driven ranking tests (golden outputs) for each window and for the cold-start path.

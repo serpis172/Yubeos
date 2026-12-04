@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/serpis172/Yubeos/internal/access"
 	"github.com/serpis172/Yubeos/internal/auth"
 	"github.com/serpis172/Yubeos/internal/identity"
 	"github.com/serpis172/Yubeos/internal/netx"
@@ -96,6 +97,9 @@ func (s *Server) require(min Role, h http.HandlerFunc, opts ...routeOpt) http.Ha
 					problem.Forbidden(w, r, "administrator role required")
 					return
 				}
+				if !s.moduleAllowed(w, r, p) {
+					return
+				}
 				h(w, r.WithContext(context.WithValue(r.Context(), keyPrincipal, p)))
 				return
 			}
@@ -129,6 +133,9 @@ func (s *Server) require(min Role, h http.HandlerFunc, opts ...routeOpt) http.Ha
 			}
 		}
 		p := Principal{Username: a.Session.Username, Role: Role(a.Role), Session: &a.Session, EnrollmentOnly: a.Session.EnrollmentRequired}
+		if !s.moduleAllowed(w, r, p) {
+			return
+		}
 		if p.EnrollmentOnly && !ro.allowEnrollment {
 			problem.Write(w, r, http.StatusForbidden, "enrollment-required", "Second-factor enrollment required", "enrol a second factor before using the rest of Yubeos")
 			return
@@ -144,6 +151,61 @@ func (s *Server) require(min Role, h http.HandlerFunc, opts ...routeOpt) http.Ha
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), keyPrincipal, p)))
 	})
+}
+
+// moduleForPath maps an API path to the panel that owns it (docs/modules/access.md §7). A path that is not listed is
+// never gated: the session itself, preferences and the system info the shell needs stay reachable.
+func moduleForPath(p string) string {
+	switch {
+	case strings.HasPrefix(p, "/api/v1/files"):
+		return "files"
+	case strings.HasPrefix(p, "/api/v1/storage"):
+		return "disks"
+	case strings.HasPrefix(p, "/api/v1/shares"):
+		return "sharing"
+	case strings.HasPrefix(p, "/api/v1/terminal"), strings.HasPrefix(p, "/ws/terminal"):
+		return "terminal"
+	case strings.HasPrefix(p, "/api/v1/vms"), strings.HasPrefix(p, "/ws/vms"):
+		return "vms"
+	case strings.HasPrefix(p, "/api/v1/addons"):
+		return "addons"
+	case strings.HasPrefix(p, "/api/v1/repopapers"):
+		return "repopapers"
+	case strings.HasPrefix(p, "/api/v1/security"):
+		return "security"
+	case strings.HasPrefix(p, "/api/v1/access"):
+		return "access"
+	case strings.HasPrefix(p, "/api/v1/metrics"), strings.HasPrefix(p, "/ws/metrics"):
+		return "dashboard"
+	}
+	return ""
+}
+
+// modulesOf is the effective module set of a principal (administrator: everything; no access model: the role default).
+func (s *Server) modulesOf(ctx context.Context, p Principal) access.ModuleSet {
+	if s.opts.Access == nil {
+		if p.Role == RoleAdmin {
+			return access.ModuleSet{Allowed: append([]string(nil), access.Modules...), Tags: []string{}}
+		}
+		return access.ModuleSet{Allowed: access.DefaultModules(), Tags: []string{}}
+	}
+	return s.opts.Access.ModulesFor(ctx, p.Username, string(p.Role))
+}
+
+// moduleAllowed refuses a request whose panel an administrator has switched off for the caller's account or group.
+func (s *Server) moduleAllowed(w http.ResponseWriter, r *http.Request, p Principal) bool {
+	mod := moduleForPath(r.URL.Path)
+	if mod == "" {
+		return true
+	}
+	for _, m := range s.modulesOf(r.Context(), p).Allowed {
+		if m == mod {
+			return true
+		}
+	}
+	problem.Write(w, r, http.StatusForbidden, "module-forbidden", "This section is not available to your account",
+		"an administrator has not given this account access to "+mod+" (Settings → Access)")
+	return false
 }
 
 func isUnsafe(m string) bool {

@@ -110,8 +110,19 @@ Every operation runs with the daemon's own account (`yubeos`), not the signed-in
 | PUT · DELETE | `/access/groups/{name}/members/{user}` | add · remove a member (idempotent add) |
 | PUT | `/access/rules` | `{root, path, subjectKind, subject, level}` → the stored rule; `path` empty means the whole root |
 | DELETE | `/access/rules/{id}` | removes one rule |
+| PUT | `/access/modules` | `{subjectKind, subject, denied[]}`: panels the account or group may not use (`dashboard`, `files`, `disks`, `sharing`, `terminal`, `vms`, `addons`, `repopapers`, `security`, `access`) |
+| PUT | `/access/tags` | `{subjectKind, subject, tags[]}`: free-form labels; `noVm`, `noTerminal`, … are shorthands for a denial |
 
 Every route requires the administrator role and a recent step-up. `level` is `view` (names only), `read` (download, preview, ZIP) or `write` (upload, rename, delete). A rule covers its folder and everything below it; the highest matching rule wins, and a root that has rules is decided by them alone. See [access](modules/access.md).
+
+### Repo-Papers library
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/repopapers/library?q=&tag=&sort=recent\|oldest\|title` | the caller's own items |
+| POST | `/repopapers/library` | `{title, url, note?, tags?, kind?}` → `201` item |
+| PUT · DELETE | `/repopapers/library/{id}` | rewrite · remove one of the caller's items |
+
+Items are private to the account; another account's id answers `404`.
 
 ### Terminal
 | Method | Path | Notes |

@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/serpis172/Yubeos/internal/problem"
 	"github.com/serpis172/Yubeos/internal/repopapers"
@@ -21,6 +22,86 @@ func (s *Server) registerRepoPapersRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/repopapers/state", s.require(RoleUser, s.rpState))
 	mux.Handle("PUT /api/v1/repopapers/state", s.require(RoleUser, s.rpSetState))
 	mux.Handle("GET /api/v1/repopapers/sources", s.require(RoleAdmin, s.rpSources))
+	// The personal library is per account and private: every route acts on the caller's own items only.
+	mux.Handle("GET /api/v1/repopapers/library", s.require(RoleUser, s.rpLibrary))
+	mux.Handle("POST /api/v1/repopapers/library", s.require(RoleUser, s.rpLibraryAdd))
+	mux.Handle("PUT /api/v1/repopapers/library/{id}", s.require(RoleUser, s.rpLibraryUpdate))
+	mux.Handle("DELETE /api/v1/repopapers/library/{id}", s.require(RoleUser, s.rpLibraryDelete))
+}
+
+func (s *Server) rpLibrary(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.rp(w, r)
+	if !ok {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	q := r.URL.Query()
+	items, err := svc.Library(r.Context(), p.Username, q.Get("q"), q.Get("tag"), q.Get("sort"))
+	if err != nil {
+		s.writeRPError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) rpLibraryAdd(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.rp(w, r)
+	if !ok {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	var in repopapers.LibraryItem
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	it, err := svc.AddLibraryItem(r.Context(), p.Username, in)
+	if err != nil {
+		s.writeRPError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, it)
+}
+
+func (s *Server) rpLibraryUpdate(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.rp(w, r)
+	if !ok {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid item id", "the id must be a positive number")
+		return
+	}
+	var in repopapers.LibraryItem
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	in.ID = id
+	it, err := svc.UpdateLibraryItem(r.Context(), p.Username, in)
+	if err != nil {
+		s.writeRPError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, it)
+}
+
+func (s *Server) rpLibraryDelete(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.rp(w, r)
+	if !ok {
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid item id", "the id must be a positive number")
+		return
+	}
+	if err := svc.DeleteLibraryItem(r.Context(), p.Username, id); err != nil {
+		s.writeRPError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) rp(w http.ResponseWriter, r *http.Request) (*repopapers.Service, bool) {

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, getPapers, getRepos, getTopics, refreshRepoPapers, setRepoState } from "../lib/api";
 import styles from "../pages/Page.module.css";
+import { Library } from "./Library";
 
 const WINDOWS = ["7d", "30d", "90d", "180d"] as const;
 
@@ -62,6 +63,8 @@ export function RepoPapersPage() {
   return (
     <section className={styles.page}>
       <h1>{t("rp.title")}</h1>
+
+      <Library />
 
       <div className={styles.row} role="tablist">
         <button className={tab === "repos" ? styles.button : styles.secondary} role="tab" aria-selected={tab === "repos"} onClick={() => setTab("repos")}>

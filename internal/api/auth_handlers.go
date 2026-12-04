@@ -22,6 +22,8 @@ type meResponse struct {
 	TrustedDevice      bool     `json:"trustedDevice"`
 	RemoteSession      bool     `json:"remoteSession"`
 	EnrollmentRequired bool     `json:"enrollmentRequired"`
+	// Modules are the panels the account may use; the web UI hides the others (docs/modules/access.md §7).
+	Modules []string `json:"modules"`
 }
 
 func (s *Server) registerAuthRoutes(mux *http.ServeMux) {
@@ -178,11 +180,14 @@ func meOf(sess auth.Session, role string) meResponse {
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
+	var resp meResponse
 	if p.Session == nil { // demo or API token: no CSRF token exists for either
-		writeJSON(w, http.StatusOK, meResponse{Username: p.Username, Role: string(p.Role), Factors: []string{}})
-		return
+		resp = meResponse{Username: p.Username, Role: string(p.Role), Factors: []string{}}
+	} else {
+		resp = meOf(*p.Session, string(p.Role))
 	}
-	writeJSON(w, http.StatusOK, meOf(*p.Session, string(p.Role)))
+	resp.Modules = s.modulesOf(r.Context(), p).Allowed
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // globalCoolDown delays a password login by 2 s while the instance-wide failure rate is above the limit, and logs

@@ -1672,6 +1672,50 @@ paths:
         '404':
           $ref: '#/components/responses/Problem'
 
+  /access/modules:
+    put:
+      operationId: setAccessModules
+      tags:
+      - access
+      summary: Replace the modules an account or group may not use
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessModulesInput'
+      responses:
+        '204':
+          description: Stored
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /access/tags:
+    put:
+      operationId: setAccessTags
+      tags:
+      - access
+      summary: Replace the tags of an account or group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessTagsInput'
+      responses:
+        '204':
+          description: Stored
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+
   /shares:
     get:
       operationId: listShares
@@ -2153,6 +2197,118 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /repopapers/library:
+    get:
+      operationId: listLibrary
+      tags:
+      - repopapers
+      summary: The caller's personal library, filtered and ordered
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: tag
+        in: query
+        schema:
+          type: string
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+          - recent
+          - oldest
+          - title
+      responses:
+        '200':
+          description: Items
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LibraryItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+    post:
+      operationId: addLibraryItem
+      tags:
+      - repopapers
+      summary: Save a link, repository or paper in the caller's library
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryItemInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /repopapers/library/{id}:
+    put:
+      operationId: updateLibraryItem
+      tags:
+      - repopapers
+      summary: Rewrite one item of the caller's library
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryItemInput'
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryItem'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: deleteLibraryItem
+      tags:
+      - repopapers
+      summary: Remove one item of the caller's library
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+
   /repopapers/state:
     get:
       operationId: getRepoPapersState
@@ -2342,6 +2498,11 @@ components:
           enum:
           - admin
           - user
+        modules:
+          type: array
+          description: Panels this account may use; the web UI hides the others (docs/modules/access.md §7).
+          items:
+            type: string
         csrf:
           type: string
         totpEnabled:
@@ -3162,6 +3323,127 @@ components:
           type: string
         level:
           $ref: '#/components/schemas/AccessLevel'
+    AccessModulesInput:
+      type: object
+      required:
+      - subjectKind
+      - subject
+      - denied
+      properties:
+        subjectKind:
+          type: string
+          enum:
+          - user
+          - group
+        subject:
+          type: string
+        denied:
+          type: array
+          items:
+            type: string
+    AccessTagsInput:
+      type: object
+      required:
+      - subjectKind
+      - subject
+      - tags
+      properties:
+        subjectKind:
+          type: string
+          enum:
+          - user
+          - group
+        subject:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+    AccessDenial:
+      type: object
+      required:
+      - subjectKind
+      - subject
+      - module
+      properties:
+        subjectKind:
+          type: string
+        subject:
+          type: string
+        module:
+          type: string
+    AccessSubjectTags:
+      type: object
+      required:
+      - subjectKind
+      - subject
+      - tags
+      properties:
+        subjectKind:
+          type: string
+        subject:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+    LibraryItem:
+      type: object
+      required:
+      - id
+      - title
+      - url
+      - tags
+      - kind
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        url:
+          type: string
+        note:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        kind:
+          type: string
+          enum:
+          - link
+          - repo
+          - paper
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    LibraryItemInput:
+      type: object
+      required:
+      - title
+      - url
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        note:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        kind:
+          type: string
+          enum:
+          - link
+          - repo
+          - paper
     AccessOverview:
       type: object
       required:
@@ -3169,6 +3451,9 @@ components:
       - groups
       - roots
       - rules
+      - modules
+      - denials
+      - tags
       properties:
         users:
           type: array
@@ -3186,6 +3471,19 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AccessRule'
+        modules:
+          type: array
+          description: The modules an administrator can deny.
+          items:
+            type: string
+        denials:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessDenial'
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessSubjectTags'
     FileRoot:
       type: object
       description: A root the calling account may see. Roots are filtered per caller from files.roots groups and the

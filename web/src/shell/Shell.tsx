@@ -47,6 +47,12 @@ export function Shell() {
   }, [menuOpen]);
 
   const err = info.error instanceof ApiError ? info.error : null;
+  // Panels an administrator switched off are hidden from the navigation; the API refuses them anyway.
+  const allowedModules = me.data?.modules;
+  const visibleGroups = navGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.module || !allowedModules || allowedModules.includes(item.module)),
+  }));
 
   async function signOut() {
     try { await logout(); } finally {
@@ -65,7 +71,7 @@ export function Shell() {
           <span className={styles.logo} aria-hidden="true">Y</span>
           Yubeos
         </div>
-        {navGroups.map((group) => (
+        {visibleGroups.map((group) => (
           <div key={group.id} className={styles.group}>
             {group.items.map((item) => (
               <NavLink key={item.id} to={item.to} end={item.to === "/"}

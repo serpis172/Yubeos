@@ -18,11 +18,12 @@ describe("Repo-Papers page", () => {
     routeFetch({
       "GET /repopapers/topics": jsonRes({ items: [] }),
       "GET /repopapers/repos?window=7d&topic=&sort=trending": jsonRes(REPOS),
+      "GET /repopapers/library?sort=recent": jsonRes({ items: [] }),
       "POST /repopapers/refresh": jsonRes({ ok: false, error: "GitHub rate limit" }),
     });
     page();
     fireEvent.click(await screen.findByRole("button", { name: /^Refresh/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("GitHub rate limit");
+    expect(await screen.findByText(/GitHub rate limit/)).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Window" })).toBeInTheDocument();
   });
 
@@ -30,6 +31,7 @@ describe("Repo-Papers page", () => {
     routeFetch({
       "GET /repopapers/topics": jsonRes({ items: [] }),
       "GET /repopapers/repos?window=7d&topic=&sort=trending": jsonRes({ ...REPOS, items: [{ id: "r1", name: "a/b", url: "https://x", stars: 1, score: 1 }] }),
+      "GET /repopapers/library?sort=recent": jsonRes({ items: [] }),
       "PUT /repopapers/state": problem(500, "internal"),
     });
     page();

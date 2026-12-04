@@ -1823,6 +1823,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/access/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the modules an account or group may not use */
+        put: operations["setAccessModules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/access/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the tags of an account or group */
+        put: operations["setAccessTags"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares": {
         parameters: {
             query?: never;
@@ -2052,6 +2086,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repopapers/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's personal library, filtered and ordered */
+        get: operations["listLibrary"];
+        put?: never;
+        /** Save a link, repository or paper in the caller's library */
+        post: operations["addLibraryItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repopapers/library/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rewrite one item of the caller's library */
+        put: operations["updateLibraryItem"];
+        post?: never;
+        /** Remove one item of the caller's library */
+        delete: operations["deleteLibraryItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/repopapers/state": {
         parameters: {
             query?: never;
@@ -2115,6 +2185,8 @@ export interface components {
             username: string;
             /** @enum {string} */
             role: "admin" | "user";
+            /** @description Panels this account may use; the web UI hides the others (docs/modules/access.md §7). */
+            modules?: string[];
             csrf: string;
             totpEnabled?: boolean;
             factors?: ("password" | "passkey" | "totp" | "recovery" | "device")[];
@@ -2447,11 +2519,58 @@ export interface components {
             subject: string;
             level: components["schemas"]["AccessLevel"];
         };
+        AccessModulesInput: {
+            /** @enum {string} */
+            subjectKind: "user" | "group";
+            subject: string;
+            denied: string[];
+        };
+        AccessTagsInput: {
+            /** @enum {string} */
+            subjectKind: "user" | "group";
+            subject: string;
+            tags: string[];
+        };
+        AccessDenial: {
+            subjectKind: string;
+            subject: string;
+            module: string;
+        };
+        AccessSubjectTags: {
+            subjectKind: string;
+            subject: string;
+            tags: string[];
+        };
+        LibraryItem: {
+            id: number;
+            title: string;
+            url: string;
+            note?: string;
+            tags: string[];
+            /** @enum {string} */
+            kind: "link" | "repo" | "paper";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        LibraryItemInput: {
+            title: string;
+            url: string;
+            note?: string;
+            tags?: string[];
+            /** @enum {string} */
+            kind?: "link" | "repo" | "paper";
+        };
         AccessOverview: {
             users: components["schemas"]["AccessUser"][];
             groups: components["schemas"]["AccessGroup"][];
             roots: components["schemas"]["FileRoot"][];
             rules: components["schemas"]["AccessRule"][];
+            /** @description The modules an administrator can deny. */
+            modules: string[];
+            denials: components["schemas"]["AccessDenial"][];
+            tags: components["schemas"]["AccessSubjectTags"][];
         };
         /** @description A root the calling account may see. Roots are filtered per caller from files.roots groups and the Access rules. */
         FileRoot: {
@@ -3756,6 +3875,56 @@ export interface operations {
             404: components["responses"]["Problem"];
         };
     };
+    setAccessModules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessModulesInput"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    setAccessTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccessTagsInput"];
+            };
+        };
+        responses: {
+            /** @description Stored */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Problem"];
+        };
+    };
     listShares: {
         parameters: {
             query?: never;
@@ -4205,6 +4374,110 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listLibrary: {
+        parameters: {
+            query?: {
+                q?: string;
+                tag?: string;
+                sort?: "recent" | "oldest" | "title";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Items */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["LibraryItem"][];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+        };
+    };
+    addLibraryItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryItemInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryItem"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    updateLibraryItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryItemInput"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryItem"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    deleteLibraryItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
         };
     };
     getRepoPapersState: {

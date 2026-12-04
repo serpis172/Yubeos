@@ -36,6 +36,62 @@ const (
 	SubjectGroup = "group"
 )
 
+// Modules are the panels an administrator may switch off for an account or a group. The names match the navigation
+// ids and the route prefixes mapped in internal/api (moduleForPath).
+var Modules = []string{"dashboard", "files", "disks", "sharing", "terminal", "vms", "addons", "repopapers", "security", "access"}
+
+// DefaultModules is what a non-administrator may use when nothing is denied: every panel except the two that also need
+// the administrator role.
+func DefaultModules() []string {
+	out := make([]string, 0, len(Modules))
+	for _, m := range Modules {
+		if m != "security" && m != "access" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// ValidModule reports whether m is a module an administrator can deny.
+func ValidModule(m string) bool {
+	for _, known := range Modules {
+		if known == m {
+			return true
+		}
+	}
+	return false
+}
+
+// tagModules maps the built-in tags to the module they switch off. A tag is matched case-insensitively; other tags are
+// stored and shown but change nothing.
+var tagModules = map[string]string{
+	"nodashboard": "dashboard", "nofiles": "files", "nodisks": "disks", "nosharing": "sharing",
+	"noterminal": "terminal", "novm": "vms", "novms": "vms", "noaddons": "addons",
+	"norepopapers": "repopapers", "nosecurity": "security", "noaccess": "access",
+}
+
+var tagPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9:_-]{0,31}$`)
+
+// Denial removes one module from a subject's default set.
+type Denial struct {
+	SubjectKind string `json:"subjectKind"`
+	Subject     string `json:"subject"`
+	Module      string `json:"module"`
+}
+
+// SubjectTags is the free-form tag list of one subject.
+type SubjectTags struct {
+	SubjectKind string   `json:"subjectKind"`
+	Subject     string   `json:"subject"`
+	Tags        []string `json:"tags"`
+}
+
+// ModuleSet is what one account may use, plus its own tags.
+type ModuleSet struct {
+	Allowed []string `json:"allowed"`
+	Tags    []string `json:"tags"`
+}
+
 var (
 	groupName = regexp.MustCompile(`^[a-z][a-z0-9_-]{1,31}$`)
 	userName  = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
@@ -64,6 +120,136 @@ type User struct {
 	Role     string   `json:"role"`
 	Enabled  bool     `json:"enabled"`
 	Groups   []string `json:"groups"`
+}
+
+// validateSubject checks the subject kind and name, and that a group exists when the subject is a group.
+func (s Store) validateSubject(ctx context.Context, kind, subject string) error {
+	switch kind {
+	case SubjectUser:
+		if !userName.MatchString(subject) {
+			return fmt.Errorf("%w: invalid user name", ErrInvalid)
+		}
+		return nil
+	case SubjectGroup:
+		if !groupName.MatchString(subject) {
+			return fmt.Errorf("%w: invalid group name", ErrInvalid)
+		}
+		var one int
+		if err := s.DB.QueryRowContext(ctx, `SELECT 1 FROM access_groups WHERE name=?`, subject).Scan(&one); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: group %q does not exist", ErrNotFound, subject)
+			}
+			return err
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: subjectKind must be %q or %q", ErrInvalid, SubjectUser, SubjectGroup)
+	}
+}
+
+// Denials lists every module denial.
+func (s Store) Denials(ctx context.Context) ([]Denial, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT subject_kind, subject, module FROM access_denials ORDER BY subject_kind, subject, module`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Denial{}
+	for rows.Next() {
+		var d Denial
+		if err := rows.Scan(&d.SubjectKind, &d.Subject, &d.Module); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// SetDenials replaces the modules a subject may not use. An empty list clears the subject's denials.
+func (s Store) SetDenials(ctx context.Context, kind, subject string, modules []string) error {
+	if err := s.validateSubject(ctx, kind, subject); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, m := range modules {
+		if !ValidModule(m) {
+			return fmt.Errorf("%w: unknown module %q", ErrInvalid, m)
+		}
+		if seen[m] {
+			return fmt.Errorf("%w: module %q listed twice", ErrInvalid, m)
+		}
+		seen[m] = true
+	}
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM access_denials WHERE subject_kind=? AND subject=?`, kind, subject); err != nil {
+			return err
+		}
+		for _, m := range modules {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO access_denials(subject_kind, subject, module) VALUES(?,?,?)`, kind, subject, m); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Tags lists the tags of every subject that has any.
+func (s Store) Tags(ctx context.Context) ([]SubjectTags, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT subject_kind, subject, tag FROM access_tags ORDER BY subject_kind, subject, tag`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SubjectTags{}
+	index := map[string]int{}
+	for rows.Next() {
+		var kind, subject, tag string
+		if err := rows.Scan(&kind, &subject, &tag); err != nil {
+			return nil, err
+		}
+		key := kind + ":" + subject
+		if i, ok := index[key]; ok {
+			out[i].Tags = append(out[i].Tags, tag)
+			continue
+		}
+		index[key] = len(out)
+		out = append(out, SubjectTags{SubjectKind: kind, Subject: subject, Tags: []string{tag}})
+	}
+	return out, rows.Err()
+}
+
+// SetTags replaces the tags of one subject.
+func (s Store) SetTags(ctx context.Context, kind, subject string, tags []string) error {
+	if err := s.validateSubject(ctx, kind, subject); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	clean := make([]string, 0, len(tags))
+	for _, tg := range tags {
+		tg = strings.TrimSpace(tg)
+		if tg == "" || seen[strings.ToLower(tg)] {
+			continue
+		}
+		if !tagPattern.MatchString(tg) {
+			return fmt.Errorf("%w: tag %q must be 1..32 characters, starting with a letter (letters, digits, ':', '-', '_')", ErrInvalid, tg)
+		}
+		if len(clean) >= 16 {
+			return fmt.Errorf("%w: at most 16 tags per subject", ErrInvalid)
+		}
+		seen[strings.ToLower(tg)] = true
+		clean = append(clean, tg)
+	}
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM access_tags WHERE subject_kind=? AND subject=?`, kind, subject); err != nil {
+			return err
+		}
+		for _, tg := range clean {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO access_tags(subject_kind, subject, tag) VALUES(?,?,?)`, kind, subject, tg); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Store persists groups, memberships and rules in the daemon database.
@@ -347,7 +533,9 @@ type Policy struct {
 
 type snapshot struct {
 	byRoot  map[string][]Rule
-	members map[string][]string // username → group names
+	members map[string][]string        // username → group names
+	denied  map[string]map[string]bool // "kind:subject" → modules
+	tags    map[string][]string        // "kind:subject" → tags
 }
 
 const defaultTTL = 30 * time.Second
@@ -381,7 +569,15 @@ func (p *Policy) load(ctx context.Context, now time.Time) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	next := &snapshot{byRoot: map[string][]Rule{}, members: map[string][]string{}}
+	denials, err := p.Store.Denials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tags, err := p.Store.Tags(ctx)
+	if err != nil {
+		return nil, err
+	}
+	next := &snapshot{byRoot: map[string][]Rule{}, members: map[string][]string{}, denied: map[string]map[string]bool{}, tags: map[string][]string{}}
 	for _, r := range rules {
 		next.byRoot[r.Root] = append(next.byRoot[r.Root], r)
 	}
@@ -389,6 +585,16 @@ func (p *Policy) load(ctx context.Context, now time.Time) (*snapshot, error) {
 		for _, u := range g.Members {
 			next.members[u] = append(next.members[u], g.Name)
 		}
+	}
+	for _, d := range denials {
+		key := d.SubjectKind + ":" + d.Subject
+		if next.denied[key] == nil {
+			next.denied[key] = map[string]bool{}
+		}
+		next.denied[key][d.Module] = true
+	}
+	for _, st := range tags {
+		next.tags[st.SubjectKind+":"+st.Subject] = st.Tags
 	}
 	p.mu.Lock()
 	p.snap, p.at = next, now
@@ -445,6 +651,57 @@ func covers(folder, rel string) bool {
 		return true
 	}
 	return rel == folder || strings.HasPrefix(rel, folder+"/")
+}
+
+// ModulesFor returns the modules an account may use, plus the tags that apply to it (its own and its groups'). The
+// administrator role keeps every module, so an administrator can never lock themselves out; a denied module or a known
+// tag (noVm, noTerminal, …) removes it for everyone else. A failure reading the database yields the role default:
+// module visibility is UX, not data isolation.
+func (p *Policy) ModulesFor(ctx context.Context, user, role string) ModuleSet {
+	if role == "admin" {
+		return ModuleSet{Allowed: append([]string(nil), Modules...), Tags: []string{}}
+	}
+	set := ModuleSet{Allowed: DefaultModules(), Tags: []string{}}
+	if p == nil || p.Store == nil {
+		return set
+	}
+	snap, err := p.load(ctx, time.Now())
+	if err != nil {
+		return set
+	}
+	allowed := map[string]bool{}
+	for _, m := range set.Allowed {
+		allowed[m] = true
+	}
+	keys := []string{SubjectUser + ":" + user}
+	for _, g := range snap.members[user] {
+		keys = append(keys, SubjectGroup+":"+g)
+	}
+	seenTag := map[string]bool{}
+	for _, key := range keys {
+		for _, tg := range snap.tags[key] {
+			if !seenTag[strings.ToLower(tg)] {
+				seenTag[strings.ToLower(tg)] = true
+				set.Tags = append(set.Tags, tg)
+			}
+		}
+		for m := range snap.denied[key] {
+			delete(allowed, m)
+		}
+	}
+	// A known tag is shorthand for a denial: it wins over the default set.
+	for _, tg := range set.Tags {
+		if m, ok := tagModules[strings.ToLower(tg)]; ok {
+			delete(allowed, m)
+		}
+	}
+	set.Allowed = set.Allowed[:0]
+	for _, m := range Modules {
+		if allowed[m] {
+			set.Allowed = append(set.Allowed, m)
+		}
+	}
+	return set
 }
 
 // Levels implements files.Authorizer. The database is read through the cached snapshot; a failure fails closed (the

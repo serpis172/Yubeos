@@ -20,6 +20,22 @@ type Store interface {
 	DeleteTopic(ctx context.Context, id string) error
 	UserState(ctx context.Context, user string) (map[string]string, error)
 	SetState(ctx context.Context, user, itemID, state string) error
+	// Library is the caller's own reading list (docs/modules/repo-papers.md §7).
+	Library(ctx context.Context, user string) ([]LibraryItem, error)
+	PutLibraryItem(ctx context.Context, user string, it LibraryItem) (LibraryItem, error)
+	DeleteLibraryItem(ctx context.Context, user string, id int64) error
+}
+
+// LibraryItem is one entry of a user's personal library: a link, a repository or a paper, with a note and tags.
+type LibraryItem struct {
+	ID        int64     `json:"id"`
+	Title     string    `json:"title"`
+	URL       string    `json:"url"`
+	Note      string    `json:"note,omitempty"`
+	Tags      []string  `json:"tags"`
+	Kind      string    `json:"kind"` // link | repo | paper
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // DB is the SQLite store (migration 0008).
@@ -182,16 +198,18 @@ func (d DB) String() string { return fmt.Sprintf("repopapers.DB(%p)", d.SQL) }
 
 // Mem is the in-memory store.
 type Mem struct {
-	cache   map[string][]byte
-	cacheAt map[string]time.Time
-	snaps   map[string]map[int64]int // repo id → (snapshot time → stars)
-	topics  map[string]Topic
-	states  map[string]map[string]string
+	cache      map[string][]byte
+	cacheAt    map[string]time.Time
+	snaps      map[string]map[int64]int // repo id → (snapshot time → stars)
+	topics     map[string]Topic
+	states     map[string]map[string]string
+	library    map[string]map[int64]LibraryItem // username → (id → item)
+	librarySeq int64
 }
 
 func NewMem() *Mem {
 	return &Mem{cache: map[string][]byte{}, cacheAt: map[string]time.Time{}, snaps: map[string]map[int64]int{},
-		topics: map[string]Topic{}, states: map[string]map[string]string{}}
+		topics: map[string]Topic{}, states: map[string]map[string]string{}, library: map[string]map[int64]LibraryItem{}}
 }
 
 func (m *Mem) Cached(_ context.Context, key string) ([]byte, time.Time, error) {

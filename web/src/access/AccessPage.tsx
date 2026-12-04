@@ -4,7 +4,7 @@ import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useT } from "../i18n";
 import {
   ApiError, addAccessGroupMember, createAccessGroup, deleteAccessGroup, deleteAccessRule, getAccess,
-  removeAccessGroupMember, setAccessRule, type AccessGroup, type AccessLevel, type AccessRule,
+  removeAccessGroupMember, setAccessModules, setAccessRule, setAccessTags, type AccessGroup, type AccessLevel, type AccessRule,
 } from "../lib/api";
 import styles from "../pages/Page.module.css";
 
@@ -34,6 +34,10 @@ function AccessInner() {
   const [kind, setKind] = useState<"user" | "group">("user");
   const [subject, setSubject] = useState("");
   const [level, setLevel] = useState<AccessLevel>("read");
+  const [modKind, setModKind] = useState<"user" | "group">("group");
+  const [modSubject, setModSubject] = useState("");
+  const [denied, setDenied] = useState<string[]>([]);
+  const [tagText, setTagText] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,6 +63,22 @@ function AccessInner() {
       setBusy(false);
     }
   };
+
+  // The module editor follows the selected account or group: its explicit denials and its tags, as stored.
+  useEffect(() => {
+    const options = modKind === "user" ? access.data?.users.map((u) => u.username) ?? [] : access.data?.groups.map((g) => g.name) ?? [];
+    if (!options.includes(modSubject)) setModSubject(options[0] ?? "");
+  }, [modKind, modSubject, access.data]);
+  useEffect(() => {
+    if (!access.data || !modSubject) {
+      setDenied([]);
+      setTagText("");
+      return;
+    }
+    setDenied(access.data.denials.filter((d) => d.subjectKind === modKind && d.subject === modSubject).map((d) => d.module));
+    const tags = access.data.tags.find((x) => x.subjectKind === modKind && x.subject === modSubject)?.tags ?? [];
+    setTagText(tags.join(", "));
+  }, [access.data, modKind, modSubject]);
 
   const levelLabel = (l: AccessLevel): string => {
     switch (l) {
@@ -97,6 +117,14 @@ function AccessInner() {
 
   const removeRule = (r: AccessRule) => {
     void act(() => deleteAccessRule(r.id));
+  };
+
+  const saveModules = () => {
+    if (!modSubject) return;
+    void act(async () => {
+      await setAccessModules(modKind, modSubject, denied);
+      await setAccessTags(modKind, modSubject, tagText.split(",").map((s) => s.trim()).filter(Boolean));
+    });
   };
 
   const data = access.data;
@@ -230,6 +258,41 @@ function AccessInner() {
                 <button className={styles.button} disabled={busy || !root || !subject} onClick={addRule}>{t("access.addRule")}</button>
               </div>
             </div>
+          </div>
+
+          <div className={styles.card}>
+            <h2>{t("access.modules")}</h2>
+            <p className={styles.hint}>{t("access.modulesHint")}</p>
+            <div className={styles.row}>
+              <label>{t("access.subjectKind")}
+                <select value={modKind} onChange={(e) => setModKind(e.target.value as "user" | "group")}>
+                  <option value="group">{t("access.group")}</option>
+                  <option value="user">{t("access.user")}</option>
+                </select>
+              </label>
+              <label>{t("access.subject")}
+                <select value={modSubject} onChange={(e) => setModSubject(e.target.value)}>
+                  {(modKind === "user" ? data.users.map((u) => u.username) : data.groups.map((g) => g.name)).map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className={styles.row}>
+              {data.modules.map((m) => (
+                <label key={m} className={styles.pill}>
+                  <input type="checkbox" checked={!denied.includes(m)} disabled={busy}
+                    onChange={(e) => setDenied(e.target.checked ? denied.filter((x) => x !== m) : [...denied, m])} />
+                  {" "}{m}
+                </label>
+              ))}
+            </div>
+            <label>{t("access.tagsField")}
+              <input value={tagText} onChange={(e) => setTagText(e.target.value)} placeholder="noVm, noPool1" spellCheck={false} />
+            </label>
+            <p className={styles.muted}>{t("access.tagsHint")}</p>
+            <p className={styles.muted}>{t("access.deniedNote")}</p>
+            <button className={styles.button} disabled={busy || !modSubject} onClick={saveModules}>{t("access.saveModules")}</button>
           </div>
 
           <div className={styles.card}>

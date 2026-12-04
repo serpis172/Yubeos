@@ -347,6 +347,25 @@ export const removeAccessGroupMember = (group: string, user: string) =>
 export const setAccessRule = (r: { root: string; path: string; subjectKind: "user" | "group"; subject: string; level: AccessLevel }) =>
   api<AccessRule>("/access/rules", { ...json(r), method: "PUT" });
 export const deleteAccessRule = (id: number) => api<void>(`/access/rules/${id}`, { method: "DELETE" });
+export const setAccessModules = (subjectKind: "user" | "group", subject: string, denied: string[]) =>
+  api<void>("/access/modules", { ...json({ subjectKind, subject, denied }), method: "PUT" });
+export const setAccessTags = (subjectKind: "user" | "group", subject: string, tags: string[]) =>
+  api<void>("/access/tags", { ...json({ subjectKind, subject, tags }), method: "PUT" });
+
+// ---- personal repo-papers library -------------------------------------------------------------------------------
+export type LibraryItem = components["schemas"]["LibraryItem"];
+export type LibraryItemInput = components["schemas"]["LibraryItemInput"];
+
+export const listLibrary = (q: string, tag: string, sort: "recent" | "oldest" | "title", signal?: AbortSignal) => {
+  const params = new URLSearchParams({ sort });
+  if (q) params.set("q", q);
+  if (tag) params.set("tag", tag);
+  return api<{ items: LibraryItem[] }>(`/repopapers/library?${params.toString()}`, { signal });
+};
+export const addLibraryItem = (item: LibraryItemInput) => api<LibraryItem>("/repopapers/library", json(item));
+export const updateLibraryItem = (id: number, item: LibraryItemInput) =>
+  api<LibraryItem>(`/repopapers/library/${id}`, { ...json(item), method: "PUT" });
+export const deleteLibraryItem = (id: number) => api<void>(`/repopapers/library/${id}`, { method: "DELETE" });
 export const createApiToken = (name: string, scopes: string[], expiresInDays: number) =>
   api<ApiTokenCreated>("/auth/tokens", json({ name, scopes, expiresInDays }));
 export const revokeApiToken = (id: string) => api<void>(`/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });

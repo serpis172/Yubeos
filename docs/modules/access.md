@@ -50,8 +50,21 @@ All routes require the administrator role and a recent step-up; every change is 
 | PUT · DELETE | `/access/groups/{name}/members/{user}` | `204` |
 | PUT | `/access/rules` | `{root, path, subjectKind, subject, level}` → the stored rule |
 | DELETE | `/access/rules/{id}` | `204` |
+| PUT | `/access/modules` | `{subjectKind, subject, denied[]}`: the panels the subject may not use |
+| PUT | `/access/tags` | `{subjectKind, subject, tags[]}`: replaces the subject's tags |
 
 `users` is `users_meta`: accounts that signed in at least once, with the Yubeos groups they are in. `roots` is every configured root (the caller is an administrator).
+
+## 4.1 Panels (modules) and tags
+
+Folder rules decide **which files**; a second list decides **which panels** an account sees. The modules are `dashboard`, `files`, `disks`, `sharing`, `terminal`, `vms`, `addons`, `repopapers`, `security`, `access`; a non-administrator starts with all of them except `security` and `access` (which also need the administrator role). An administrator can **deny** modules per account or per group:
+
+- the denial is checked in the API middleware on every route that belongs to a module (`moduleForPath`), so a hidden panel also answers `403 module-forbidden` when called directly;
+- `GET /auth/me` returns `modules`, and the sidebar hides what is not in it;
+- denials are additive: a module denied by any of the account's groups is off, and the **administrator role keeps every module** so an administrator cannot lock themselves out;
+- a tag is a free-form label (up to 16 per subject, letters/digits/`:`/`-`/`_`). A few are shorthands: `noDashboard`, `noFiles`, `noDisks`, `noSharing`, `noTerminal`, `noVm`, `noAddons`, `noRepoPapers`, `noSecurity`, `noAccess`. Other tags (e.g. `noPool1`) are stored and shown but currently change nothing: pool-level visibility is a separate feature.
+
+Example: the group `amici` denies `vms`, `security`, `access` and carries the tag `noTerminal`; every member sees Dashboard, File Explorer, Disk Manager, Sharing, Add-ons and Repo-Papers, and neither the terminal nor the virtual machines, in the UI and in the API.
 
 ## 5. As-built notes
 

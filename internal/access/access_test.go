@@ -75,6 +75,98 @@ func TestRulesAreInherited(t *testing.T) {
 	}
 }
 
+// A denied module and a known tag remove a panel from the role default; the administrator keeps everything and the
+// unknown tags are stored but change nothing.
+func TestModuleDenialsAndTags(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	if _, err := st.CreateGroup(ctx, "amici", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMember(ctx, "amici", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDenials(ctx, SubjectGroup, "amici", []string{"vms", "access"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetTags(ctx, SubjectUser, "bob", []string{"noTerminal", "noPool1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDenials(ctx, SubjectUser, "bob", []string{"disks"}); err != nil {
+		t.Fatal(err)
+	}
+	pol := &Policy{Store: &st}
+	got := pol.ModulesFor(ctx, "bob", "user")
+	banned := map[string]bool{"vms": true, "access": true, "terminal": true, "disks": true}
+	for _, m := range got.Allowed {
+		if banned[m] {
+			t.Fatalf("bob may use %q: %+v", m, got)
+		}
+	}
+	for _, want := range []string{"files", "repopapers", "sharing", "dashboard"} {
+		found := false
+		for _, m := range got.Allowed {
+			if m == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("bob lost %q: %+v", want, got)
+		}
+	}
+	if len(got.Tags) != 2 || !containsString(got.Tags, "noTerminal") || !containsString(got.Tags, "noPool1") {
+		t.Fatalf("tags = %v", got.Tags)
+	}
+	// The role is never filtered: an administrator keeps every panel whatever the rules say.
+	if admin := pol.ModulesFor(ctx, "alice", "admin"); len(admin.Allowed) != len(Modules) {
+		t.Fatalf("admin modules = %v", admin.Allowed)
+	}
+	// An account with nothing denied keeps the default set.
+	carol := pol.ModulesFor(ctx, "carol", "user")
+	if len(carol.Allowed) != len(DefaultModules()) {
+		t.Fatalf("carol modules = %v", carol.Allowed)
+	}
+	// Clearing the denials restores the default.
+	if err := st.SetDenials(ctx, SubjectUser, "bob", nil); err != nil {
+		t.Fatal(err)
+	}
+	pol.Invalidate()
+	// The group still denies vms and the tag still denies terminal (access is not in the default set to begin with).
+	if n := len(pol.ModulesFor(ctx, "bob", "user").Allowed); n != len(DefaultModules())-2 {
+		t.Fatalf("after clearing the user denial bob has %d modules", n)
+	}
+}
+
+func containsString(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestModuleValidation(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	if err := st.SetDenials(ctx, SubjectUser, "alice", []string{"nope"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown module: %v", err)
+	}
+	if err := st.SetDenials(ctx, SubjectGroup, "missing", []string{"vms"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing group: %v", err)
+	}
+	if err := st.SetTags(ctx, SubjectUser, "alice", []string{"no vm"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("invalid tag: %v", err)
+	}
+	if err := st.SetTags(ctx, SubjectUser, "alice", []string{"noVm", "novm"}); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := st.Tags(ctx)
+	if err != nil || len(tags) != 1 || len(tags[0].Tags) != 1 {
+		t.Fatalf("tags = %+v, %v", tags, err)
+	}
+}
+
 // A root with no rule keeps the historical behaviour: managed is false and files.roots groups decide, so an existing
 // installation is never locked out by the new layer.
 func TestRootWithoutRulesIsNotManaged(t *testing.T) {
