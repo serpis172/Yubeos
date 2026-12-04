@@ -39,6 +39,8 @@ auth:
   require2fa: all
 ```
 
+**Solo Yubeos via Tailscale.** The smallest overlay setup: Yubeos listens on `127.0.0.1:8443` with `behindProxy: true` and `trustedProxies: ["127.0.0.1"]`, then `sudo tailscale serve --bg --https=443 http://127.0.0.1:8443` publishes that single port to your tailnet with a certificate devices already trust. Nothing else on the NAS (SSH, SMB, NFS, add-ons) becomes reachable, and the tailnet ACL decides who may open it. Do not use `tailscale funnel` unless you really want the internet-facing setup below. Full recipe: [Remote access §5.1](../REMOTE-ACCESS.md#51-tailscale-expose-yubeos-and-nothing-else).
+
 **Option C** — Yubeos terminates TLS with your own certificate (obtained with certbot/Caddy/`tailscale cert`; ports 443 and 80 reachable from the internet):
 
 ```yaml

@@ -82,6 +82,46 @@ The client address is the TCP peer, **unless** the peer is in `trustedProxies` �
 - **Updates:** unattended security updates for the OS; Yubeos update notice in the UI.
 - **Do not** expose add-on ports directly; reach add-ons through `/addons/<id>/` behind the Yubeos session.
 
+## 5.1 Tailscale: expose Yubeos and nothing else
+
+The overlay (option A) is the recommended path, and `tailscale serve` is the smallest way to use it: Yubeos keeps listening on loopback, Tailscale terminates TLS with a certificate your devices already trust, and **only the Yubeos port is published to the tailnet** — SSH, SMB, NFS, add-on ports and everything else on the host stay unreachable, because no other service is served.
+
+1. Yubeos listens on loopback and trusts only the local proxy (`tailscale serve` forwards from `127.0.0.1`):
+
+```json
+{
+  "server": {
+    "exposure": "lan",
+    "listen": "127.0.0.1:8443",
+    "behindProxy": true,
+    "trustedProxies": ["127.0.0.1"],
+    "allowedHosts": ["nas.<tailnet>.ts.net"]
+  }
+}
+```
+
+2. Publish that one port on the tailnet:
+
+```bash
+sudo tailscale serve --bg --https=443 http://127.0.0.1:8443
+sudo tailscale serve status     # https://nas.<tailnet>.ts.net → 127.0.0.1:8443
+sudo tailscale funnel status    # must say "Funnel is not enabled"
+```
+
+3. Restrict *who* in the tailnet may open it, in the tailnet policy file (ACL). A tag for the NAS and a group for the people who use Yubeos:
+
+```json
+{
+  "tagOwners": { "tag:yubeos": ["autogroup:admin"] },
+  "groups": { "group:yubeos": ["you@example.com", "brother@example.com"] },
+  "grants": [
+    { "src": ["group:yubeos"], "dst": ["tag:yubeos"], "ip": ["tcp:443"] }
+  ]
+}
+```
+
+Never run `tailscale funnel` for Yubeos unless you have read §2 and §3: Funnel publishes to the whole internet, which is option B/C and needs `server.exposure: remote`, a trusted certificate and 2FA for everyone. With `serve` nothing is exposed outside the tailnet, so `exposure: lan` stays correct and overlay addresses keep counting as local (§4). Yubeos accounts remain the second gate: being in the tailnet only makes the login page reachable.
+
 ## 6. TLS options
 
 | Mode | Notes |
