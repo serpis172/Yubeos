@@ -143,7 +143,7 @@ Authorization is enforced in **middleware by route metadata** (`requires: admin|
 
 ## 7. Audit
 
-Append-only table `audit_log` (`id, ts, actor, role, ip, reqId, action, target, params(redacted), result, jobId`) mirrored to journald (`SYSLOG_IDENTIFIER=yubeos-audit`). Logged: logins (ok/fail), logout, step-up, every `mutate`/`destructive` privileged call, config changes, token create/revoke, terminal open/close, add-on lifecycle, share changes. Secrets/passwords/tokens are never logged. Retention default 365 d; export via `GET /api/v1/audit?format=ndjson`. Tamper-evidence: each row stores `prevHash = SHA-256(prevRow)` forming a hash chain; `yubeosctl doctor` verifies it.
+Append-only table `audit_log` (`id, ts, actor, role, ip, reqId, action, target, params(redacted), result, jobId`) mirrored to journald (`SYSLOG_IDENTIFIER=yubeos-audit`). Logged: logins (ok/fail), logout, step-up, every `mutate`/`destructive` privileged call, config changes, token create/revoke, terminal open/close, add-on lifecycle, share changes, and account administration (`user.create|update|password.reset|delete|2fa.reset`) — from the API with the signed-in administrator as actor, and from the console with actor `yubeosctl`, so a promotion or a second-factor reset made by root is as visible as one made in Settings → Access. Secrets/passwords/tokens are never logged. Retention default 365 d; export via `GET /api/v1/audit?format=ndjson`. Tamper-evidence: each row stores `prevHash = SHA-256(prevRow)` forming a hash chain; `yubeosctl doctor` verifies it.
 
 ## 8. HTTP hardening
 

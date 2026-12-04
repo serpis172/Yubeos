@@ -233,10 +233,27 @@ func yubeosAccountCmd(c *common, action, name string, admin bool, out, errw io.W
 		fmt.Fprintln(errw, "yubeosctl:", err)
 		return 1, true
 	}
+	if err := auditCLI(ctx, d, "user.update", name, map[string]any{"role": string(acct.Role), "enabled": acct.Enabled, "linuxUser": acct.LinuxUser}); err != nil {
+		fmt.Fprintf(errw, "yubeosctl: %s is now an administrator, but the audit entry could not be written: %v\n", name, err)
+		return 1, true
+	}
 	fmt.Fprintf(out, "%s is now a Yubeos administrator: the role was updated in %s.\n", name, path)
 	fmt.Fprintln(out, "  Its password stays in Yubeos: manage it in Settings → Access → Yubeos accounts.")
 	fmt.Fprintln(out, "  No setup link was created and no Linux password was touched.")
 	return 0, true
+}
+
+// auditCLI records a change made from the machine's console in the same hash-chained log the Access page writes to:
+// otherwise the same promotion or reset would appear there when done from the page and nowhere when done by root.
+// There is no request id and no address, because being root on the host is the root of trust (docs/AUTHENTICATION.md
+// §9); the actor and the `via` parameter are what tell the two apart.
+func auditCLI(ctx context.Context, d *db.DB, action, target string, params map[string]any) error {
+	if params == nil {
+		params = map[string]any{}
+	}
+	params["via"] = "yubeosctl"
+	return audit.New(d, nil, nil).Append(ctx, audit.Entry{Actor: "yubeosctl", Role: string(identity.Admin),
+		Action: action, Target: target, Result: audit.OK, Params: params})
 }
 
 type check struct{ level, name, detail string } // level: ok | warn | fail
@@ -465,6 +482,18 @@ func reset2FA(c *common, name string, out, errw io.Writer) int {
 		return 1
 	}
 	defer d.Close()
+	if err := resetFactors(ctx, d, name); err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return 1
+	}
+	fmt.Fprintf(out, "Second factors of %s removed; sessions and trusted devices revoked.\nThe user can sign in from the LOCAL network and will be asked to enrol again.\n", name)
+	return 0
+}
+
+// resetFactors ends the account's sessions and removes its passkeys and trusted devices from the daemon database, then
+// records the change: the Access page audits the same operation, and a reset from the console must not be invisible in
+// the chain. The helper side (TOTP secret, recovery codes) is removed by the caller first.
+func resetFactors(ctx context.Context, d *db.DB, name string) error {
 	for _, q := range []string{
 		`DELETE FROM passkeys WHERE username=?`,
 		`UPDATE trusted_devices SET revoked_at=strftime('%s','now')*1000, revoke_reason='admin-2fa-reset' WHERE username=? AND revoked_at IS NULL`,
@@ -472,12 +501,13 @@ func reset2FA(c *common, name string, out, errw io.Writer) int {
 		`UPDATE users_meta SET has_2fa=0 WHERE username=?`,
 	} {
 		if _, err := d.ExecContext(ctx, q, name); err != nil {
-			fmt.Fprintln(errw, "yubeosctl:", err)
-			return 1
+			return err
 		}
 	}
-	fmt.Fprintf(out, "Second factors of %s removed; sessions and trusted devices revoked.\nThe user can sign in from the LOCAL network and will be asked to enrol again.\n", name)
-	return 0
+	if err := auditCLI(ctx, d, "user.2fa.reset", name, map[string]any{"factors": []string{"totp", "recovery", "passkeys", "trusted-devices"}}); err != nil {
+		return fmt.Errorf("the factors were removed but the audit entry could not be written: %w", err)
+	}
+	return nil
 }
 
 // rootGroupProblem is one configured root that names groups this machine does not have, and the missing names.

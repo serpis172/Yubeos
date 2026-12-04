@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/serpis172/Yubeos/internal/audit"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
 )
@@ -87,16 +88,37 @@ func TestYubeosAccountSkipsSetupLinksAndUpdatesTheRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	acct, ok, err := identity.SQLStore{DB: ro.DB}.Account(ctx, "pluto")
-	_ = ro.Close()
 	if err != nil || !ok || acct.Role != identity.Admin || acct.Source != identity.SourceYubeos {
 		t.Fatalf("stored account = %+v, %v, %v", acct, ok, err)
 	}
+	// The promotion is in the audit chain, next to the entries the Access page writes.
+	var action, actor, target, result, params string
+	if err := ro.QueryRowContext(ctx, `SELECT action, actor, target, result, COALESCE(params,'') FROM audit_log WHERE action='user.update'`).
+		Scan(&action, &actor, &target, &result, &params); err != nil {
+		t.Fatalf("role change not audited: %v", err)
+	}
+	if actor != "yubeosctl" || target != "pluto" || result != audit.OK || !strings.Contains(params, `"admin"`) || !strings.Contains(params, "yubeosctl") {
+		t.Fatalf("role audit entry = %s %s %s %s %s", action, actor, target, result, params)
+	}
+	_ = ro.Close()
 
-	// A Linux-backed account keeps the historical path: the database row does not intercept it.
 	rw, err := db.Open(ctx, path, db.Migrations(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A 2FA reset from the console is audited too (the helper half is not part of this test).
+	if err := resetFactors(ctx, rw, "pluto"); err != nil {
+		t.Fatalf("reset factors: %v", err)
+	}
+	var n int
+	if err := rw.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action='user.2fa.reset' AND actor='yubeosctl' AND target='pluto'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("2FA reset audit entries = %d, %v", n, err)
+	}
+	if verified, err := audit.New(rw, nil, nil).Verify(ctx); err != nil || verified != 2 {
+		t.Fatalf("audit chain = %d, %v", verified, err)
+	}
+
+	// A Linux-backed account keeps the historical path: the database row does not intercept it.
 	if _, err := (identity.SQLStore{DB: rw.DB}).PutAccount(ctx, identity.Account{Username: "linus", UID: 1002, Role: identity.User, Enabled: true, Source: identity.SourceLinux, LinuxUser: "definitely-not-a-user-xyz"}); err != nil {
 		t.Fatal(err)
 	}
