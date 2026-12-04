@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -231,6 +232,9 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 		if open := rootsWithoutGroups(cfg.Files); len(open) > 0 {
 			add("warn", "files.isolation", fmt.Sprintf("%s has no groups: every signed-in user can read and write it; add groups to files.roots to isolate it", strings.Join(open, ", ")))
 		}
+		for _, p := range rootsWithMissingGroups(cfg.Files, linuxGroupExists) {
+			add("warn", "files.groups", fmt.Sprintf("%s names %s, which is not a group on this machine (/etc/group): no account belongs to it, so the root is hidden from everyone; fix the name or create the group with `sudo addgroup %s`", p.Path, quoteList(p.Groups), p.Groups[0]))
+		}
 		checks = append(checks, sambaIncludeCheck("/etc/samba/smb.conf", "/etc/samba/yubeos.conf"))
 	}
 
@@ -409,6 +413,54 @@ func reset2FA(c *common, name string, out, errw io.Writer) int {
 	}
 	fmt.Fprintf(out, "Second factors of %s removed; sessions and trusted devices revoked.\nThe user can sign in from the LOCAL network and will be asked to enrol again.\n", name)
 	return 0
+}
+
+// rootGroupProblem is one configured root that names groups this machine does not have, and the missing names.
+type rootGroupProblem struct {
+	Path   string
+	Groups []string
+}
+
+// rootsWithMissingGroups reports every group listed in files.roots that is absent from /etc/group. A typo there is not a
+// configuration error (configuration validation cannot know the machine's groups), but it silently hides the root from
+// every account, the admin included: doctor names it so the cause is visible. Roots are reported in configuration order
+// and each group once.
+func rootsWithMissingGroups(f config.Files, groupExists func(string) bool) []rootGroupProblem {
+	var out []rootGroupProblem
+	seen := map[string]map[string]bool{}
+	for _, r := range f.Roots {
+		for _, g := range r.Groups {
+			if seen[r.Path] == nil {
+				seen[r.Path] = map[string]bool{}
+			}
+			if seen[r.Path][g] || groupExists(g) {
+				continue
+			}
+			seen[r.Path][g] = true
+			if n := len(out); n > 0 && out[n-1].Path == r.Path {
+				out[n-1].Groups = append(out[n-1].Groups, g)
+				continue
+			}
+			out = append(out, rootGroupProblem{Path: r.Path, Groups: []string{g}})
+		}
+	}
+	return out
+}
+
+// linuxGroupExists resolves a group through os/user, i.e. /etc/group (no cgo, no NSS plugins), the same source the
+// File Explorer uses to decide who sees a root.
+func linuxGroupExists(name string) bool {
+	_, err := user.LookupGroup(name)
+	return err == nil
+}
+
+// quoteList renders group names as `"a"` or `"a", "b"`.
+func quoteList(names []string) string {
+	q := make([]string, 0, len(names))
+	for _, n := range names {
+		q = append(q, strconv.Quote(n))
+	}
+	return strings.Join(q, ", ")
 }
 
 // rootsWithoutGroups lists the roots every signed-in user can reach: the string form and an object without groups both
