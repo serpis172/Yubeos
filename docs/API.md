@@ -91,7 +91,7 @@ There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` an
 ### Files
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/files/roots` | visible roots for the user |
+| GET | `/files/roots` | roots visible to the caller: `{id, label, path, readOnly}`, filtered by the Linux groups of `files.roots` |
 | GET | `/files/list?root=&path=&limit=&after=&sort=` | `{entries, next}`; `next` is the `after` value for the next page |
 | GET | `/files/stat?root=&path=` | single entry |
 | GET | `/files/download?root=&path=` | `Range` supported; always `attachment` |
@@ -99,7 +99,7 @@ There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` an
 | PUT | `/files/upload?root=&path=&name=&overwrite=1` | raw streaming body |
 | POST | `/files/mkdir` · `/files/rename` · DELETE `/files?root=&path=&recursive=` | mutations |
 
-Every operation runs with the daemon's own account (`yubeos`), not the signed-in user's; `files.roots` is the only boundary (see [files §6](modules/files.md#6-as-built-notes-phase-4)).
+Every operation runs with the daemon's own account (`yubeos`), not the signed-in user's; `files.roots` is the boundary (see [files §6](modules/files.md#6-as-built-notes-phase-4)). A root the caller cannot see answers `404`, exactly like a missing one, and a root with `mode: ro` answers `403 root-read-only` on every mutation. With an API token, the `files` scope is required for mutating methods (or `admin`); any scope may read.
 
 ### Terminal
 | Method | Path | Notes |

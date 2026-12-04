@@ -14,27 +14,34 @@ import (
 	"github.com/serpis172/Yubeos/internal/problem"
 )
 
-// File Explorer routes (docs/modules/files.md, Phase 4). Every path is relative to a configured root and every
-// operation runs as the daemon's own account, so the kernel enforces the real permissions.
+// File Explorer routes (docs/modules/files.md, Phase 4). A path is always relative to a configured root, the roots are
+// filtered per caller (ROADMAP Item 7 stage 1) and every operation runs as the daemon's own account.
 func (s *Server) registerFileRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/files/roots", s.require(RoleUser, s.filesRoots))
-	mux.Handle("GET /api/v1/files/list", s.require(RoleUser, s.filesList))
-	mux.Handle("GET /api/v1/files/stat", s.require(RoleUser, s.filesStat))
-	mux.Handle("GET /api/v1/files/download", s.require(RoleUser, s.filesDownload))
-	mux.Handle("POST /api/v1/files/archive", s.require(RoleUser, s.filesArchive))
-	mux.Handle("PUT /api/v1/files/upload", s.require(RoleUser, s.filesUpload))
-	mux.Handle("POST /api/v1/files/mkdir", s.require(RoleUser, s.filesMkdir))
-	mux.Handle("POST /api/v1/files/rename", s.require(RoleUser, s.filesRename))
-	mux.Handle("DELETE /api/v1/files", s.require(RoleUser, s.filesDelete))
+	mux.Handle("GET /api/v1/files/roots", s.require(RoleUser, s.filesRoots, scopeFiles()))
+	mux.Handle("GET /api/v1/files/list", s.require(RoleUser, s.filesList, scopeFiles()))
+	mux.Handle("GET /api/v1/files/stat", s.require(RoleUser, s.filesStat, scopeFiles()))
+	mux.Handle("GET /api/v1/files/download", s.require(RoleUser, s.filesDownload, scopeFiles()))
+	mux.Handle("POST /api/v1/files/archive", s.require(RoleUser, s.filesArchive, scopeFiles()))
+	mux.Handle("PUT /api/v1/files/upload", s.require(RoleUser, s.filesUpload, scopeFiles()))
+	mux.Handle("POST /api/v1/files/mkdir", s.require(RoleUser, s.filesMkdir, scopeFiles()))
+	mux.Handle("POST /api/v1/files/rename", s.require(RoleUser, s.filesRename, scopeFiles()))
+	mux.Handle("DELETE /api/v1/files", s.require(RoleUser, s.filesDelete, scopeFiles()))
 }
 
 func (s *Server) filesSvc(w http.ResponseWriter, r *http.Request) (*files.Service, bool) {
-	if s.opts.Files == nil || len(s.opts.Files.Roots()) == 0 {
+	if !s.opts.Files.Configured() {
 		problem.Write(w, r, http.StatusServiceUnavailable, "files-unavailable", "File Explorer is not configured",
 			"set files.roots in the configuration")
 		return nil, false
 	}
 	return s.opts.Files, true
+}
+
+// filesAccess is the caller whose visible roots are served: an API token acts as its creator, and no route ever widens
+// that with a role bypass.
+func filesAccess(r *http.Request) files.Access {
+	p, _ := PrincipalFrom(r.Context())
+	return files.Access{User: p.Username}
 }
 
 func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err error) {
@@ -45,6 +52,9 @@ func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err err
 		problem.Write(w, r, http.StatusConflict, "conflict", "Already exists", "choose another name or ask to overwrite")
 	case errors.Is(err, files.ErrInvalidPath), errors.Is(err, files.ErrTooLarge):
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid path or name", err.Error())
+	case errors.Is(err, files.ErrReadOnly):
+		problem.Write(w, r, http.StatusForbidden, "root-read-only", "This root is read-only",
+			"the root is configured with mode: ro; an administrator can change it in files.roots")
 	case errors.Is(err, files.ErrIsDir):
 		problem.Write(w, r, http.StatusBadRequest, "is-a-directory", "That is a folder", "download folders as a ZIP archive")
 	case errors.Is(err, files.ErrNotDir):
@@ -67,7 +77,7 @@ func (s *Server) filesRoots(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"roots": svc.Roots()})
+	writeJSON(w, http.StatusOK, map[string]any{"roots": svc.Roots(filesAccess(r))})
 }
 
 func (s *Server) filesList(w http.ResponseWriter, r *http.Request) {
@@ -77,7 +87,7 @@ func (s *Server) filesList(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, err := svc.List(q.Get("root"), q.Get("path"), limit, q.Get("after"), q.Get("sort"))
+	res, err := svc.List(filesAccess(r), q.Get("root"), q.Get("path"), limit, q.Get("after"), q.Get("sort"))
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -90,7 +100,7 @@ func (s *Server) filesStat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	e, err := svc.Stat(r.URL.Query().Get("root"), r.URL.Query().Get("path"))
+	e, err := svc.Stat(filesAccess(r), r.URL.Query().Get("root"), r.URL.Query().Get("path"))
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -104,7 +114,7 @@ func (s *Server) filesDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f, info, err := svc.OpenFile(q.Get("root"), q.Get("path"))
+	f, info, err := svc.OpenFile(filesAccess(r), q.Get("root"), q.Get("path"))
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -135,7 +145,7 @@ func (s *Server) filesArchive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", contentDisposition("attachment", "yubeos-archive.zip"))
 	w.WriteHeader(http.StatusOK)
-	if err := svc.Archive(req.Root, req.Paths, w); err != nil {
+	if err := svc.Archive(filesAccess(r), req.Root, req.Paths, w); err != nil {
 		s.opts.Log.Warn("archive stream ended early", "reqId", RequestID(r.Context()), "err", err)
 	}
 }
@@ -150,7 +160,7 @@ func (s *Server) filesUpload(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Missing name", "name is required")
 		return
 	}
-	e, err := svc.Upload(q.Get("root"), q.Get("path"), q.Get("name"), io.LimitReader(r.Body, maxUploadBytes+1), q.Get("overwrite") == "1")
+	e, err := svc.Upload(filesAccess(r), q.Get("root"), q.Get("path"), q.Get("name"), io.LimitReader(r.Body, maxUploadBytes+1), q.Get("overwrite") == "1")
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -174,7 +184,7 @@ func (s *Server) filesMkdir(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	e, err := svc.Mkdir(req.Root, req.Path, req.Name)
+	e, err := svc.Mkdir(filesAccess(r), req.Root, req.Path, req.Name)
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -195,7 +205,7 @@ func (s *Server) filesRename(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	e, err := svc.Rename(req.Root, req.Path, req.Name)
+	e, err := svc.Rename(filesAccess(r), req.Root, req.Path, req.Name)
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -209,7 +219,7 @@ func (s *Server) filesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	if err := svc.Delete(q.Get("root"), q.Get("path"), q.Get("recursive") == "1"); err != nil {
+	if err := svc.Delete(filesAccess(r), q.Get("root"), q.Get("path"), q.Get("recursive") == "1"); err != nil {
 		s.writeFilesError(w, r, err)
 		return
 	}

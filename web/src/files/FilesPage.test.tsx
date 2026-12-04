@@ -10,11 +10,11 @@ function mockFetch() {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = new URL(String(input), "http://x");
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-    if (url.pathname.endsWith("/files/roots")) return json({ roots: [{ id: "r1", label: "data", path: "/data" }] });
+    if (url.pathname.endsWith("/files/roots")) return json({ roots: [{ id: "r1", label: "data", path: "/data", readOnly: false }] });
     if (url.pathname.endsWith("/files/list")) {
       return url.searchParams.get("after") === "b"
-        ? json({ root: { id: "r1", label: "data", path: "/data" }, path: ".", entries: [entry("c")] })
-        : json({ root: { id: "r1", label: "data", path: "/data" }, path: ".", entries: [entry("a"), entry("b")], next: "b" });
+        ? json({ root: { id: "r1", label: "data", path: "/data", readOnly: false }, path: ".", entries: [entry("c")] })
+        : json({ root: { id: "r1", label: "data", path: "/data", readOnly: false }, path: ".", entries: [entry("a"), entry("b")], next: "b" });
     }
     return new Response("{}", { status: 404 });
   });

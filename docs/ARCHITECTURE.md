@@ -192,7 +192,7 @@ auth:       { mode: native, adminGroup: yubeos-admin, userGroup: yubeos-user, re
               allowPasskeyAsSoleFactor: true, sessionIdleMinutes: 30, remoteIdleMinutes: 15, sessionMaxHours: 12,
               lockoutThreshold: 10, lockoutMinutes: 15, adminRemoteTrustedDeviceDays: 14, breachCheck: false }
 providers:  { storage: auto, gpu: auto, power: auto }
-files:      { roots: ["/mnt"], followSymlinks: false }
+files:      { roots: ["/mnt"], followSymlinks: false }  # a root is a path string, or {path, label, groups, mode}
 terminal:   { allowUsers: false, requireStepUpWhenRemote: true, maxSessionsPerUser: 5, detachedTtlMinutes: 30 }
 addons:     { enabled: true, baseDomain: "", catalogs: [ { id: official, url: "https://github.com/serpis172/Yubeos-addons", verify: true } ] }
 repopapers: { enabled: true, githubTokenFile: "", sources: [github, arxiv, semanticscholar, huggingface] }
@@ -229,7 +229,7 @@ At start-up `yubeosd` records versions of OpenZFS, smartmontools, Samba, Docker,
 |---|---|---|
 | Two processes (daemon + helper) | IPC layer, more packaging | Never — security foundation |
 | SQLite only | Single writer, no HA | Multi-node or > 10 k writes/s |
-| File operations run as the daemon account ([files](modules/files.md)) | No per-user kernel isolation; `files.roots` is the boundary | Two-user acceptance test or a credential-based spawner |
+| File operations run as the daemon account ([files](modules/files.md)) | No per-user kernel isolation; `files.roots` is the boundary. Roots are filtered per caller by Linux group (Item 7 stage 1), but inside a root the daemon's permissions apply | Credential-based spawner (`cmd/yubeos-fsworker`, Item 7 stage 2) and the two-user acceptance test |
 | `nvidia-smi` streaming instead of NVML | CSV parsing, extra process | Need MIG details / sub-second sampling |
 | Compose CLI via helper instead of Docker SDK | Less typed control | Per-container streaming stats at scale |
 | Layer on stock Ubuntu, no own ISO | Less control of base image | Demand for appliance install → `live-build` ISO (post-1.0) |

@@ -41,7 +41,14 @@ const sessionCookie = "__Host-yubeos_session"
 
 type routeOpt func(*routeOpts)
 
-type routeOpts struct{ allowEnrollment, stepUp, stepUpIfRemote bool }
+type routeOpts struct {
+	allowEnrollment, stepUp, stepUpIfRemote bool
+	// scope is the API-token scope a MUTATING request needs, on top of the role check ("" means admin only).
+	scope string
+}
+
+// scopeFiles lets an API token with the `files` scope use the mutating /files/* routes (TD-021).
+func scopeFiles() routeOpt { return func(o *routeOpts) { o.scope = "files" } }
 
 // stepUp requires a recent second-factor re-authentication (POST /auth/stepup) on the session.
 func stepUp() routeOpt { return func(o *routeOpts) { o.stepUp = true } }
@@ -78,6 +85,11 @@ func (s *Server) require(min Role, h http.HandlerFunc, opts ...routeOpt) http.Ha
 				p := Principal{Username: pt.Username, Role: Role(pt.Token.Role), TokenID: pt.Token.ID}
 				if ro.stepUp || ro.stepUpIfRemote {
 					problem.Write(w, r, http.StatusForbidden, "step-up-required", "Confirm it is you", "API tokens cannot confirm a destructive action: use an interactive session")
+					return
+				}
+				if !tokenAllows(pt.Token.Scopes, r.Method, ro.scope) {
+					problem.Write(w, r, http.StatusForbidden, "token-scope", "API token scope too narrow",
+						"changing anything needs a token with the admin scope, or the files scope for /files/*")
 					return
 				}
 				if min == RoleAdmin && p.Role != RoleAdmin {

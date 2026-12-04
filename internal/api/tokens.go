@@ -25,6 +25,29 @@ func (s *Server) registerTokenRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/auth/tokens/{id}", s.require(RoleUser, s.revokeToken))
 }
 
+// hasScope reports whether scopes contains want.
+func hasScope(scopes []string, want string) bool {
+	for _, s := range scopes {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// tokenAllows decides whether a bearer token may use a route. Reading needs no particular scope (every token can read
+// what its creator could read); a mutating request needs admin, or the route's own scope — so a `read` token can no
+// longer upload or delete, and a `files` token can write only under /files/* (docs/SECURITY.md §5).
+func tokenAllows(scopes []string, method, routeScope string) bool {
+	if !isUnsafe(method) {
+		return true
+	}
+	if hasScope(scopes, "admin") {
+		return true
+	}
+	return routeScope != "" && hasScope(scopes, routeScope)
+}
+
 func apiTokenDTOOf(t auth.Token) apiTokenDTO {
 	scopes := t.Scopes
 	if scopes == nil {

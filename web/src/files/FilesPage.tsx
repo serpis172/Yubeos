@@ -45,6 +45,9 @@ export function FilesPage() {
   });
   const entries = useMemo(() => list.data?.pages.flatMap((p) => p.entries) ?? [], [list.data]);
   const segments = useMemo(() => (path === "." ? [] : path.split("/")), [path]);
+  // files.roots mode: ro — the server refuses the writes too, this only hides buttons that cannot work.
+  const readOnly = roots.data?.roots.find((r) => r.id === root)?.readOnly === true;
+  const noRoots = roots.data?.roots.length === 0;
 
   const refresh = () => { setSelected([]); void qc.invalidateQueries({ queryKey: ["files"] }); };
   const run = async (fn: () => Promise<unknown>) => {
@@ -95,6 +98,7 @@ export function FilesPage() {
             {(roots.data?.roots ?? []).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </label>
+        {readOnly && <span className={styles.muted} title={t("files.readOnlyHint")}>{t("files.readOnly")}</span>}
         <nav aria-label={t("files.breadcrumb")} className={styles.muted}>
           <button className={styles.link} onClick={() => setPath(".")}>/</button>
           {segments.map((s, i) => (
@@ -107,10 +111,10 @@ export function FilesPage() {
       </div>
 
       <div className={styles.row}>
-        <button className={styles.button} onClick={newFolder} disabled={busy || !root}>{t("files.newFolder")}</button>
-        <label className={styles.button}>
+        <button className={styles.button} onClick={newFolder} disabled={busy || !root || readOnly}>{t("files.newFolder")}</button>
+        <label className={styles.button} aria-disabled={readOnly}>
           {t("files.upload")}
-          <input type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ""; }} />
+          <input type="file" multiple hidden disabled={readOnly} onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ""; }} />
         </label>
         <button className={styles.button} disabled={!selected.length} onClick={() => void archive()}>
           {t("files.archive")}
@@ -122,6 +126,7 @@ export function FilesPage() {
         )}
       </div>
 
+      {noRoots && <div className={styles.card}><p className={styles.muted}>{t("files.noRoots")}</p></div>}
       {error && <p className={styles.error} role="alert">{error}</p>}
       {list.isPending && <div className={styles.card} aria-busy="true">{t("files.loading")}</div>}
       {list.isError && <p className={styles.error} role="alert">{t("files.loadFailed")}</p>}
@@ -148,8 +153,8 @@ export function FilesPage() {
                 <td>{e.dir ? "—" : fmtBytes(Number(e.size))}</td>
                 <td className={styles.muted}>{fmtDate(e.modifiedAt)}</td>
                 <td className={styles.row}>
-                  <button className={styles.link} onClick={() => rename(e.path, e.name)} disabled={busy}>{t("files.rename")}</button>
-                  <button className={styles.link} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy}>{t("files.delete")}</button>
+                  <button className={styles.link} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>{t("files.rename")}</button>
+                  <button className={styles.link} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>{t("files.delete")}</button>
                 </td>
               </tr>
             ))}

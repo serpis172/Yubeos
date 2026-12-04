@@ -5,6 +5,8 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -76,8 +78,72 @@ type Providers struct {
 }
 
 type Files struct {
-	Roots          []string `json:"roots"`
-	FollowSymlinks bool     `json:"followSymlinks"`
+	Roots          []Root `json:"roots"`
+	FollowSymlinks bool   `json:"followSymlinks"`
+}
+
+// Root is one entry of files.roots. Both forms are accepted:
+//
+//	files:
+//	  roots:
+//	    - /mnt/media            # string: visible to every signed-in user, writable (the historical meaning)
+//	    - path: /mnt/backup     # object: the same when groups is empty
+//	      label: Backup
+//	      groups: [backup]
+//	      mode: ro
+//
+// Groups are Linux groups: a root is visible to an account that is a member of at least one of them, and an admin gets
+// no implicit extra visibility (docs/modules/files.md §3).
+type Root struct {
+	Path   string   `json:"path"`
+	Label  string   `json:"label,omitempty"`
+	Groups []string `json:"groups,omitempty"`
+	Mode   string   `json:"mode,omitempty"` // rw (default) | ro
+}
+
+// UnmarshalJSON accepts either the plain string form or the object form, and rejects unknown object keys so a typo
+// ("group:" instead of "groups:") fails the load instead of quietly opening the root to everyone.
+func (r *Root) UnmarshalJSON(b []byte) error {
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		var path string
+		if err := json.Unmarshal(trimmed, &path); err != nil {
+			return err
+		}
+		*r = Root{Path: path}
+		return nil
+	}
+	type rootJSON Root // shadow: no recursion into this method
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	var v rootJSON
+	if err := dec.Decode(&v); err != nil {
+		return err
+	}
+	*r = Root(v)
+	return nil
+}
+
+// MarshalJSON keeps a plain root a plain string, so a config round-trip stays readable.
+func (r Root) MarshalJSON() ([]byte, error) {
+	if r.Label == "" && len(r.Groups) == 0 && (r.Mode == "" || r.Mode == "rw") {
+		return json.Marshal(r.Path)
+	}
+	type rootJSON Root
+	return json.Marshal(rootJSON(r))
+}
+
+// ReadOnly reports whether the root refuses every mutating operation.
+func (r Root) ReadOnly() bool { return r.Mode == "ro" }
+
+// RootPaths returns the configured paths. The drop-in generator, the helper's containment check and the share
+// validator only need the paths, not the visibility rules.
+func (f Files) RootPaths() []string {
+	out := make([]string, 0, len(f.Roots))
+	for _, r := range f.Roots {
+		out = append(out, r.Path)
+	}
+	return out
 }
 
 type Terminal struct {
@@ -131,7 +197,7 @@ func Default() Config {
 			GlobalFailureLimit: 100, GlobalFailureWindowMinutes: 10,
 		},
 		Providers: Providers{Storage: "auto", GPU: "auto", Power: "auto"},
-		Files:     Files{Roots: []string{"/mnt"}},
+		Files:     Files{Roots: []Root{{Path: "/mnt"}}},
 		Terminal:  Terminal{MaxSessionsPerUser: 5, DetachedTTLMinutes: 30, RequireStepUpWhenRemote: true},
 		Addons:    Addons{Enabled: true, PortRange: "20000-29999"},
 		RepoPapers: RepoPapers{
@@ -208,16 +274,25 @@ func applyEnv(v reflect.Value, prefix string, env map[string]string) error {
 			}
 			f.SetInt(int64(n))
 		case reflect.Slice:
-			if f.Type().Elem().Kind() != reflect.String {
-				return fmt.Errorf("%s: unsupported slice type", key)
-			}
 			var parts []string
 			for _, p := range strings.Split(raw, ",") {
 				if p = strings.TrimSpace(p); p != "" {
 					parts = append(parts, p)
 				}
 			}
-			f.Set(reflect.ValueOf(parts))
+			if f.Type().Elem().Kind() == reflect.String {
+				f.Set(reflect.ValueOf(parts))
+				continue
+			}
+			// files.roots: a comma-separated list of paths keeps the historical meaning (visible to every user).
+			if f.Type() != reflect.TypeOf([]Root{}) {
+				return fmt.Errorf("%s: unsupported slice type", key)
+			}
+			roots := make([]Root, 0, len(parts))
+			for _, p := range parts {
+				roots = append(roots, Root{Path: p})
+			}
+			f.Set(reflect.ValueOf(roots))
 		default:
 			return fmt.Errorf("%s: unsupported field kind %s", key, f.Kind())
 		}
@@ -349,14 +424,32 @@ func (c Config) Validate() error {
 	rootSeen := map[string]bool{}
 	for _, r := range c.Files.Roots {
 		switch {
-		case !filepath.IsAbs(r):
-			bad("files.roots entry %q must be absolute", r)
-		case filepath.Clean(r) == "/":
+		case r.Path == "":
+			bad("files.roots entry has an empty path")
+		case !filepath.IsAbs(r.Path):
+			bad("files.roots entry %q must be absolute", r.Path)
+		case filepath.Clean(r.Path) == "/":
 			bad("files.roots must not contain \"/\": expose specific directories, not the whole filesystem")
-		case rootSeen[filepath.Clean(r)]:
-			bad("files.roots entry %q is duplicated", r)
+		case rootSeen[filepath.Clean(r.Path)]:
+			bad("files.roots entry %q is duplicated", r.Path)
 		}
-		rootSeen[filepath.Clean(r)] = true
+		rootSeen[filepath.Clean(r.Path)] = true
+		if !oneOf(r.Mode, "", "rw", "ro") {
+			bad("files.roots entry %q: mode must be rw|ro, got %q", r.Path, r.Mode)
+		}
+		if len(r.Label) > 64 || strings.ContainsAny(r.Label, "\x00\n\r\t") {
+			bad("files.roots entry %q: label must be at most 64 printable characters", r.Path)
+		}
+		groupSeen := map[string]bool{}
+		for _, g := range r.Groups {
+			if !validGroupName(g) {
+				bad("files.roots entry %q: %q is not a Linux group name", r.Path, g)
+			}
+			if groupSeen[g] {
+				bad("files.roots entry %q: group %q is listed twice", r.Path, g)
+			}
+			groupSeen[g] = true
+		}
 	}
 	if c.Terminal.Shell != "" && !filepath.IsAbs(c.Terminal.Shell) {
 		bad("terminal.shell must be an absolute path (or empty for the user's login shell)")
@@ -414,6 +507,20 @@ func validHostEntry(h string) bool {
 			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+// validGroupName accepts what /etc/group allows, without an NSS lookup: a typo must fail the configuration instead of
+// silently producing a root that nobody (or everybody) can see.
+func validGroupName(s string) bool {
+	if s == "" || len(s) > 32 || s[0] == '-' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.') {
+			return false
 		}
 	}
 	return true

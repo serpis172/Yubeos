@@ -781,7 +781,7 @@ paths:
       operationId: listFileRoots
       tags:
       - files
-      summary: List the configured file roots
+      summary: List the file roots visible to the caller
       responses:
         '200':
           description: Roots
@@ -2901,10 +2901,12 @@ components:
           default: 32
     FileRoot:
       type: object
+      description: A root the calling account may see. Roots are filtered per caller from files.roots groups.
       required:
       - id
       - label
       - path
+      - readOnly
       properties:
         id:
           type: string
@@ -2912,6 +2914,9 @@ components:
           type: string
         path:
           type: string
+        readOnly:
+          type: boolean
+          description: Mutating operations on this root are refused (files.roots mode ro).
     FileEntry:
       type: object
       required:

@@ -219,9 +219,47 @@
         "roots": {
           "type": "array",
           "minItems": 1,
+          "description": "Directories the File Explorer may serve. A plain string is a root every signed-in user can read and write; the object form restricts it to members of the listed Linux groups and can make it read-only.",
           "items": {
-            "type": "string",
-            "pattern": "^/"
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^/"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "groups": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "description": "Linux groups; an account in at least one of them sees the root. Empty means visible to every signed-in user.",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$"
+                    }
+                  },
+                  "mode": {
+                    "enum": [
+                      "rw",
+                      "ro"
+                    ],
+                    "default": "rw"
+                  }
+                }
+              }
+            ]
           },
           "default": [
             "/mnt"

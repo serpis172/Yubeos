@@ -1351,7 +1351,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the configured file roots */
+        /** List the file roots visible to the caller */
         get: operations["listFileRoots"];
         put?: never;
         post?: never;
@@ -2304,10 +2304,13 @@ export interface components {
             /** @default 32 */
             rows: number;
         };
+        /** @description A root the calling account may see. Roots are filtered per caller from files.roots groups. */
         FileRoot: {
             id: string;
             label: string;
             path: string;
+            /** @description Mutating operations on this root are refused (files.roots mode ro). */
+            readOnly: boolean;
         };
         FileEntry: {
             name: string;

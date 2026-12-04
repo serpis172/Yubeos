@@ -39,7 +39,7 @@ func dropinCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "yubeosctl:", err)
 		return 1
 	}
-	res, err := sysdunit.RenderRootsDropIn(cfg.Files.Roots)
+	res, err := sysdunit.RenderRootsDropIn(cfg.Files.RootPaths())
 	if err != nil {
 		fmt.Fprintln(errw, "yubeosctl:", err)
 		return 1

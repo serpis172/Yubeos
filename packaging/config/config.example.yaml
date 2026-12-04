@@ -22,6 +22,16 @@ auth:
 # access:
 #   allowCidrs: ["203.0.113.0/24"]   # optional allow-list applied to REMOTE origins only
 
+files:
+  roots:
+    - /mnt                       # a plain string: every signed-in user can read and write this root
+    # Restrict a root to Linux groups (an account in one of them sees it) and/or make it read-only.
+    # - path: /mnt/backup
+    #   label: Backup
+    #   groups: [backup]
+    #   mode: ro
+  followSymlinks: false
+
 logging:
   level: info
   format: json

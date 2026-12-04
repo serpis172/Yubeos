@@ -19,11 +19,28 @@ From the sketch: breadcrumb bar `/ … / … /`, a table with **Name · Date · 
 
 - Configured **roots** (`files.roots`, default `/mnt`) are the visible top level; the UI shows a root picker. Additional per-user roots: the user's `$HOME` if enabled.
 - All paths are API-relative to a root: `{root: "/mnt", path: "tank/media/films"}`. The server canonicalises, rejects `..`, NUL, and anything escaping the root; symlinks are *not followed* by default (shown with a link badge).
-- **As built** operations run as the daemon account (`yubeos`), so the kernel enforces `yubeos`'s permissions and `files.roots` is the real boundary (see §6). The per-user model below is the design, not implemented.
+- **A root is an object or a plain string.** `path` is required; `label` is the picker name (default: the base name); `groups` lists Linux groups — an account that is a member of at least one of them sees the root, and a root without groups is visible to every signed-in user, which is exactly what the string form has always meant; `mode: ro` refuses every write while reads keep working.
 
-## 3. Execution model (designed): operations as the requesting user
+  ```yaml
+  files:
+    roots:
+      - /mnt/media                 # string: every signed-in user, writable
+      - path: /mnt/backup
+        label: Backup
+        groups: [backup]           # members of the Linux group backup only
+        mode: ro
+      - path: /srv/family
+        groups: [family, media]    # any of the groups is enough
+  ```
 
-**Not implemented.** The shipped code opens every path in-process with `os.Root` (per-root jail, no `..`/absolute/symlink escape) as `yubeos`; there is no helper method and no `cmd/yubeos-fsworker`. The design below explains why a per-user worker would be needed for real kernel isolation.
+- **Visibility is resolved per request from the caller's Linux account** (`os/user`: `/etc/passwd` + `/etc/group`, cached for 30 s). An admin gets no implicit extra visibility: it sees a root when its own account is in one of the groups, and the only elevated path remains the step-up window. An unknown account, or a failed lookup, sees only the roots without groups — the filter fails closed. A root the caller cannot see answers exactly like a missing one (`404`), so the API is not an existence oracle.
+- **As built** the operations run as the daemon account (`yubeos`), so the visibility filter above is an application check, not OS-level isolation: `files.roots` decides who may reach a root, while `yubeos`'s own permissions still decide what happens inside it (see §6).
+
+## 3. Execution model
+
+**Stage 1 — application filter (implemented 2026-12-04, [ROADMAP Item 7](../ROADMAP.md)).** The visibility rules of §2: `files.roots` objects with Linux groups, the root list computed per principal and filtered before any disk access, `mode: ro` enforced server-side, and the `files` API-token scope enforced on the `/files/*` routes. This closes the "every signed-in user sees every root" exposure for every root that has groups, without a new process model. It is a filter in one process, so it cannot enforce what the operating system owns: two roots with the same groups, or a `yubeos` account that can chmod its way around the filter, remain a stage-2 problem.
+
+**Stage 2 — kernel isolation (designed, not implemented).** The shipped code opens every path in-process with `os.Root` (per-root jail, no `..`/absolute/symlink escape) as `yubeos`; there is no helper method and no `cmd/yubeos-fsworker`. Only the worker below makes the File Explorer agree with SMB/NFS and passes acceptance criterion 1.
 
 **Decision (2026-12-04): hybrid, option C.** Stage 1 is an application-level visibility filter (`files.roots` as `{path, label, groups, mode}`, per-principal root list, API refuses a hidden root before touching the disk), shipped first because it closes the most obvious exposure without waiting for a new process model. Stage 2 is the worker below, which is the end state: only the kernel can make File Explorer agree with SMB/NFS, and a filter alone cannot pass acceptance criterion 1. Writes move from `yubeosd` to the worker, so the generated `ReadWritePaths=` drop-in moves to `yubeos-priv.service` in the same change; do not move it earlier. Full design, sub-decisions (visibility, admin, config migration, API tokens) and acceptance: [ROADMAP Item 7](../ROADMAP.md).
 
@@ -57,7 +74,7 @@ Unicode names, 255-byte limit, names beginning with `-`, spaces, sockets/FIFOs/d
 
 ## 5. Acceptance criteria (Phase 4)
 
-1. A non-admin user cannot read or write anything their Linux account cannot (verified by integration tests with two accounts).
+1. A non-admin user cannot read or write anything their Linux account cannot (verified by integration tests with two accounts). **Partially met:** the stage-1 filter is covered by unit and handler tests with two accounts (a root gated by a group is unreachable, and answers `404`, for an account outside it), but OS-level enforcement is stage 2, so the criterion stays open until the worker exists.
 2. Upload of a 20 GB file works with ≤ 50 MB server RSS growth; killing the browser leaves no visible partial file.
 3. Directory with 100 000 entries lists first page < 500 ms and scrolls smoothly.
 4. ZIP of 5 000 files streams with constant memory.
@@ -65,12 +82,17 @@ Unicode names, 255-byte limit, names beginning with `-`, spaces, sockets/FIFOs/d
 
 ## 6. As-built notes (Phase 4)
 
-- **Jail:** every request resolves `root` to one configured root and opens it with `os.Root` (`os.OpenRoot`, Go 1.24+), so `..`, absolute paths and symlinks pointing outside the root fail at the kernel-assisted layer instead of a string prefix check. The fsworker process from ADR-0015 was not required for the exposed operations: list/stat/open/rename/unlink all happen relative to the root descriptor. **The operations run as the daemon's account (`yubeos`), not as the requesting user**, so the kernel enforces that account's permissions; per-user isolation is not implemented (acceptance item 1 is open).
+- **Jail:** every request resolves `root` to one configured root and opens it with `os.Root` (`os.OpenRoot`, Go 1.24+), so `..`, absolute paths and symlinks pointing outside the root fail at the kernel-assisted layer instead of a string prefix check. The fsworker process from ADR-0015 was not required for the exposed operations: list/stat/open/rename/unlink all happen relative to the root descriptor. **The operations run as the daemon's account (`yubeos`), not as the requesting user**, so the kernel enforces that account's permissions; stage 2 of Item 7 is what changes that.
+- **Per-principal visibility (Item 7 stage 1):** `internal/files` holds one `rootEntry` per configured root with its groups; `Roots(Access)`, `root(Access, id)` and `open(Access, …)` filter them, so every public method takes the caller and a hidden root returns `ErrRootNotFound` before `os.OpenRoot` runs. Groups come from `files.LinuxGroups` (`os/user`, no cgo/NSS plugins, 30 s cache) unless a lookup is injected. Root IDs are assigned before filtering (`r1`, `r2`, … in configuration order), so an ID does not move when a caller's groups change. Group names are not exposed by the API.
+- **Read-only roots:** `mode: ro` is checked in `Upload`, `Mkdir`, `Rename` and `Delete` and answered as `403 root-read-only`; listing, download and ZIP keep working. The UI hides the write actions for such a root, but the server refuses them regardless.
+- **API tokens:** the `files` scope is enforced per route on top of the role check: a token may read with any scope, while `PUT`/`POST`/`DELETE` need `files` on `/files/*` (or `admin`). A `read` token can no longer upload or delete; this also closes the TD-021 gap for these routes.
+- **doctor:** `yubeosctl doctor` reports every root without groups as `files.isolation` with a warning, because such a root is reachable by every signed-in user — the string form included, so existing installations are never locked out silently.
 - **Listing:** `internal/files` returns a `FileList` with `entries` and a `next` cursor (name-based, `?after=`), NUL-safe names, `link` entries marked and never followed for downloads. The default order is case-insensitive name only (no directories first); `sort=size|date` puts folders first. The whole directory is read and every entry is `Info()`-ed before the page is sliced, so a 10 k-entry directory is bounded by the `limit` in the response but not streamed internally.
 - **Upload:** raw body (`PUT /files/upload`) is streamed to a hidden `.yubeos-upload-*` file in the destination directory with `O_EXCL`, fsynced, then renamed; `overwrite=1` is required to replace an existing file. The request body is capped at 32 GiB (`maxUploadBytes` in the handler) and a failed/aborted copy removes the temporary file. There is no `Content-Length` free-space pre-check.
 - **ZIP:** `POST /files/archive` streams a standard ZIP with the UTF-8 flag for non-ASCII names. Selected paths are capped at 5000 per request; symlinks, sockets, FIFOs and devices are skipped (never dereferenced, and not stored either); there is no total-size check before the first byte.
-- **Handlers:** `/files/roots`, `/files/list`, `/files/stat`, `/files/download` (Range + `ETag` + `Content-Disposition: attachment`), `/files/upload`, `/files/mkdir`, `/files/rename`, `DELETE /files`, `/files/archive`. Every route requires the `user` role and, for mutating methods, the session CSRF token and Origin check. The `files` API-token scope exists but is not enforced separately: any authenticated user (or any non-admin token, including a `read` token) can call the mutating routes. Every path is re-validated server-side.
+- **Handlers:** `/files/roots`, `/files/list`, `/files/stat`, `/files/download` (Range + `ETag` + `Content-Disposition: attachment`), `/files/upload`, `/files/mkdir`, `/files/rename`, `DELETE /files`, `/files/archive`. Every route requires the `user` role and, for mutating methods, the session CSRF token and Origin check. Mutating methods additionally need the `files` token scope when the caller is an API token. Every path is re-validated server-side.
 - **UI:** `/files` — root picker, breadcrumb, selection with a ZIP download, multi-file upload with a 409 → "replace?" confirmation, per-row rename/delete, direct download links (no blob buffering in JS).
 - **Unit:** `yubeosd.service` keeps `ProtectSystem=strict` and gains `ReadWritePaths=` for exactly the configured roots through the generated drop-in `10-yubeos-roots.conf` (`yubeosctl dropin --print|--check|--reload`, run by `postinst`, checked by `doctor`). Roots under `/home`, `/root`, `/run/user`, `/proc`, `/sys` and `/dev` are reported instead of listed, because `ProtectHome=yes` hides them. A write refused with `EROFS` (drop-in missing or stale) becomes `409 read-only` with the command to fix it, not an internal error.
 - **Tests:** jail escape (`..`, absolute, symlink out), paging, atomic upload with a concurrent writer, mkdir/rename/delete, ZIP contents and symlink handling.
-- **Not done here:** p95 on 10 k entries and the two-user permission check need the VM lab (TD-007).
+- **Not done here:** p95 on 10 k entries and the two-user *kernel* permission check (one real Linux account per user, files owned by them) need the VM lab (TD-007); the two-account filter test does not need it.
+- **UI:** the root picker shows the roots the caller may see; a read-only root displays a "Read-only" badge and hides New folder, Upload, Rename and Delete. When no root is visible (every root is gated by a group the account is not in) the page says so instead of showing an empty picker.

@@ -1,6 +1,10 @@
 // Package files implements the File Explorer backend (docs/modules/files.md, Phase 4). Every path is relative to a
-// configured root and resolved through os.Root, so ".." and symbolic links cannot leave the root; the kernel still
-// enforces the permissions of the account yubeosd runs as, which is the primary control.
+// configured root and resolved through os.Root, so ".." and symbolic links cannot leave the root.
+//
+// Stage 1 of the per-user isolation design (ROADMAP Item 7) is implemented here: a root may list Linux groups, and only
+// an account that is a member of one of them sees it — the API answers exactly like "unknown root" otherwise. The
+// kernel still enforces the permissions of the account yubeosd runs as, so this is a visibility filter, not OS-level
+// isolation: stage 2 is the per-user fsworker.
 package files
 
 import (
@@ -11,11 +15,13 @@ import (
 	"io/fs"
 	"mime"
 	"os"
+	"os/user"
 	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,16 +34,42 @@ var (
 	ErrIsDir        = errors.New("files: is a directory")
 	ErrNotDir       = errors.New("files: not a directory")
 	ErrTooLarge     = errors.New("files: name too long")
+	ErrReadOnly     = errors.New("files: root is read-only")
 )
 
 // MaxNameBytes is the Linux NAME_MAX; longer names are refused before the filesystem returns ENAMETOOLONG.
 const MaxNameBytes = 255
 
-// Root is one visible top-level directory.
+// Spec is one configured root. Groups empty means "visible to every signed-in user", which is what the plain-string
+// configuration form has always meant; ReadOnly refuses every mutating operation on the root.
+type Spec struct {
+	Path     string
+	Label    string
+	Groups   []string
+	ReadOnly bool
+}
+
+// Root is one visible top-level directory. The groups that gate it are deliberately not exposed: the API must neither
+// confirm a root the caller cannot see nor name the group that would unlock it.
 type Root struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Path  string `json:"path"`
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Path     string `json:"path"`
+	ReadOnly bool   `json:"readOnly"`
+}
+
+// Access is the caller whose roots are served. Visibility comes from the Linux account's groups, so the File Explorer
+// and the SMB/NFS shares describe the same "who" (docs/modules/files.md §3).
+type Access struct {
+	User string
+}
+
+// GroupLookup resolves the Linux groups of an account (tests inject a fake; production reads /etc/group).
+type GroupLookup func(username string) ([]string, error)
+
+type rootEntry struct {
+	Root
+	groups []string
 }
 
 // Entry is one directory row.
@@ -61,56 +93,186 @@ type ListResult struct {
 	Next string `json:"next,omitempty"`
 }
 
-// Service serves the configured roots.
+// Service serves the roots the requesting account may see.
 type Service struct {
-	roots  []Root
+	roots  []rootEntry
 	follow bool
+	lookup GroupLookup
+
+	mu    sync.Mutex
+	cache map[string]cachedGroups
 }
 
-// New builds a Service from absolute root paths. IDs are stable for a given configuration order (r1, r2, …).
+type cachedGroups struct {
+	names []string
+	at    time.Time
+}
+
+// groupsTTL bounds how long one Linux group lookup is reused: membership changes rarely and every request would
+// otherwise read /etc/passwd and /etc/group.
+const groupsTTL = 30 * time.Second
+
+// New builds a Service from absolute root paths visible to every signed-in user (the plain-string configuration form).
 func New(rootPaths []string, followSymlinks bool) *Service {
-	s := &Service{follow: followSymlinks}
+	specs := make([]Spec, 0, len(rootPaths))
+	for _, p := range rootPaths {
+		specs = append(specs, Spec{Path: p})
+	}
+	return NewSpecs(specs, followSymlinks)
+}
+
+// NewSpecs builds a Service from configured roots. IDs are stable for a given configuration order (r1, r2, …) and are
+// assigned before any visibility filter, so an ID never changes when the caller's groups do.
+func NewSpecs(specs []Spec, followSymlinks bool) *Service {
+	s := &Service{follow: followSymlinks, cache: map[string]cachedGroups{}}
 	seen := map[string]bool{}
-	for i, p := range rootPaths {
-		clean := filepath.Clean(p)
+	for _, spec := range specs {
+		clean := filepath.Clean(spec.Path)
 		if !filepath.IsAbs(clean) || clean == "/" || seen[clean] {
 			continue
 		}
 		seen[clean] = true
-		label := filepath.Base(clean)
-		if label == "." || label == string(filepath.Separator) || label == "" {
-			label = clean
+		label := strings.TrimSpace(spec.Label)
+		if label == "" {
+			label = filepath.Base(clean)
+			if label == "." || label == string(filepath.Separator) || label == "" {
+				label = clean
+			}
 		}
-		s.roots = append(s.roots, Root{ID: "r" + strconv.Itoa(i+1), Label: label, Path: clean})
+		s.roots = append(s.roots, rootEntry{
+			Root:   Root{ID: "r" + strconv.Itoa(len(s.roots)+1), Label: label, Path: clean, ReadOnly: spec.ReadOnly},
+			groups: normalizeGroups(spec.Groups),
+		})
 	}
 	return s
 }
 
-// Roots lists the visible top-level directories.
-func (s *Service) Roots() []Root { return append([]Root(nil), s.roots...) }
+// WithGroupLookup replaces the Linux group resolver (tests, or a caller that already read /etc/group).
+func (s *Service) WithGroupLookup(fn GroupLookup) *Service {
+	s.lookup = fn
+	return s
+}
 
-func (s *Service) root(id string) (Root, error) {
+func normalizeGroups(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := map[string]bool{}
+	for _, g := range in {
+		if g = strings.TrimSpace(g); g != "" && !seen[g] {
+			seen[g] = true
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Configured reports whether at least one root is configured (the API answers 503 otherwise).
+func (s *Service) Configured() bool { return s != nil && len(s.roots) > 0 }
+
+// Roots lists the roots acc may see. A root without groups is visible to every signed-in user; an admin gets no
+// implicit extra visibility, only the roots its own Linux account is in.
+func (s *Service) Roots(acc Access) []Root {
+	groups := s.groupsOf(acc.User)
+	out := make([]Root, 0, len(s.roots))
 	for _, r := range s.roots {
-		if r.ID == id {
+		if visibleTo(r, groups) {
+			out = append(out, r.Root)
+		}
+	}
+	return out
+}
+
+func visibleTo(r rootEntry, groups map[string]bool) bool {
+	if len(r.groups) == 0 {
+		return true
+	}
+	for _, g := range r.groups {
+		if groups[g] {
+			return true
+		}
+	}
+	return false
+}
+
+// groupsOf returns the caller's Linux groups, cached for groupsTTL. An unknown account or a failed lookup yields no
+// groups: only the roots visible to everyone stay reachable, which fails closed.
+func (s *Service) groupsOf(user string) map[string]bool {
+	out := map[string]bool{}
+	if user == "" {
+		return out
+	}
+	now := time.Now()
+	s.mu.Lock()
+	entry, ok := s.cache[user]
+	s.mu.Unlock()
+	if !ok || now.Sub(entry.at) > groupsTTL {
+		names, err := s.resolveGroups(user)
+		if err != nil {
+			names = nil
+		}
+		entry = cachedGroups{names: names, at: now}
+		s.mu.Lock()
+		s.cache[user] = entry
+		s.mu.Unlock()
+	}
+	for _, g := range entry.names {
+		out[g] = true
+	}
+	return out
+}
+
+func (s *Service) resolveGroups(user string) ([]string, error) {
+	if s.lookup != nil {
+		return s.lookup(user)
+	}
+	return LinuxGroups(user)
+}
+
+// LinuxGroups returns the group names of a Linux account. os/user reads /etc/passwd and /etc/group (no cgo, no NSS
+// plugins), the same resolution identity.Linux uses.
+func LinuxGroups(username string) ([]string, error) {
+	u, err := user.Lookup(username)
+	if err != nil {
+		return nil, err
+	}
+	gids, err := u.GroupIds()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(gids))
+	for _, gid := range gids {
+		g, err := user.LookupGroupId(gid)
+		if err != nil {
+			continue
+		}
+		out = append(out, g.Name)
+	}
+	return out, nil
+}
+
+func (s *Service) root(acc Access, id string) (rootEntry, error) {
+	groups := s.groupsOf(acc.User)
+	for _, r := range s.roots {
+		if r.ID == id && visibleTo(r, groups) {
 			return r, nil
 		}
 	}
-	return Root{}, ErrRootNotFound
+	// A root the caller cannot see answers exactly like one that does not exist: no existence oracle.
+	return rootEntry{}, ErrRootNotFound
 }
 
-// open resolves rootID and returns the os.Root plus the cleaned relative path.
-func (s *Service) open(rootID, rel string) (*os.Root, string, Root, error) {
-	r, err := s.root(rootID)
+// open resolves rootID for acc and returns the os.Root plus the cleaned relative path.
+func (s *Service) open(acc Access, rootID, rel string) (*os.Root, string, rootEntry, error) {
+	r, err := s.root(acc, rootID)
 	if err != nil {
-		return nil, "", Root{}, err
+		return nil, "", rootEntry{}, err
 	}
 	clean, err := CleanPath(rel)
 	if err != nil {
-		return nil, "", Root{}, err
+		return nil, "", rootEntry{}, err
 	}
 	or, err := os.OpenRoot(r.Path)
 	if err != nil {
-		return nil, "", Root{}, fmt.Errorf("%w: %v", ErrNotFound, err)
+		return nil, "", rootEntry{}, fmt.Errorf("%w: %v", ErrNotFound, err)
 	}
 	return or, clean, r, nil
 }
@@ -151,8 +313,8 @@ func ValidateName(name string) error {
 }
 
 // List returns one page of dir (sorted by name, folders are not separated: the UI sorts).
-func (s *Service) List(rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
-	or, clean, root, err := s.open(rootID, dir)
+func (s *Service) List(acc Access, rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
+	or, clean, root, err := s.open(acc, rootID, dir)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -187,7 +349,7 @@ func (s *Service) List(rootID, dir string, limit int, after, sortBy string) (Lis
 	if after != "" {
 		entries = entries[afterIndex(entries, after, sortBy):]
 	}
-	res := ListResult{Root: root, Path: clean, Entries: entries}
+	res := ListResult{Root: root.Root, Path: clean, Entries: entries}
 	if limit <= 0 || limit > 2000 {
 		limit = 500
 	}
@@ -248,8 +410,8 @@ func afterIndex(entries []Entry, after, by string) int {
 }
 
 // Stat describes one path.
-func (s *Service) Stat(rootID, p string) (Entry, error) {
-	or, clean, _, err := s.open(rootID, p)
+func (s *Service) Stat(acc Access, rootID, p string) (Entry, error) {
+	or, clean, _, err := s.open(acc, rootID, p)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -267,8 +429,8 @@ func (s *Service) Stat(rootID, p string) (Entry, error) {
 }
 
 // OpenFile opens a file for download (Range requests are handled by the HTTP layer).
-func (s *Service) OpenFile(rootID, p string) (*os.File, fs.FileInfo, error) {
-	or, clean, _, err := s.open(rootID, p)
+func (s *Service) OpenFile(acc Access, rootID, p string) (*os.File, fs.FileInfo, error) {
+	or, clean, _, err := s.open(acc, rootID, p)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -294,15 +456,18 @@ func (s *Service) OpenFile(rootID, p string) (*os.File, fs.FileInfo, error) {
 
 // Upload streams r into dir/name atomically: a hidden temporary file in the same directory is fsynced and renamed,
 // so a killed upload never leaves a visible partial file.
-func (s *Service) Upload(rootID, dir, name string, r io.Reader, overwrite bool) (Entry, error) {
+func (s *Service) Upload(acc Access, rootID, dir, name string, r io.Reader, overwrite bool) (Entry, error) {
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
-	or, cleanDir, _, err := s.open(rootID, dir)
+	or, cleanDir, root, err := s.open(acc, rootID, dir)
 	if err != nil {
 		return Entry{}, err
 	}
 	defer or.Close()
+	if root.ReadOnly {
+		return Entry{}, ErrReadOnly
+	}
 	target := name
 	if cleanDir != "." {
 		target = cleanDir + "/" + name
@@ -347,15 +512,18 @@ func (s *Service) Upload(rootID, dir, name string, r io.Reader, overwrite bool) 
 }
 
 // Mkdir creates a folder.
-func (s *Service) Mkdir(rootID, dir, name string) (Entry, error) {
+func (s *Service) Mkdir(acc Access, rootID, dir, name string) (Entry, error) {
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
-	or, cleanDir, _, err := s.open(rootID, dir)
+	or, cleanDir, root, err := s.open(acc, rootID, dir)
 	if err != nil {
 		return Entry{}, err
 	}
 	defer or.Close()
+	if root.ReadOnly {
+		return Entry{}, ErrReadOnly
+	}
 	target := name
 	if cleanDir != "." {
 		target = cleanDir + "/" + name
@@ -367,35 +535,41 @@ func (s *Service) Mkdir(rootID, dir, name string) (Entry, error) {
 }
 
 // Rename renames a file or folder inside its directory (cross-directory moves are Phase 4 v1.1).
-func (s *Service) Rename(rootID, p, newName string) (Entry, error) {
+func (s *Service) Rename(acc Access, rootID, p, newName string) (Entry, error) {
 	if err := ValidateName(newName); err != nil {
 		return Entry{}, err
 	}
-	or, clean, _, err := s.open(rootID, p)
+	or, clean, root, err := s.open(acc, rootID, p)
 	if err != nil {
 		return Entry{}, err
 	}
 	defer or.Close()
+	if root.ReadOnly {
+		return Entry{}, ErrReadOnly
+	}
 	if clean == "." {
 		return Entry{}, ErrInvalidPath
 	}
 	target := path.Join(path.Dir(clean), newName)
 	if target == clean {
-		return s.Stat(rootID, clean)
+		return s.Stat(acc, rootID, clean)
 	}
 	if err := or.Rename(clean, target); err != nil {
 		return Entry{}, mapErr(err)
 	}
-	return s.Stat(rootID, target)
+	return s.Stat(acc, rootID, target)
 }
 
 // Delete removes a file, a symlink or an empty folder. recursive also removes a non-empty folder tree.
-func (s *Service) Delete(rootID, p string, recursive bool) error {
-	or, clean, _, err := s.open(rootID, p)
+func (s *Service) Delete(acc Access, rootID, p string, recursive bool) error {
+	or, clean, root, err := s.open(acc, rootID, p)
 	if err != nil {
 		return err
 	}
 	defer or.Close()
+	if root.ReadOnly {
+		return ErrReadOnly
+	}
 	if clean == "." {
 		return ErrInvalidPath // never delete the root itself
 	}
@@ -410,8 +584,8 @@ func (s *Service) Delete(rootID, p string, recursive bool) error {
 }
 
 // Archive writes a ZIP of the selected paths to w. It streams (constant memory) and never follows selected symlinks.
-func (s *Service) Archive(rootID string, paths []string, w io.Writer) error {
-	or, _, _, err := s.open(rootID, ".")
+func (s *Service) Archive(acc Access, rootID string, paths []string, w io.Writer) error {
+	or, _, _, err := s.open(acc, rootID, ".")
 	if err != nil {
 		return err
 	}

@@ -44,7 +44,7 @@ On a phone the cards stack into a single column:
 
 *Spec: [files](../modules/files.md)*
 
-A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder rows, multi-select, drag-and-drop upload with a progress queue, and download (folders and multi-selections stream as a ZIP). Operations run with the **daemon's account (`yubeos`)**, so ordinary Linux permissions apply to that account; browsing is limited to the roots in `files.roots` (default `/mnt`). Per-user isolation is not implemented yet, and in a packaged install the roots must be listed in `ReadWritePaths` for uploads to work: the package does it with `yubeosctl dropin` (re-run `sudo yubeosctl dropin --reload` after changing `files.roots`; see [files §6](../modules/files.md#6-as-built-notes-phase-4)).
+A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder rows, multi-select, drag-and-drop upload with a progress queue, and download (folders and multi-selections stream as a ZIP). Operations run with the **daemon's account (`yubeos`)**, so ordinary Linux permissions apply to that account; browsing is limited to the roots in `files.roots` (default `/mnt`), and a root that lists Linux `groups` is shown only to accounts in one of them (a `mode: ro` root is read-only; `yubeosctl doctor` lists the roots that are still open to everyone). Kernel-level per-user isolation is not implemented yet, and in a packaged install the roots must be listed in `ReadWritePaths` for uploads to work: the package does it with `yubeosctl dropin` (re-run `sudo yubeosctl dropin --reload` after changing `files.roots`; see [files §6](../modules/files.md#6-as-built-notes-phase-4)).
 
 ## Disk Manager
 

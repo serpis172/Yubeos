@@ -227,7 +227,10 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	permCheck("daemon database", filepath.Join(c.stateDir, "yubeos.db"), 0o600)
 
 	if err == nil {
-		checks = append(checks, rootsWritableCheck(cfg.Files.Roots, filepath.Join(*dropinDir, sysdunit.DropInName)))
+		checks = append(checks, rootsWritableCheck(cfg.Files.RootPaths(), filepath.Join(*dropinDir, sysdunit.DropInName)))
+		if open := rootsWithoutGroups(cfg.Files); len(open) > 0 {
+			add("warn", "files.isolation", fmt.Sprintf("%s has no groups: every signed-in user can read and write it; add groups to files.roots to isolate it", strings.Join(open, ", ")))
+		}
 		checks = append(checks, sambaIncludeCheck("/etc/samba/smb.conf", "/etc/samba/yubeos.conf"))
 	}
 
@@ -406,6 +409,18 @@ func reset2FA(c *common, name string, out, errw io.Writer) int {
 	}
 	fmt.Fprintf(out, "Second factors of %s removed; sessions and trusted devices revoked.\nThe user can sign in from the LOCAL network and will be asked to enrol again.\n", name)
 	return 0
+}
+
+// rootsWithoutGroups lists the roots every signed-in user can reach: the string form and an object without groups both
+// mean "visible to everyone" (ROADMAP Item 7 stage 1), which doctor reports until an admin assigns groups.
+func rootsWithoutGroups(f config.Files) []string {
+	var out []string
+	for _, r := range f.Roots {
+		if len(r.Groups) == 0 {
+			out = append(out, r.Path)
+		}
+	}
+	return out
 }
 
 // rootsWritableCheck tells whether the File Explorer can actually write under files.roots: the packaged unit has

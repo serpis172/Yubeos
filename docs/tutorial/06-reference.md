@@ -117,7 +117,7 @@ Format: YAML (JSON is accepted too), normally `/etc/yubeos/config.yaml`; see `pa
 | Group | Keys (defaults) |
 |---|---|
 | `providers` | `storage`, `gpu` (`auto`, `nvidia`, `none`), `power` (`auto`, `none`; RAPL through the helper) — all `auto` by default |
-| `files` | `roots` (`["/mnt"]`), `followSymlinks` (`false`) |
+| `files` | `roots` (`["/mnt"]`; a string, or `{path, label, groups, mode}` to restrict a root to Linux groups and/or make it read-only), `followSymlinks` (`false`) |
 | `terminal` | `allowUsers` (`false`), `requireStepUpWhenRemote` (`true`), `shell`, `maxSessionsPerUser` (`5`), `idleTimeoutMinutes`, `detachedTtlMinutes` (`30`), `recordSessions` |
 | `addons` | `enabled` (`true`), `portRange` (`20000-29999`), `catalogs[]` (`id`, `url`, `verify`) |
 | `repopapers` | `enabled` (`true`), `githubTokenFile`, `sources` (`github`, `arxiv`, `semanticscholar`, `huggingface`) |
@@ -147,7 +147,12 @@ auth:
   require2fa: admins
   trustedDeviceDays: 30
 files:
-  roots: ["/mnt", "/tank"]
+  roots:
+    - /mnt                      # every signed-in user, writable
+    - path: /tank/backup        # members of the Linux group backup, read-only
+      label: Backup
+      groups: [backup]
+      mode: ro
 ```
 
 ## 6.5 Files and paths 🟦

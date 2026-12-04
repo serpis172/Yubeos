@@ -38,7 +38,7 @@ Full specification: [AUTHENTICATION](AUTHENTICATION.md) (credentials, passkeys, 
 - **Sessions:** 256-bit ID (hash stored), `__Host-` cookie `Secure; HttpOnly; SameSite=Strict`, idle 30 min (15 min for remote origins), absolute 12 h, ID rotation; role/account re-validated continuously.
 - **CSRF:** `SameSite=Strict` + `X-Yubeos-CSRF` header bound to the session on every non-GET; `Origin` check on all non-GET requests and WebSocket upgrades.
 - **Brute force:** per-account soft lockout, per-IP escalating bans (remote origins only), global cool-down, dummy hashing for unknown users, fail2ban-ready logs.
-- **API tokens:** `yb_<32 random bytes base64url>`, SHA-256 stored, scoped (`read`, `files`, `admin`), mandatory expiry ≤ 365 d, shown once; creation requires step-up and a token can never satisfy a step-up route. **Scopes are recorded but only `admin` is enforced** (it maps to the admin role and is refused to a non-admin creator); a `read` or `files` token has the same access as its owner's `user` session (TD-021).
+- **API tokens:** `yb_<32 random bytes base64url>`, SHA-256 stored, scoped (`read`, `files`, `admin`), mandatory expiry ≤ 365 d, shown once; creation requires step-up and a token can never satisfy a step-up route. `admin` maps to the admin role and is refused to a non-admin creator; **`read` cannot mutate anything**, and a mutating request needs either `admin` or the route's own scope (`files` for `/files/*`). Scopes are not yet enforced on every mutating route outside `/files/*`, where the admin role already gates them (TD-021).
 - **Transport:** TLS 1.2+ (1.3 preferred); self-signed only in LAN mode; ACME/BYO certificate or trusted reverse proxy required for remote; HSTS on every response in remote mode; plain HTTP only redirects.
 
 ## 4. Privilege separation
@@ -105,7 +105,7 @@ ConfigurationDirectory=yubeos
 
 That last setting contradicts the original terminal design: spike S-3 was never run and `pty.spawn` still uses the ADR-0014 fallback, so a shell is a **child of this sandbox**. As shipped it cannot `sudo`, cannot read/write the user's home, and the AppArmor profile additionally denies `/home/**` and `/etc/shadow` ([terminal](modules/terminal.md#6-as-built-notes-phase-3), TD-033). The fix is the planned `systemd-run --pty` transient unit, not a wider profile.
 
-`yubeosd.service` writes only its state and runtime directories plus, through the generated drop-in `10-yubeos-roots.conf` (`yubeosctl dropin`, run by the package `postinst`), exactly the paths listed in `files.roots` (`ReadWritePaths=-<root>`). Without that drop-in, `ProtectSystem=strict` makes uploads, renames and deletes fail with a read-only filesystem; the API then answers `409 read-only` with the fix instead of an internal error.
+`yubeosd.service` writes only its state and runtime directories plus, through the generated drop-in `10-yubeos-roots.conf` (`yubeosctl dropin`, run by the package `postinst`), exactly the paths listed in `files.roots` (`ReadWritePaths=-<root>`; `yubeosctl doctor` also warns about any root without groups, because it is reachable by every signed-in user). Without that drop-in, `ProtectSystem=strict` makes uploads, renames and deletes fail with a read-only filesystem; the API then answers `409 read-only` with the fix instead of an internal error.
 
 Only the helper has an AppArmor profile (`packaging/apparmor/usr.libexec.yubeos.yubeos-priv`); there is **no** profile for `yubeosd`, which relies on its systemd sandbox. The audit log has no HTTP endpoint yet — `yubeosctl audit verify` checks the hash chain locally.
 
@@ -114,7 +114,7 @@ Only the helper has an AppArmor profile (`packaging/apparmor/usr.libexec.yubeos.
 | Capability | user | admin |
 |---|:-:|:-:|
 | Dashboard / metrics read | ✔ | ✔ |
-| File Explorer (inside `files.roots`, with the daemon account's permissions) | ✔ | ✔ (no implicit root) |
+| File Explorer (roots visible to your Linux groups; writes refused on `mode: ro` roots) | ✔ (own roots) | ✔ (same rule: no implicit root) |
 | Terminal as self (step-up when the session origin is remote) | ✔ (if `terminal.allowUsers`) | ✔ |
 | Disk Manager read (disks, pools, datasets) | ✔ | ✔ |
 | Pools / datasets / shares mutate | – | ✔ (+ step-up for destructive) |
@@ -133,7 +133,7 @@ Authorization is enforced in **middleware by route metadata** (`requires: admin|
 
 | Module | Controls |
 |---|---|
-| Files | Operations run **as the daemon account `yubeos`**, not the requesting user: there is no fs worker, so kernel permissions are the daemon's. `files.roots` is therefore the real boundary and any signed-in user can reach every file `yubeos` can read. Path containment uses `os.Root` (no `..`, absolute paths or symlink escape; symlinks are not followed). Download `Content-Disposition` sanitised; `X-Content-Type-Options: nosniff`; user files are never served inline as HTML (always `attachment`) to prevent stored XSS. |
+| Files | **Visibility is filtered per caller** ([Item 7 stage 1](ROADMAP.md)): a root listing Linux groups is served only to an account in one of them, the check runs before any disk access, a hidden root answers `404` (no existence oracle), a failed group lookup fails closed, and `mode: ro` refuses writes server-side. Group names are never returned by the API. **The operations still run as the daemon account `yubeos`**, so this is an application filter, not kernel isolation: inside a root the daemon's own permissions apply, and stage 2 (`cmd/yubeos-fsworker`, ADR-0015 addendum) is what makes the kernel decide. Path containment uses `os.Root` (no `..`, absolute paths or symlink escape; symlinks are not followed). Download `Content-Disposition` sanitised; `X-Content-Type-Options: nosniff`; user files are never served inline as HTML (always `attachment`) to prevent stored XSS. |
 | Terminal | Authenticated WS, bound to session; the PTY is spawned by the helper with the target uid/gid (ADR-0014 fallback, not a systemd transient unit), inside the helper's sandbox, so in a packaged install `sudo` and home access do not work yet (TD-033); audit of open/close (not keystrokes; `terminal.recordSessions` is not implemented). Admin shell ≈ root via sudo — documented, not hidden. |
 | Storage | Disk IDs only; dry-run (`zpool create -n`) preview mandatory before create; boot/OS disk and in-use disks are *refused* for wipe/add; destructive ⇒ step-up. |
 | Add-ons | Manifest field validation (id/version patterns, relative `compose`, storage mounts, ports, GPU, config keys, permissions) and `compose.yaml` parsed as YAML with a `services` map. **No catalogue signature verification and no image-digest pinning**: `catalogues[].verify` is stored but not enforced, and first-party manifests use mutable tags. `privileged`, `network_mode: host`, `docker.sock`, `/dev` mounts are **blocked unless declared and approved** with a risk dialog (`422`, retry with `acceptPermissions`). **Add-on UIs never share Yubeos' origin or hostname** ([ADR-0018](adr/0018-addon-ui-isolation.md)): isolated subdomain with a scoped ticket, or a direct link on a different hostname; Yubeos cookies are never forwarded. |

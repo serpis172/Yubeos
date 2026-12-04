@@ -63,7 +63,7 @@ func TestEnvOverridesAndTypes(t *testing.T) {
 	if c.Server.Listen != ":8443" || c.Auth.Require2FA != "all" || c.Auth.SessionIdleMinutes != 45 {
 		t.Fatalf("env not applied: %+v", c)
 	}
-	if len(c.Files.Roots) != 2 || c.Files.Roots[1] != "/srv" {
+	if len(c.Files.Roots) != 2 || c.Files.Roots[1].Path != "/srv" {
 		t.Fatalf("list parsing: %v", c.Files.Roots)
 	}
 }
@@ -78,7 +78,7 @@ func TestValidateReportsAllProblems(t *testing.T) {
 	c := Default()
 	c.Server.TLS.Mode = "files"
 	c.Auth.UserGroup = c.Auth.AdminGroup
-	c.Files.Roots = []string{"relative"}
+	c.Files.Roots = []Root{{Path: "relative"}}
 	c.Addons.PortRange = "80-90"
 	c.Logging.Level = "loud"
 	err := c.Validate()
@@ -234,7 +234,7 @@ func TestAllowedHostsValidation(t *testing.T) {
 
 func TestFilesAndTerminalValidation(t *testing.T) {
 	c := Default()
-	c.Files.Roots = []string{"/", "/mnt", "/mnt/"}
+	c.Files.Roots = []Root{{Path: "/"}, {Path: "/mnt"}, {Path: "/mnt/"}}
 	c.Terminal.Shell = "bash"
 	err := c.Validate()
 	if err == nil {

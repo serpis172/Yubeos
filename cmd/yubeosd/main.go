@@ -198,7 +198,13 @@ func run(args []string, environ []string) int {
 			return 1
 		}
 	} else {
-		fileSvc = files.New(cfg.Files.Roots, cfg.Files.FollowSymlinks)
+		// files.roots carries per-root groups and a mode; the service resolves the caller's Linux groups per request
+		// (docs/modules/files.md §3, ROADMAP Item 7 stage 1).
+		specs := make([]files.Spec, 0, len(cfg.Files.Roots))
+		for _, r := range cfg.Files.Roots {
+			specs = append(specs, files.Spec{Path: r.Path, Label: r.Label, Groups: r.Groups, ReadOnly: r.ReadOnly()})
+		}
+		fileSvc = files.NewSpecs(specs, cfg.Files.FollowSymlinks)
 	}
 
 	// Disk Manager: ZFS through the shell in production, deterministic fixtures in --demo.
@@ -227,12 +233,12 @@ func run(args []string, environ []string) int {
 	// Sharing: rendered Samba/NFS configuration applied through the helper; in-memory in --demo.
 	var shareSvc *shares.Service
 	if *demo {
-		shareSvc = &shares.Service{Store: &shares.Mem{}, Applier: &shares.MemoryApplier{}, Roots: cfg.Files.Roots, Accounts: &shares.MemoryAccounts{}}
+		shareSvc = &shares.Service{Store: &shares.Mem{}, Applier: &shares.MemoryApplier{}, Roots: cfg.Files.RootPaths(), Accounts: &shares.MemoryAccounts{}}
 		shareSvc.SeedDemo(ctx)
 	} else {
 		shareCaller := priv.NewClient(*privSocket)
 		shareSvc = &shares.Service{Store: shares.DB{SQL: database.DB},
-			Applier: shares.PrivApplier{Caller: shareCaller}, Roots: cfg.Files.Roots,
+			Applier: shares.PrivApplier{Caller: shareCaller}, Roots: cfg.Files.RootPaths(),
 			Accounts: shares.PrivAccounts{Caller: shareCaller}}
 	}
 
