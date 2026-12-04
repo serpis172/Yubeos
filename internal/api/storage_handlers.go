@@ -88,6 +88,15 @@ func (s *Server) storageSetDiskMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, meta)
 }
 
+// poolHidden reports whether a tag hides a pool from the caller (`noPool1`, docs/modules/access.md §4.1).
+func (s *Server) poolHidden(r *http.Request, pool string) bool {
+	p, ok := PrincipalFrom(r.Context())
+	if !ok || s.opts.Access == nil {
+		return false
+	}
+	return s.opts.Access.PoolHidden(r.Context(), p.Username, string(p.Role), pool)
+}
+
 func (s *Server) storagePools(w http.ResponseWriter, r *http.Request) {
 	svc, ok := s.storageSvc(w, r)
 	if !ok {
@@ -98,7 +107,13 @@ func (s *Server) storagePools(w http.ResponseWriter, r *http.Request) {
 		s.writeStorageError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": pools})
+	visible := make([]storage.Pool, 0, len(pools))
+	for _, p := range pools {
+		if !s.poolHidden(r, p.Name) {
+			visible = append(visible, p)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": visible})
 }
 
 func (s *Server) storageDatasets(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +121,12 @@ func (s *Server) storageDatasets(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list, err := svc.Datasets(r.Context(), r.PathValue("name"))
+	name := r.PathValue("name")
+	if s.poolHidden(r, name) {
+		problem.NotFound(w, r) // same answer as a missing pool: no existence oracle
+		return
+	}
+	list, err := svc.Datasets(r.Context(), name)
 	if err != nil {
 		s.writeStorageError(w, r, err)
 		return

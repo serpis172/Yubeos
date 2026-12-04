@@ -69,8 +69,8 @@ func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.
 			AdminRemoteTrustedDeviceDays: cfg.Auth.AdminRemoteTrustedDeviceDays, AllowPasskeySole: cfg.Auth.AllowPasskeyAsSoleFactor, Issuer: "Yubeos"},
 		Priv: privd.Direct{Server: srv, UID: 998},
 		Identity: identity.Static{
-			"alice": {Username: "alice", UID: 1000, Role: identity.Admin},
-			"bob":   {Username: "bob", UID: 1001, Role: identity.User},
+			"alice": {Username: "alice", UID: 1000, Role: identity.Admin, Enabled: true, Source: identity.SourceLinux, LinuxUser: "alice"},
+			"bob":   {Username: "bob", UID: 1001, Role: identity.User, Enabled: true, Source: identity.SourceLinux, LinuxUser: "bob"},
 		},
 		Sessions: auth.NewSessions(d, clk, auth.SessionConfig{IdleLocal: 30 * time.Minute, IdleRemote: 15 * time.Minute, MaxAge: 12 * time.Hour}),
 		Throttle: auth.NewThrottle(d, clk, auth.ThrottleConfig{}),
@@ -460,7 +460,7 @@ func newFlowWithDeadHelper(t *testing.T) *flow {
 	d, _ := db.Open(context.Background(), filepath.Join(t.TempDir(), "y.db"), db.Migrations(), quiet)
 	t.Cleanup(func() { d.Close() })
 	svc := auth.NewService(auth.Deps{Config: auth.Config{Require2FA: "none"}, Priv: priv.NewClient(filepath.Join(t.TempDir(), "none.sock")),
-		Identity: identity.Static{"bob": {Username: "bob", UID: 1, Role: identity.User}},
+		Identity: identity.Static{"bob": {Username: "bob", UID: 1, Role: identity.User, Enabled: true, Source: identity.SourceLinux, LinuxUser: "bob"}},
 		Sessions: auth.NewSessions(d, clk, auth.SessionConfig{IdleLocal: time.Hour, MaxAge: time.Hour}),
 		Throttle: auth.NewThrottle(d, clk, auth.ThrottleConfig{}), Audit: audit.New(d, clk, quiet), Clock: clk, Log: quiet})
 	return &flow{t: t, h: New(Options{Config: config.Default(), Log: quiet, Clock: clk, UI: testUI(), Auth: svc})}

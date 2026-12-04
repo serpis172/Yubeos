@@ -256,8 +256,14 @@ func New(sp Spawner, log *slog.Logger, cfg Config) *Manager {
 	return &Manager{sp: sp, log: log, cfg: cfg.withDefaults(), now: time.Now, byID: map[string]*Session{}}
 }
 
-// Create starts a new shell for owner and registers it.
+// Create starts a new shell for owner and registers it, running it as the Linux account of the same name.
 func (m *Manager) Create(ctx context.Context, owner string, cols, rows uint16) (Info, error) {
+	return m.CreateAs(ctx, owner, owner, cols, rows)
+}
+
+// CreateAs starts a new shell owned by owner and running as the Linux account runAs: a Yubeos account may be mapped to a
+// Linux account with a different name, and the shell must still be that account's.
+func (m *Manager) CreateAs(ctx context.Context, owner, runAs string, cols, rows uint16) (Info, error) {
 	if owner == "" {
 		return Info{}, ErrForbidden
 	}
@@ -284,7 +290,7 @@ func (m *Manager) Create(ctx context.Context, owner string, cols, rows uint16) (
 		return Info{}, ErrTooMany
 	}
 
-	p, err := m.sp.Spawn(ctx, SpawnRequest{User: owner, Shell: "", Cols: cols, Rows: rows})
+	p, err := m.sp.Spawn(ctx, SpawnRequest{User: runAs, Shell: "", Cols: cols, Rows: rows})
 	if err != nil {
 		return Info{}, err
 	}

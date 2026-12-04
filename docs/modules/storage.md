@@ -45,6 +45,8 @@ Disk Manager
 
 **Datasets:** create/rename/destroy, mountpoint, quota/reservation, compression, recordsize presets (general, media, db, vm), snapshots (manual + policies: hourly/daily/weekly retention), rollback (destructive), clone (v1.2), replication (post-1.0).
 
+**Per-account visibility:** a tag `noPool<name>` on an account or on one of its groups hides that pool from the Disk Manager: the pools list omits it, its datasets answer `404`, and the administrator keeps every pool ([access §4.1](access.md)).
+
 **Non-ZFS volumes:** single disk formatted ext4 (default) or XFS: wipe → partition (GPT) → `mkfs` → mount by UUID in a Yubeos-owned `/etc/fstab.d`-style fragment (`# managed by yubeos` block, `nofail`) → surfaced to Files/Sharing. Same safety rules (never touch boot/in-use disks). *Out of scope v1:* mdadm RAID, LVM, btrfs, Unraid-style parity pooling (Backend interface leaves the door open).
 
 ## 4. Backend interface

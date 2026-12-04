@@ -78,6 +78,7 @@ type Service struct {
 	clk      clock.Clock
 	log      *slog.Logger
 	factors  FactorStatus
+	accounts identity.AccountStore // accounts whose credentials live in Yubeos (nil: none configured)
 
 	chMu       sync.Mutex
 	challenges map[string]*pending
@@ -96,11 +97,12 @@ type Deps struct {
 	Clock    clock.Clock
 	Log      *slog.Logger
 	Factors  FactorStatus
+	Accounts identity.AccountStore
 }
 
 func NewService(d Deps) *Service {
 	s := &Service{cfg: d.Config, priv: d.Priv, ident: d.Identity, Sessions: d.Sessions, throttle: d.Throttle, audit: d.Audit,
-		clk: d.Clock, log: d.Log, factors: d.Factors, epochCheck: map[string]time.Time{}, challenges: map[string]*pending{}}
+		clk: d.Clock, log: d.Log, factors: d.Factors, accounts: d.Accounts, epochCheck: map[string]time.Time{}, challenges: map[string]*pending{}}
 	if s.clk == nil {
 		s.clk = clock.Real{}
 	}
@@ -203,16 +205,22 @@ func (s *Service) Login(ctx context.Context, username, password string, c Client
 		OK    bool  `json:"ok"`
 		Epoch int64 `json:"epoch"`
 	}
-	if err := s.priv.Call(ctx, "auth.password.verify", s.meta(c, user, ""), map[string]string{"username": user, "password": password}, &v); err != nil {
+	info, exists := s.ident.Lookup(ctx, user)
+	// Accounts whose credentials live in Yubeos are verified here; every other account is checked by the helper against
+	// the OS password, exactly as before (docs/AUTHENTICATION.md §9).
+	if exists && info.Source == identity.SourceYubeos {
+		v.OK = s.checkYubeosPassword(ctx, user, password)
+	} else if err := s.priv.Call(ctx, "auth.password.verify", s.meta(c, user, ""), map[string]string{"username": user, "password": password}, &v); err != nil {
 		return nil, mapPrivErr(err)
 	}
-	info, exists := s.ident.Lookup(user)
 	reason := ""
 	switch {
 	case !v.OK:
 		reason = "bad-credentials"
 	case !exists:
-		reason = "no-linux-account"
+		reason = "no-account"
+	case !info.Enabled:
+		reason = "disabled"
 	case info.Role == "":
 		reason = "no-role"
 	}
@@ -271,9 +279,11 @@ func (s *Service) Login(ctx context.Context, username, password string, c Client
 
 // Authenticated is the result of validating a session cookie.
 type Authenticated struct {
-	Session  Session
-	Role     identity.Role
-	NewToken string // non-empty: the cookie value rotated; send it to the browser
+	Session   Session
+	Role      identity.Role
+	Source    identity.Source // where the credentials live
+	LinuxUser string          // the Linux account behind it, when there is one
+	NewToken  string          // non-empty: the cookie value rotated; send it to the browser
 }
 
 const (
@@ -286,8 +296,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Authenticate
 	if err != nil {
 		return nil, err
 	}
-	info, ok := s.ident.Lookup(sess.Username)
-	if !ok || info.Role == "" {
+	info, ok := s.ident.Lookup(ctx, sess.Username)
+	if !ok || !info.Enabled || info.Role == "" {
 		_, _ = s.Sessions.RevokeSID(ctx, sess.Username, sess.SID)
 		return nil, ErrNoSession
 	}
@@ -299,7 +309,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Authenticate
 		s.epochCheck[sess.SID] = now
 	}
 	s.epochMu.Unlock()
-	if due {
+	// The credential epoch lives in the helper's store: a Yubeos account has no record there and nothing to compare.
+	if due && info.Source != identity.SourceYubeos {
 		var e struct {
 			Epoch int64 `json:"epoch"`
 		}
@@ -312,7 +323,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Authenticate
 			s.log.Warn("credential epoch check skipped: helper unavailable", "err", err) // availability over strictness, logged
 		}
 	}
-	return &Authenticated{Session: *sess, Role: info.Role, NewToken: newTok}, nil
+	return &Authenticated{Session: *sess, Role: info.Role, Source: info.Source, LinuxUser: info.LinuxUser, NewToken: newTok}, nil
 }
 
 // Logout revokes the session behind token.
@@ -353,6 +364,9 @@ func (s *Service) ChangePassword(ctx context.Context, a *Authenticated, current,
 	user := a.Session.Username
 	if until, locked, _ := s.throttle.AccountLocked(ctx, user); locked {
 		return &LockedError{Until: until}
+	}
+	if a.Source == identity.SourceYubeos {
+		return s.changeYubeosPassword(ctx, a, current, next, c)
 	}
 	err := s.priv.Call(ctx, "auth.password.change", s.meta(c, user, a.Role),
 		map[string]string{"username": user, "currentPassword": current, "newPassword": next}, nil)

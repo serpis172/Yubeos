@@ -3,8 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useT } from "../i18n";
 import {
-  ApiError, addAccessGroupMember, createAccessGroup, deleteAccessGroup, deleteAccessRule, getAccess,
-  removeAccessGroupMember, setAccessModules, setAccessRule, setAccessTags, type AccessGroup, type AccessLevel, type AccessRule,
+  ApiError, addAccessGroupMember, createAccessGroup, createUser, deleteAccessGroup, deleteAccessRule, deleteUser, getAccess,
+  listUsers, removeAccessGroupMember, resetUserPassword, setAccessModules, setAccessRule, setAccessTags, updateUser,
+  type AccessGroup, type AccessLevel, type AccessRule,
 } from "../lib/api";
 import styles from "../pages/Page.module.css";
 
@@ -25,6 +26,7 @@ function AccessInner() {
   const run = useStepUp();
   const qc = useQueryClient();
   const access = useQuery({ queryKey: ["access"], queryFn: ({ signal }) => getAccess(signal) });
+  const accounts = useQuery({ queryKey: ["users"], queryFn: ({ signal }) => listUsers(signal) });
 
   const [groupName, setGroupName] = useState("");
   const [groupDescription, setGroupDescription] = useState("");
@@ -38,6 +40,9 @@ function AccessInner() {
   const [modSubject, setModSubject] = useState("");
   const [denied, setDenied] = useState<string[]>([]);
   const [tagText, setTagText] = useState("");
+  const [newUser, setNewUser] = useState({ username: "", password: "", role: "user", linuxUser: "" });
+  const [pwTarget, setPwTarget] = useState("");
+  const [pwValue, setPwValue] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,6 +129,42 @@ function AccessInner() {
     void act(async () => {
       await setAccessModules(modKind, modSubject, denied);
       await setAccessTags(modKind, modSubject, tagText.split(",").map((s) => s.trim()).filter(Boolean));
+    });
+  };
+
+  // Account changes touch both queries: the account list and the access overview (which lists the same accounts).
+  const actUser = async (action: () => Promise<unknown>) => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await run(action);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["access"] }), qc.invalidateQueries({ queryKey: ["users"] })]);
+      setNotice(t("access.saved"));
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("access.actionFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createAccount = () => {
+    if (!newUser.username || !newUser.password) return;
+    void actUser(async () => {
+      await createUser({ username: newUser.username, password: newUser.password,
+        role: newUser.role as "admin" | "user", linuxUser: newUser.linuxUser || undefined });
+      setNewUser({ username: "", password: "", role: "user", linuxUser: "" });
+    });
+  };
+
+  const removeAccount = (name: string) => {
+    if (!window.confirm(t("access.deleteAccountConfirm", { name }))) return;
+    void actUser(() => deleteUser(name));
+  };
+
+  const savePassword = () => {
+    if (!pwTarget || pwValue.length < 12) return;
+    void actUser(async () => {
+      await resetUserPassword(pwTarget, pwValue);
+      setPwTarget(""); setPwValue("");
     });
   };
 
@@ -258,6 +299,78 @@ function AccessInner() {
                 <button className={styles.button} disabled={busy || !root || !subject} onClick={addRule}>{t("access.addRule")}</button>
               </div>
             </div>
+          </div>
+
+          <div className={styles.card}>
+            <h2>{t("access.accounts")}</h2>
+            <p className={styles.hint}>{t("access.accountsHint")}</p>
+            <div className={styles.row}>
+              <label>{t("access.username")}
+                <input value={newUser.username} spellCheck={false} placeholder="pluto"
+                  onChange={(e) => setNewUser({ ...newUser, username: e.target.value.toLowerCase() })} />
+              </label>
+              <label>{t("access.password")}
+                <input type="password" autoComplete="new-password" value={newUser.password}
+                  onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} />
+              </label>
+              <label>{t("access.role")}
+                <select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}>
+                  <option value="user">{t("access.roleUser")}</option>
+                  <option value="admin">{t("access.roleAdmin")}</option>
+                </select>
+              </label>
+              <label>{t("access.linuxUser")}
+                <input value={newUser.linuxUser} spellCheck={false} placeholder="(optional)"
+                  onChange={(e) => setNewUser({ ...newUser, linuxUser: e.target.value })} />
+              </label>
+              <button className={styles.button} disabled={busy || !newUser.username || !newUser.password} onClick={createAccount}>
+                {t("access.createAccount")}
+              </button>
+            </div>
+            <ul className={styles.list}>
+              {(accounts.data?.items ?? []).map((a) => (
+                <li key={a.username} className={styles.item}>
+                  <div className={styles.grow}>
+                    <strong>{a.username}</strong>
+                    <span className={styles.muted}>
+                      {a.source === "yubeos" ? t("access.sourceYubeos") : t("access.sourceLinux")}
+                      {a.linuxUser ? ` · linux:${a.linuxUser}` : ` · ${t("access.noLinuxUser")}`}
+                      {a.has2fa ? " · 2FA" : ""}
+                    </span>
+                    <span className={styles.row}>
+                      {(a.groups ?? []).map((g) => <span key={g} className={styles.pill}>{g}</span>)}
+                      <span className={styles.muted}>{a.enabled ? "" : t("access.disabled")}</span>
+                    </span>
+                  </div>
+                  <select value={a.role} disabled={busy} aria-label={t("access.role")}
+                    onChange={(e) => void actUser(() => updateUser(a.username, { role: e.target.value as "admin" | "user" }))}>
+                    <option value="user">{t("access.roleUser")}</option>
+                    <option value="admin">{t("access.roleAdmin")}</option>
+                  </select>
+                  <button className={styles.link} disabled={busy} onClick={() => void actUser(() => updateUser(a.username, { enabled: !a.enabled }))}>
+                    {a.enabled ? t("access.disable") : t("access.enable")}
+                  </button>
+                  {a.source === "yubeos" && (
+                    <button className={styles.link} disabled={busy} onClick={() => setPwTarget(pwTarget === a.username ? "" : a.username)}>
+                      {t("access.setPassword")}
+                    </button>
+                  )}
+                  <button className={styles.link} disabled={busy} onClick={() => removeAccount(a.username)}>
+                    {t("access.deleteAccount")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {pwTarget && (
+              <div className={styles.row}>
+                <label>{t("access.passwordFor", { name: pwTarget })}
+                  <input type="password" autoComplete="new-password" value={pwValue} onChange={(e) => setPwValue(e.target.value)} />
+                </label>
+                <button className={styles.button} disabled={busy || pwValue.length < 12} onClick={savePassword}>
+                  {t("access.savePassword")}
+                </button>
+              </div>
+            )}
           </div>
 
           <div className={styles.card}>

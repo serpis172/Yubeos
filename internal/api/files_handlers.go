@@ -41,7 +41,7 @@ func (s *Server) filesSvc(w http.ResponseWriter, r *http.Request) (*files.Servic
 // that with a role bypass except the administrator role, which owns the machine and therefore sees every root.
 func filesAccess(r *http.Request) files.Access {
 	p, _ := PrincipalFrom(r.Context())
-	return files.Access{User: p.Username, Admin: p.Role == RoleAdmin}
+	return files.Access{User: p.Username, Admin: p.Role == RoleAdmin, LinuxUser: p.LinuxUser}
 }
 
 func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err error) {

@@ -363,6 +363,24 @@ func (s Store) RemoveMember(ctx context.Context, group, user string) error {
 	return nil
 }
 
+// RemoveUser forgets an account: its group memberships, its denials, its tags and the rules that name it. Deleting an
+// account must not leave rules that would apply again if the same name came back.
+func (s Store) RemoveUser(ctx context.Context, username string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{
+			`DELETE FROM access_group_members WHERE username=?`,
+			`DELETE FROM access_denials WHERE subject_kind='user' AND subject=?`,
+			`DELETE FROM access_tags WHERE subject_kind='user' AND subject=?`,
+			`DELETE FROM access_rules WHERE subject_kind='user' AND subject=?`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, username); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Rules returns every rule, ordered so the UI is stable.
 func (s Store) Rules(ctx context.Context) ([]Rule, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, root, path, subject_kind, subject, level FROM access_rules ORDER BY root, path, subject_kind, subject`)
@@ -704,8 +722,48 @@ func (p *Policy) ModulesFor(ctx context.Context, user, role string) ModuleSet {
 	return set
 }
 
+// PoolHidden reports whether a tag hides a storage pool from an account: `noPool1` (or `noPool:1`) hides the pool named
+// `1`, case-insensitively. The account's own tags and its groups' tags apply. Like module denials, the administrator
+// role is exempt, so an administrator can always reach the pool and remove the tag.
+func (p *Policy) PoolHidden(ctx context.Context, user, role, pool string) bool {
+	if role == "admin" || pool == "" || p == nil || p.Store == nil {
+		return false
+	}
+	snap, err := p.load(ctx, time.Now())
+	if err != nil {
+		return false // hiding a pool is UX, not isolation: a database hiccup must not hide data from an administrator
+	}
+	keys := []string{SubjectUser + ":" + user}
+	for _, g := range snap.members[user] {
+		keys = append(keys, SubjectGroup+":"+g)
+	}
+	name := strings.ToLower(strings.TrimSpace(pool))
+	for _, key := range keys {
+		for _, tg := range snap.tags[key] {
+			rest, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(tg)), "nopool")
+			if !ok {
+				continue
+			}
+			if strings.TrimLeft(rest, ":-_ ") == name {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Levels implements files.Authorizer. The database is read through the cached snapshot; a failure fails closed (the
 // root is treated as managed with no access) rather than falling back to the Linux groups.
+// ForgetUser drops the cached snapshot after an account deletion: the next decision reloads.
+func (p *Policy) ForgetUser(ctx context.Context, username string) error {
+	if p == nil || p.Store == nil {
+		return nil
+	}
+	err := p.Store.RemoveUser(ctx, username)
+	p.Invalidate()
+	return err
+}
+
 func (p *Policy) Levels(user, rootPath, rel string) (files.Level, files.Level, bool) {
 	d, err := p.Decide(context.Background(), user, rootPath, rel)
 	if err != nil {

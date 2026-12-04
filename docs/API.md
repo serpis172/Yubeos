@@ -111,7 +111,10 @@ Every operation runs with the daemon's own account (`yubeos`), not the signed-in
 | PUT | `/access/rules` | `{root, path, subjectKind, subject, level}` → the stored rule; `path` empty means the whole root |
 | DELETE | `/access/rules/{id}` | removes one rule |
 | PUT | `/access/modules` | `{subjectKind, subject, denied[]}`: panels the account or group may not use (`dashboard`, `files`, `disks`, `sharing`, `terminal`, `vms`, `addons`, `repopapers`, `security`, `access`) |
-| PUT | `/access/tags` | `{subjectKind, subject, tags[]}`: free-form labels; `noVm`, `noTerminal`, … are shorthands for a denial |
+| PUT | `/access/tags` | `{subjectKind, subject, tags[]}`: free-form labels; `noVm`, `noTerminal`, … are shorthands for a denial, `noPool<name>` hides a storage pool |
+| GET · POST | `/users` | accounts with role, source, Linux mapping and groups · create `{username, password, role?, linuxUser?}` → `201` |
+| PATCH · DELETE | `/users/{username}` | `{role?, enabled?, linuxUser?}` · delete the account and its rows (`409` on self and on the last administrator) |
+| PUT | `/users/{username}/password` | `{password}` → `204`; only for Yubeos-owned passwords (`409 os-managed-account` otherwise) |
 
 Every route requires the administrator role and a recent step-up. `level` is `view` (names only), `read` (download, preview, ZIP) or `write` (upload, rename, delete). A rule covers its folder and everything below it; the highest matching rule wins, and a root that has rules is decided by them alone. See [access](modules/access.md).
 

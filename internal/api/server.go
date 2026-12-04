@@ -16,6 +16,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/files"
+	"github.com/serpis172/Yubeos/internal/identity"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/prefs"
@@ -53,6 +54,8 @@ type Options struct {
 	// Access is the Yubeos access model the File Explorer consults (nil: /access/* answer 503 and only files.roots
 	// groups decide), docs/modules/access.md.
 	Access *access.Policy
+	// Accounts is the Yubeos account store (/users/* and the session's Linux mapping; nil: no account management).
+	Accounts identity.AccountStore
 	// Audit receives the access-management events (nil: they are only logged).
 	Audit *audit.Log
 	// Storage serves the Disk Manager (nil: /storage/* answer 503).
@@ -118,6 +121,7 @@ func New(o Options) http.Handler {
 	mux.Handle("GET /api/v1/system/info", s.require(RoleUser, s.systemInfo))
 	s.registerAuthRoutes(mux)
 	s.registerTokenRoutes(mux)
+	s.registerUserRoutes(mux)
 	s.registerFactorRoutes(mux)
 	s.registerMetricsRoutes(mux)
 	s.registerPrefsRoutes(mux)

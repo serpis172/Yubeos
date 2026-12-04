@@ -363,17 +363,21 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, chID string, a *Assert
 		s.failLog("", c.IP, "bad-passkey")
 		return nil, err
 	}
-	info, ok := s.ident.Lookup(user)
-	if !ok || info.Role == "" {
+	info, ok := s.ident.Lookup(ctx, user)
+	if !ok || !info.Enabled || info.Role == "" {
 		return nil, ErrInvalidSecondFactor
 	}
-	var e struct {
-		Epoch int64 `json:"epoch"`
+	epoch := int64(0)
+	if info.Source != identity.SourceYubeos {
+		var e struct {
+			Epoch int64 `json:"epoch"`
+		}
+		if err := s.priv.Call(ctx, "auth.epoch.get", priv.Meta{Actor: user}, map[string]string{"username": user}, &e); err != nil {
+			return nil, mapPrivErr(err)
+		}
+		epoch = e.Epoch
 	}
-	if err := s.priv.Call(ctx, "auth.epoch.get", priv.Meta{Actor: user}, map[string]string{"username": user}, &e); err != nil {
-		return nil, mapPrivErr(err)
-	}
-	return s.finishLogin(ctx, user, info, e.Epoch, []string{"passkey"}, trust, "", c)
+	return s.finishLogin(ctx, user, info, epoch, []string{"passkey"}, trust, "", c)
 }
 
 // ---- enrolment ---------------------------------------------------------------------------------------------------

@@ -352,6 +352,20 @@ export const setAccessModules = (subjectKind: "user" | "group", subject: string,
 export const setAccessTags = (subjectKind: "user" | "group", subject: string, tags: string[]) =>
   api<void>("/access/tags", { ...json({ subjectKind, subject, tags }), method: "PUT" });
 
+// ---- Yubeos accounts (docs/AUTHENTICATION.md §9) ----------------------------------------------------------------
+export type Account = components["schemas"]["Account"];
+export type AccountInput = components["schemas"]["AccountInput"];
+export type AccountPatch = components["schemas"]["AccountPatch"];
+
+export const listUsers = (signal?: AbortSignal) => api<{ items: Account[] }>("/users", { signal });
+export const createUser = (input: AccountInput) => api<Account>("/users", json(input));
+export const updateUser = (username: string, patch: AccountPatch) =>
+  api<Account>(`/users/${encodeURIComponent(username)}`, { ...json(patch), method: "PATCH" });
+export const resetUserPassword = (username: string, password: string) =>
+  api<void>(`/users/${encodeURIComponent(username)}/password`, { ...json({ password }), method: "PUT" });
+export const deleteUser = (username: string) =>
+  api<void>(`/users/${encodeURIComponent(username)}`, { method: "DELETE" });
+
 // ---- personal repo-papers library -------------------------------------------------------------------------------
 export type LibraryItem = components["schemas"]["LibraryItem"];
 export type LibraryItemInput = components["schemas"]["LibraryItemInput"];

@@ -52,6 +52,13 @@ func (s *Server) terminalCreate(w http.ResponseWriter, r *http.Request) {
 		problem.Forbidden(w, r, "terminal access is disabled for non-administrators")
 		return
 	}
+	// The shell runs as a Linux account: an account that exists only in Yubeos has none until an administrator maps one
+	// (docs/AUTHENTICATION.md §9). Demo mode has no accounts at all and keeps its local shell.
+	if !s.opts.Demo && p.LinuxUser == "" {
+		problem.Write(w, r, http.StatusForbidden, "linux-identity-required", "This account has no Linux account",
+			"the terminal runs as a Linux account: map one to this Yubeos account in Settings → Access")
+		return
+	}
 	var req struct {
 		Cols uint16 `json:"cols"`
 		Rows uint16 `json:"rows"`
@@ -59,7 +66,11 @@ func (s *Server) terminalCreate(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	info, err := s.opts.Terminal.Create(r.Context(), p.Username, req.Cols, req.Rows)
+	runAs := p.LinuxUser
+	if runAs == "" {
+		runAs = p.Username
+	}
+	info, err := s.opts.Terminal.CreateAs(r.Context(), p.Username, runAs, req.Cols, req.Rows)
 	switch {
 	case errors.Is(err, terminal.ErrTooMany):
 		problem.Write(w, r, http.StatusTooManyRequests, "too-many-sessions", "Too many terminal sessions",

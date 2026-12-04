@@ -78,9 +78,9 @@ var (
 
 func idents() identity.Static {
 	return identity.Static{
-		"alice": {Username: "alice", UID: 1000, Role: identity.Admin},
-		"bob":   {Username: "bob", UID: 1001, Role: identity.User},
-		"nogrp": {Username: "nogrp", UID: 1002, Role: ""},
+		"alice": {Username: "alice", UID: 1000, Role: identity.Admin, Enabled: true, Source: identity.SourceLinux, LinuxUser: "alice"},
+		"bob":   {Username: "bob", UID: 1001, Role: identity.User, Enabled: true, Source: identity.SourceLinux, LinuxUser: "bob"},
+		"nogrp": {Username: "nogrp", UID: 1002, Role: "", Enabled: true, Source: identity.SourceLinux, LinuxUser: "nogrp"},
 	}
 }
 

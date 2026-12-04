@@ -1716,6 +1716,146 @@ paths:
         '422':
           $ref: '#/components/responses/Problem'
 
+  /users:
+    get:
+      operationId: listUsers
+      tags:
+      - access
+      summary: Yubeos accounts with their role, source and groups
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+    post:
+      operationId: createUser
+      tags:
+      - access
+      summary: Create an account whose credentials live in Yubeos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+
+  /users/{username}:
+    patch:
+      operationId: updateUser
+      tags:
+      - access
+      summary: Change the role, the enabled switch or the Linux mapping of an account
+      parameters:
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+    delete:
+      operationId: deleteUser
+      tags:
+      - access
+      summary: Delete an account, its sessions, its devices and its access rows
+      parameters:
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+
+  /users/{username}/password:
+    put:
+      operationId: resetUserPassword
+      tags:
+      - access
+      summary: Set a new password for a Yubeos account
+      parameters:
+      - name: username
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordInput'
+      responses:
+        '204':
+          description: Password replaced and the account's sessions revoked
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+
   /shares:
     get:
       operationId: listShares
@@ -3387,6 +3527,84 @@ components:
           type: array
           items:
             type: string
+    Account:
+      type: object
+      required:
+      - username
+      - role
+      - enabled
+      - source
+      - groups
+      properties:
+        username:
+          type: string
+        role:
+          type: string
+          enum:
+          - admin
+          - user
+        enabled:
+          type: boolean
+        source:
+          type: string
+          enum:
+          - linux
+          - yubeos
+        linuxUser:
+          type: string
+        has2fa:
+          type: boolean
+        lastLoginAt:
+          type: integer
+        groups:
+          type: array
+          items:
+            type: string
+    AccountList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Account'
+    AccountInput:
+      type: object
+      required:
+      - username
+      - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        role:
+          type: string
+          enum:
+          - admin
+          - user
+        linuxUser:
+          type: string
+    AccountPatch:
+      type: object
+      properties:
+        role:
+          type: string
+          enum:
+          - admin
+          - user
+        enabled:
+          type: boolean
+        linuxUser:
+          type: string
+    PasswordInput:
+      type: object
+      required:
+      - password
+      properties:
+        password:
+          type: string
     LibraryItem:
       type: object
       required:

@@ -149,10 +149,26 @@ A **step-up window of 5 minutes** is opened by `POST /auth/stepup` (password **a
 ## 9. Bootstrap, recovery and administration
 
 - **First admin:** on the machine, `sudo yubeosctl user add <linux-user> --admin` prints a **one-time setup link** (valid 1 h, single use, honoured only from a local origin). The user sets a password and enrols a passkey/TOTP in the browser. No default accounts, no default passwords.
-- **Add users:** admins invite Linux users from the UI (creates a setup link with the same constraints).
+- **Add users:** an administrator either runs `sudo yubeosctl user add <linux-user>` (Linux-backed account, setup link with the same constraints) or creates the account in **Settings → Access → Yubeos accounts**, where Yubeos owns the password (§9.1).
 - **Lost second factor / password:** no email recovery (smaller remote attack surface). Use recovery codes; otherwise root on the host runs `sudo yubeosctl user reset <user> [--password] [--2fa]`, which issues a new local setup link and revokes sessions and trusted devices.
 - **Lost all admins:** same root command; the host console is the root of trust.
-- **Account lifecycle:** disabling the Linux account or removing it from the Yubeos groups revokes access within 5 minutes.
+- **Account lifecycle:** disabling the account in Settings → Access, or removing the Linux account it is backed by, revokes access within 60 seconds (the resolver cache TTL); existing sessions are revoked when an administrator disables or deletes the account.
+
+## 9.1 Accounts that live in Yubeos
+
+`users_meta` is the source of truth for an account's role, its enable switch and, when Yubeos owns the password, its credential. Two sources coexist:
+
+| `source` | Password checked by | Role decided by | Needs a Linux account |
+|---|---|---|---|
+| `linux` | `yubeos-priv` against the OS account (unchanged) | the row, seeded from the `yubeos-admin`/`yubeos-user` groups on first login | yes |
+| `yubeos` | an **argon2id** hash in `yubeos.db` (64 MiB, t=3, p=2, 16-byte salt, PHC string) | the row | no |
+
+- **First sight.** A Linux account that is not in the table yet is imported on its first successful lookup, with the role its groups give it. An installation that never opens the page therefore behaves exactly as before; afterwards the row wins, so an administrator can promote, demote or disable an account without touching the machine.
+- **Yubeos accounts** are created from the page (name, password ≥ 12 characters, role, optional Linux account). They sign in with that password; `yubeos-priv` is not consulted, the credential epoch has nothing to compare and is skipped, and everything else — throttle, bans, second factor, sessions, audit — is the same path.
+- **Passwords.** `POST` on the page creates the hash; a user changes their own password from Security, and an administrator resets it from the page (which revokes the account's sessions and trusted devices). A `linux` account's password is refused there with `409 os-managed-account`: it belongs to the operating system (`sudo passwd`).
+- **The Linux mapping** (`linux_user`) is optional and names the account the **terminal** and **SMB** run as. Without it the terminal answers `403 linux-identity-required` and the panel explains why; files, dashboard, disks, sharing management, add-ons and Repo-Papers need no Linux account at all, because the access model decides visibility in the daemon.
+- **Lock-out guards:** an administrator cannot disable, demote or delete their own account, and the installation always keeps one enabled administrator.
+- **API:** `GET/POST /users`, `PATCH/DELETE /users/{username}`, `PUT /users/{username}/password` (administrator, step-up, audited as `user.create|update|delete|password.reset`).
 
 ## 10. Audit events
 

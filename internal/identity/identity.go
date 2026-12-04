@@ -2,6 +2,7 @@
 package identity
 
 import (
+	"context"
 	"os/user"
 	"sync"
 	"time"
@@ -16,16 +17,19 @@ const (
 	User  Role = "user"
 )
 
-// Info describes a resolved account. Role is empty when the account may not use Yubeos.
+// Info describes a resolved account. Role is empty when the account may not use Yubeos (no role, or disabled).
 type Info struct {
-	Username string
-	UID      uint32
-	Role     Role
+	Username  string
+	UID       uint32
+	Role      Role
+	Enabled   bool
+	Source    Source
+	LinuxUser string // the Linux account behind it, when there is one
 }
 
-// Resolver looks up Linux accounts.
+// Resolver looks up accounts. The database-backed resolver reads SQLite, the Linux one /etc/passwd.
 type Resolver interface {
-	Lookup(username string) (Info, bool)
+	Lookup(ctx context.Context, username string) (Info, bool)
 }
 
 // Linux resolves through os/user (reads /etc/passwd and /etc/group; no cgo, no NSS plugins).
@@ -34,7 +38,7 @@ type Linux struct {
 	AllowRoot             bool
 }
 
-func (l Linux) Lookup(username string) (Info, bool) {
+func (l Linux) Lookup(_ context.Context, username string) (Info, bool) {
 	u, err := user.Lookup(username)
 	if err != nil {
 		return Info{}, false
@@ -47,13 +51,13 @@ func (l Linux) Lookup(username string) (Info, bool) {
 		uid = uid*10 + uint32(c-'0')
 	}
 	if uid == 0 && !l.AllowRoot {
-		return Info{Username: u.Username, UID: 0}, true // exists, but has no role
+		return Info{Username: u.Username, UID: 0, Enabled: true, Source: SourceLinux, LinuxUser: u.Username}, true // exists, but has no role
 	}
 	gids, err := u.GroupIds()
 	if err != nil {
-		return Info{Username: u.Username, UID: uid}, true
+		return Info{Username: u.Username, UID: uid, Enabled: true, Source: SourceLinux, LinuxUser: u.Username}, true
 	}
-	info := Info{Username: u.Username, UID: uid}
+	info := Info{Username: u.Username, UID: uid, Enabled: true, Source: SourceLinux, LinuxUser: u.Username}
 	for _, gid := range gids {
 		g, err := user.LookupGroupId(gid)
 		if err != nil {
@@ -88,7 +92,7 @@ type cacheEntry struct {
 	at   time.Time
 }
 
-func (c *Cached) Lookup(username string) (Info, bool) {
+func (c *Cached) Lookup(ctx context.Context, username string) (Info, bool) {
 	clk := c.Clock
 	if clk == nil {
 		clk = clock.Real{}
@@ -102,7 +106,7 @@ func (c *Cached) Lookup(username string) (Info, bool) {
 	if e, hit := c.m[username]; hit && now.Sub(e.at) < c.TTL {
 		return e.info, e.ok
 	}
-	info, ok := c.Inner.Lookup(username)
+	info, ok := c.Inner.Lookup(ctx, username)
 	c.m[username] = cacheEntry{info, ok, now}
 	return info, ok
 }
@@ -110,4 +114,7 @@ func (c *Cached) Lookup(username string) (Info, bool) {
 // Static is a fixed resolver for tests and demo mode.
 type Static map[string]Info
 
-func (s Static) Lookup(username string) (Info, bool) { i, ok := s[username]; return i, ok }
+func (s Static) Lookup(_ context.Context, username string) (Info, bool) {
+	i, ok := s[username]
+	return i, ok
+}

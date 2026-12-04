@@ -137,6 +137,41 @@ func TestModuleDenialsAndTags(t *testing.T) {
 	}
 }
 
+// A noPool<name> tag hides that pool from the account and from its groups' members; the administrator keeps every pool
+// and a tag that does not name a pool changes nothing.
+func TestPoolTags(t *testing.T) {
+	ctx := context.Background()
+	st := newStore(t)
+	if _, err := st.CreateGroup(ctx, "amici", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddMember(ctx, "amici", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetTags(ctx, SubjectGroup, "amici", []string{"noPool2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetTags(ctx, SubjectUser, "bob", []string{"noPool:backup", "noVm"}); err != nil {
+		t.Fatal(err)
+	}
+	pol := &Policy{Store: &st}
+	cases := []struct {
+		user, role, pool string
+		want             bool
+	}{
+		{"bob", "user", "1", false},
+		{"bob", "user", "2", true},      // the group's tag
+		{"bob", "user", "BACKUP", true}, // noPool:<name>, case-insensitive
+		{"bob", "admin", "2", false},    // the administrator keeps every pool
+		{"alice", "user", "2", false},   // not a member
+	}
+	for _, c := range cases {
+		if got := pol.PoolHidden(ctx, c.user, c.role, c.pool); got != c.want {
+			t.Fatalf("PoolHidden(%s,%s,%s) = %v, want %v", c.user, c.role, c.pool, got, c.want)
+		}
+	}
+}
+
 func containsString(list []string, want string) bool {
 	for _, s := range list {
 		if s == want {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { ApiError, getPapers, getRepos, getTopics, refreshRepoPapers, setRepoState } from "../lib/api";
+import { ApiError, addLibraryItem, getPapers, getRepos, getTopics, refreshRepoPapers, setRepoState } from "../lib/api";
 import styles from "../pages/Page.module.css";
 import { Library } from "./Library";
 
@@ -17,6 +17,7 @@ export function RepoPapersPage() {
   const [state, setState] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [inLibrary, setInLibrary] = useState<Record<string, boolean>>({});
 
   useEffect(() => { document.title = `${t("rp.title")} · Yubeos`; }, [t]);
 
@@ -54,6 +55,19 @@ export function RepoPapersPage() {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t("rp.refreshFailed", { error: "" }));
     } finally { setBusy(false); }
+  };
+
+  // Saving a result copies it into the caller's own library (docs/modules/repo-papers.md §6.1): the ranked list is
+  // rewritten on every refresh, the library is the shelf that survives.
+  const saveToLibrary = async (key: string, title: string, url: string, kind: "repo" | "paper") => {
+    setError("");
+    try {
+      await addLibraryItem({ title, url, kind });
+      setInLibrary((cur) => ({ ...cur, [key]: true }));
+      void qc.invalidateQueries({ queryKey: ["rp-library"] });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : t("rp.libraryError"));
+    }
   };
 
   const hidden = (id: string) => state[id] === "hidden";
@@ -116,6 +130,10 @@ export function RepoPapersPage() {
             <button className={styles.link} onClick={() => void mark(String(r.id), state[String(r.id)] === "saved" ? "" : "saved")}>
               {state[String(r.id)] === "saved" ? t("rp.saved") : t("rp.save")}
             </button>
+            <button className={styles.link} disabled={inLibrary[`repo:${r.id}`]}
+              onClick={() => void saveToLibrary(`repo:${r.id}`, r.name ?? r.url ?? "", r.url ?? "", "repo")}>
+              {inLibrary[`repo:${r.id}`] ? t("rp.librarySaved") : t("rp.librarySave")}
+            </button>
             <button className={styles.link} onClick={() => void mark(String(r.id), "hidden")}>{t("rp.hide")}</button>
           </li>
         ))}
@@ -138,6 +156,10 @@ export function RepoPapersPage() {
             {p.pdfUrl && <a className={styles.link} href={p.pdfUrl} target="_blank" rel="noopener noreferrer">PDF</a>}
             <button className={styles.link} onClick={() => void mark(String(p.id), state[String(p.id)] === "saved" ? "" : "saved")}>
               {state[String(p.id)] === "saved" ? t("rp.saved") : t("rp.save")}
+            </button>
+            <button className={styles.link} disabled={inLibrary[`paper:${p.id}`]}
+              onClick={() => void saveToLibrary(`paper:${p.id}`, p.title ?? p.url ?? "", p.url ?? "", "paper")}>
+              {inLibrary[`paper:${p.id}`] ? t("rp.librarySaved") : t("rp.librarySave")}
             </button>
             <button className={styles.link} onClick={() => void mark(String(p.id), "hidden")}>{t("rp.hide")}</button>
           </li>

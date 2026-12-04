@@ -127,10 +127,10 @@ func userCmd(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	if _, err := user.Lookup(name); err != nil {
-		fmt.Fprintf(errw, "yubeosctl: no Linux account %q on this machine — Yubeos accounts are linked to Linux accounts (create it with adduser first)\n", name)
+		fmt.Fprintf(errw, "yubeosctl: no Linux account %q on this machine — this command mints setup links for Linux-backed accounts; an account that exists only in Yubeos is created from Settings → Access\n", name)
 		return 1
 	}
-	info, _ := identity.Linux{AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup, AllowRoot: cfg.Auth.AllowRoot}.Lookup(name)
+	info, _ := identity.Linux{AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup, AllowRoot: cfg.Auth.AllowRoot}.Lookup(context.Background(), name)
 	switch {
 	case *admin && info.Role != identity.Admin:
 		fmt.Fprintf(errw, "yubeosctl: %s is not in group %q, so it would not be an administrator.\n  Fix: sudo usermod -aG %s %s   (then run this command again)\n", name, cfg.Auth.AdminGroup, cfg.Auth.AdminGroup, name)

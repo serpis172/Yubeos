@@ -28,12 +28,22 @@ func (s *Server) smbUserStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := PrincipalFrom(r.Context())
-	has, err := svc.HasSMBPassword(r.Context(), p.Username)
+	// Samba knows Linux accounts: a Yubeos account is looked up through the one mapped to it. Demo mode has no accounts
+	// and acts as its own user.
+	linux := p.LinuxUser
+	if linux == "" && s.opts.Demo {
+		linux = p.Username
+	}
+	if linux == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"user": p.Username, "passwordSet": false})
+		return
+	}
+	has, err := svc.HasSMBPassword(r.Context(), linux)
 	if err != nil {
 		s.writeSharesError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": p.Username, "passwordSet": has})
+	writeJSON(w, http.StatusOK, map[string]any{"user": linux, "passwordSet": has})
 }
 
 func (s *Server) smbUserSetPassword(w http.ResponseWriter, r *http.Request) {
@@ -47,17 +57,26 @@ func (s *Server) smbUserSetPassword(w http.ResponseWriter, r *http.Request) {
 		problem.Forbidden(w, r, "an SMB password cannot be set with an API token; sign in with a session")
 		return
 	}
+	linux := p.LinuxUser
+	if linux == "" && s.opts.Demo {
+		linux = p.Username
+	}
+	if linux == "" {
+		problem.Write(w, r, http.StatusForbidden, "linux-identity-required", "This account has no Linux account",
+			"Samba uses Linux accounts: map one to this Yubeos account in Settings → Access")
+		return
+	}
 	var in struct {
 		Password string `json:"password"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if err := svc.SetSMBPassword(r.Context(), p.Username, in.Password); err != nil {
+	if err := svc.SetSMBPassword(r.Context(), linux, in.Password); err != nil {
 		s.writeSharesError(w, r, err)
 		return
 	}
-	s.opts.Log.Info("smb password set", "reqId", RequestID(r.Context()), "user", p.Username) // never the password
+	s.opts.Log.Info("smb password set", "reqId", RequestID(r.Context()), "user", linux) // never the password
 	w.WriteHeader(http.StatusNoContent)
 }
 

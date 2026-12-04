@@ -273,7 +273,8 @@ func run(args []string, environ []string) int {
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
 		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,
-		VMs: vmSvc, Access: accessPolicy, Audit: auditLog, LockdownFile: filepath.Join(state, "lockdown")})
+		VMs: vmSvc, Access: accessPolicy, Accounts: identity.SQLStore{DB: database.DB}, Audit: auditLog,
+		LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           handler,
@@ -378,8 +379,11 @@ func newAuthService(cfg config.Config, d *db.DB, p priv.Caller, log *slog.Logger
 		Config: auth.Config{Require2FA: cfg.Auth.Require2FA, TrustedDeviceDays: cfg.Auth.TrustedDeviceDays,
 			AdminRemoteTrustedDeviceDays: cfg.Auth.AdminRemoteTrustedDeviceDays, AllowPasskeySole: cfg.Auth.AllowPasskeyAsSoleFactor, Issuer: "Yubeos"},
 		Priv: p,
-		Identity: &identity.Cached{TTL: 60 * time.Second, Inner: identity.Linux{
-			AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup, AllowRoot: cfg.Auth.AllowRoot}},
+		// Accounts live in the daemon database; a Linux account that is not there yet is imported on its first login, so
+		// an installation that never opened Settings → Access behaves exactly as before (docs/AUTHENTICATION.md §9).
+		Identity: &identity.Cached{TTL: 60 * time.Second, Inner: &identity.DB{Store: identity.SQLStore{DB: d.DB}, Fallback: identity.Linux{
+			AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup, AllowRoot: cfg.Auth.AllowRoot}}},
+		Accounts: identity.SQLStore{DB: d.DB},
 		Sessions: auth.NewSessions(d, clock.Real{}, auth.SessionConfig{
 			IdleLocal: idle, IdleRemote: time.Duration(cfg.Auth.RemoteIdleMinutes) * time.Minute,
 			MaxAge: time.Duration(cfg.Auth.SessionMaxHours) * time.Hour}),

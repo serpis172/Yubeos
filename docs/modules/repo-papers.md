@@ -91,7 +91,7 @@ Besides the ranked feeds, every account has its own **library**: links, reposito
 
 - `GET /repopapers/library?q=&tag=&sort=recent|oldest|title` searches title, note, URL and tags, filters by one tag and orders by last update, oldest first or title;
 - `POST /repopapers/library`, `PUT /repopapers/library/{id}` and `DELETE /repopapers/library/{id}` add, rewrite and remove one item; an item of another account is `404`;
-- the page renders it as a card above the feeds: search box, tag filter, ordering select, the item list with links opening in a new tab, and a small add form;
+- the page renders it as a card above the feeds: search box, tag filter, ordering select, the item list with links opening in a new tab, and a small add form; every repository and paper in the feeds carries a **Save to library** button that copies its title, URL and kind into the library;
 - limits: 5 000 items per account, title 1–200 characters, URL ≤ 2048, note ≤ 2 000, tag ≤ 24 characters (`[A-Za-z0-9:_-.]`), kind `link|repo|paper` (default `link`).
 
 Stored in `rp_library` (migration `0011_rp_library.sql`), one row per item with `username`, never shared with the saved/hidden/read state of the feeds.

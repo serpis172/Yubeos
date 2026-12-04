@@ -30,6 +30,9 @@ type Principal struct {
 	Session        *auth.Session // nil in demo mode and for API tokens
 	TokenID        string        // non-empty when the request authenticated with an API token
 	EnrollmentOnly bool          // session may only complete second-factor enrollment (docs/AUTHENTICATION.md §4)
+	// LinuxUser is the Linux account behind the Yubeos account: the terminal and SMB run as it. Empty when the account
+	// exists only in Yubeos.
+	LinuxUser string
 }
 
 // PrincipalFrom returns the authenticated principal, if any.
@@ -132,7 +135,8 @@ func (s *Server) require(min Role, h http.HandlerFunc, opts ...routeOpt) http.Ha
 				return
 			}
 		}
-		p := Principal{Username: a.Session.Username, Role: Role(a.Role), Session: &a.Session, EnrollmentOnly: a.Session.EnrollmentRequired}
+		p := Principal{Username: a.Session.Username, Role: Role(a.Role), Session: &a.Session, EnrollmentOnly: a.Session.EnrollmentRequired,
+			LinuxUser: a.LinuxUser}
 		if !s.moduleAllowed(w, r, p) {
 			return
 		}
@@ -173,7 +177,7 @@ func moduleForPath(p string) string {
 		return "repopapers"
 	case strings.HasPrefix(p, "/api/v1/security"):
 		return "security"
-	case strings.HasPrefix(p, "/api/v1/access"):
+	case strings.HasPrefix(p, "/api/v1/access"), strings.HasPrefix(p, "/api/v1/users"):
 		return "access"
 	case strings.HasPrefix(p, "/api/v1/metrics"), strings.HasPrefix(p, "/ws/metrics"):
 		return "dashboard"

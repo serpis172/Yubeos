@@ -114,6 +114,17 @@ type Root struct {
 type Access struct {
 	User  string
 	Admin bool
+	// LinuxUser is the Linux account behind a Yubeos account: the roots listed in files.roots are matched by its groups.
+	// Empty means there is none (a Yubeos-only account), so only the Yubeos rules can grant access.
+	LinuxUser string
+}
+
+// linuxName is the account whose groups decide the unmanaged roots.
+func (a Access) linuxName() string {
+	if a.LinuxUser != "" {
+		return a.LinuxUser
+	}
+	return a.User
 }
 
 // GroupLookup resolves the Linux groups of an account (tests inject a fake; production reads /etc/group).
@@ -232,7 +243,7 @@ func (s *Service) levelsAt(acc Access, r rootEntry, rel string) (path, visible L
 			return p, v
 		}
 	}
-	if visibleTo(r, s.groupsOf(acc.User)) {
+	if visibleTo(r, s.groupsOf(acc.linuxName())) {
 		return LevelWrite, LevelWrite
 	}
 	return LevelNone, LevelNone
