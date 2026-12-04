@@ -25,6 +25,8 @@ From the sketch: breadcrumb bar `/ … / … /`, a table with **Name · Date · 
 
 **Not implemented.** The shipped code opens every path in-process with `os.Root` (per-root jail, no `..`/absolute/symlink escape) as `yubeos`; there is no helper method and no `cmd/yubeos-fsworker`. The design below explains why a per-user worker would be needed for real kernel isolation.
 
+**Decision (2026-12-04): hybrid, option C.** Stage 1 is an application-level visibility filter (`files.roots` as `{path, label, groups, mode}`, per-principal root list, API refuses a hidden root before touching the disk), shipped first because it closes the most obvious exposure without waiting for a new process model. Stage 2 is the worker below, which is the end state: only the kernel can make File Explorer agree with SMB/NFS, and a filter alone cannot pass acceptance criterion 1. Writes move from `yubeosd` to the worker, so the generated `ReadWritePaths=` drop-in moves to `yubeos-priv.service` in the same change; do not move it earlier. Full design, sub-decisions (visibility, admin, config migration, API tokens) and acceptance: [ROADMAP Item 7](../ROADMAP.md).
+
 Go cannot safely `setuid` per request (credentials are process-wide). Design:
 
 ```
@@ -69,5 +71,6 @@ Unicode names, 255-byte limit, names beginning with `-`, spaces, sockets/FIFOs/d
 - **ZIP:** `POST /files/archive` streams a standard ZIP with the UTF-8 flag for non-ASCII names. Selected paths are capped at 5000 per request; symlinks, sockets, FIFOs and devices are skipped (never dereferenced, and not stored either); there is no total-size check before the first byte.
 - **Handlers:** `/files/roots`, `/files/list`, `/files/stat`, `/files/download` (Range + `ETag` + `Content-Disposition: attachment`), `/files/upload`, `/files/mkdir`, `/files/rename`, `DELETE /files`, `/files/archive`. Every route requires the `user` role and, for mutating methods, the session CSRF token and Origin check. The `files` API-token scope exists but is not enforced separately: any authenticated user (or any non-admin token, including a `read` token) can call the mutating routes. Every path is re-validated server-side.
 - **UI:** `/files` — root picker, breadcrumb, selection with a ZIP download, multi-file upload with a 409 → "replace?" confirmation, per-row rename/delete, direct download links (no blob buffering in JS).
+- **Unit:** `yubeosd.service` keeps `ProtectSystem=strict` and gains `ReadWritePaths=` for exactly the configured roots through the generated drop-in `10-yubeos-roots.conf` (`yubeosctl dropin --print|--check|--reload`, run by `postinst`, checked by `doctor`). Roots under `/home`, `/root`, `/run/user`, `/proc`, `/sys` and `/dev` are reported instead of listed, because `ProtectHome=yes` hides them. A write refused with `EROFS` (drop-in missing or stale) becomes `409 read-only` with the command to fix it, not an internal error.
 - **Tests:** jail escape (`..`, absolute, symlink out), paging, atomic upload with a concurrent writer, mkdir/rename/delete, ZIP contents and symlink handling.
 - **Not done here:** p95 on 10 k entries and the two-user permission check need the VM lab (TD-007).
