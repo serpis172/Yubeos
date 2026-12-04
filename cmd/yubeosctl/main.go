@@ -29,9 +29,9 @@ import (
 const usage = `yubeosctl — Yubeos administration
 
 Usage:
-  yubeosctl user add <linux-user> [--admin] [--ttl MIN]   create the account's one-time setup link (first password)
-  yubeosctl user reset <linux-user> [--ttl MIN]           disable the current password and issue a reset link
-  yubeosctl user reset <linux-user> --2fa                 remove TOTP, passkeys and trusted devices (sign-in then requires re-enrolment)
+  yubeosctl user add <account> [--admin] [--ttl MIN]      Linux account: print its one-time setup link; Yubeos account: set the administrator role
+  yubeosctl user reset <account> [--ttl MIN]              Linux account: disable the password and issue a reset link (Yubeos account: refused)
+  yubeosctl user reset <account> --2fa                    remove TOTP, passkeys and trusted devices (sign-in then requires re-enrolment)
   yubeosctl lockdown on|off|status                        block / allow ALL remote-origin requests immediately
   yubeosctl status                                        one-screen summary: version, exposure, lockdown, helper
   yubeosctl doctor [--remote]                             check helper, configuration, file permissions (and remote-access readiness)
@@ -117,6 +117,12 @@ func userCmd(args []string, out, errw io.Writer) int {
 		}
 		return reset2FA(&c, name, out, errw)
 	}
+	// An account whose password lives in Yubeos (source "yubeos") is authoritative in the daemon database: a setup link
+	// would write a credential nothing checks, and the Linux password is not the one that signs in. Resolve it before
+	// anything touches the OS.
+	if code, done := yubeosAccountCmd(&c, action, name, *admin, out, errw); done {
+		return code
+	}
 	if !credstore.ValidUsername.MatchString(name) {
 		fmt.Fprintf(errw, "yubeosctl: %q is not a valid Linux account name\n", name)
 		return 2
@@ -127,7 +133,7 @@ func userCmd(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	if _, err := user.Lookup(name); err != nil {
-		fmt.Fprintf(errw, "yubeosctl: no Linux account %q on this machine — this command mints setup links for Linux-backed accounts; an account that exists only in Yubeos is created from Settings → Access\n", name)
+		fmt.Fprintf(errw, "yubeosctl: no Linux account %q on this machine — this command mints setup links for Linux-backed accounts; an account that exists only in Yubeos is created (and promoted) from Settings → Access or with `yubeosctl user add <account> --admin`\n", name)
 		return 1
 	}
 	info, _ := identity.Linux{AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup, AllowRoot: cfg.Auth.AllowRoot}.Lookup(context.Background(), name)
@@ -172,6 +178,65 @@ func userCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(out, "The previous password no longer works and existing sessions of this user end within a minute.")
 	}
 	return 0
+}
+
+// yubeosAccountCmd handles `user add|reset` for an account whose password lives in Yubeos (source "yubeos"). Such an
+// account has no setup link to mint and no Linux password that signs in: the only thing the CLI can do is change the
+// role in the daemon database, which is where the account's role, enable switch and credential live. handled is false
+// when the account does not exist or is Linux-backed, and the Linux path of `user add|reset` then applies.
+func yubeosAccountCmd(c *common, action, name string, admin bool, out, errw io.Writer) (code int, handled bool) {
+	path := filepath.Join(c.stateDir, "yubeos.db")
+	if _, err := os.Stat(path); err != nil {
+		return 0, false // no daemon database yet: a fresh install, where the account can only be a Linux one
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ro, err := db.OpenReadOnly(ctx, path)
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return 1, true
+	}
+	acct, ok, err := identity.SQLStore{DB: ro.DB}.Account(ctx, name)
+	_ = ro.Close()
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return 1, true
+	}
+	if !ok || acct.Source != identity.SourceYubeos {
+		return 0, false
+	}
+	switch action {
+	case "reset":
+		fmt.Fprintf(errw, "yubeosctl: %s signs in with a password stored in Yubeos: there is no setup link to mint and no Linux password to reset.\n", name)
+		fmt.Fprintln(errw, "  Reset it from Settings → Access → Yubeos accounts (that ends its sessions and trusted devices), or let the account change it in Security.")
+		fmt.Fprintf(errw, "  To remove only its second factors: sudo yubeosctl user reset %s --2fa\n", name)
+		return 1, true
+	}
+	if !admin {
+		fmt.Fprintf(out, "%s already exists and signs in with a password stored in Yubeos: nothing to do.\n", name)
+		fmt.Fprintln(out, "  The password is managed in Settings → Access → Yubeos accounts.")
+		fmt.Fprintf(out, "  To make it an administrator: sudo yubeosctl user add %s --admin\n", name)
+		return 0, true
+	}
+	if acct.Role == identity.Admin {
+		fmt.Fprintf(out, "%s is already a Yubeos administrator (role stored in %s); nothing changed.\n", name, path)
+		return 0, true
+	}
+	d, err := db.Open(ctx, path, db.Migrations(), nil)
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return 1, true
+	}
+	defer d.Close()
+	acct.Role = identity.Admin
+	if _, err := (identity.SQLStore{DB: d.DB}).PutAccount(ctx, acct); err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return 1, true
+	}
+	fmt.Fprintf(out, "%s is now a Yubeos administrator: the role was updated in %s.\n", name, path)
+	fmt.Fprintln(out, "  Its password stays in Yubeos: manage it in Settings → Access → Yubeos accounts.")
+	fmt.Fprintln(out, "  No setup link was created and no Linux password was touched.")
+	return 0, true
 }
 
 type check struct{ level, name, detail string } // level: ok | warn | fail
@@ -230,7 +295,7 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	if err == nil {
 		checks = append(checks, rootsWritableCheck(cfg.Files.RootPaths(), filepath.Join(*dropinDir, sysdunit.DropInName)))
 		if open := rootsWithoutGroups(cfg.Files); len(open) > 0 {
-			add("warn", "files.isolation", fmt.Sprintf("%s has no groups: every signed-in user can read and write it; add groups to files.roots to isolate it", strings.Join(open, ", ")))
+			add("warn", "files.isolation", fmt.Sprintf("%s has no groups: every account with a mapped Linux identity can read and write it (accounts that live only in Yubeos need a rule); add groups to files.roots to isolate it", strings.Join(open, ", ")))
 		}
 		for _, p := range rootsWithMissingGroups(cfg.Files, linuxGroupExists) {
 			add("warn", "files.groups", fmt.Sprintf("%s names %s, which is not a group on this machine (/etc/group): no account belongs to it, so the root is hidden from everyone; fix the name or create the group with `sudo addgroup %s`", p.Path, quoteList(p.Groups), p.Groups[0]))

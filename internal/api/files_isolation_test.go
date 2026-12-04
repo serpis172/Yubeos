@@ -37,7 +37,7 @@ func TestFileHandlersFilterRootsPerPrincipal(t *testing.T) {
 
 	as := func(user string, role Role, method, target string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, nil)
-		r = r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: user, Role: role}))
+		r = r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: user, Role: role, LinuxUser: user}))
 		w := httptest.NewRecorder()
 		switch {
 		case strings.HasPrefix(target, "/api/v1/files/roots"):

@@ -12,7 +12,7 @@ import (
 )
 
 // acc is the caller the unit tests use; the visibility tests build their own services.
-var acc = Access{User: "tester"}
+var acc = Access{User: "tester", LinuxUser: "tester"}
 
 func newSvc(t *testing.T) (*Service, string) {
 	t.Helper()

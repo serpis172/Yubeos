@@ -119,13 +119,9 @@ type Access struct {
 	LinuxUser string
 }
 
-// linuxName is the account whose groups decide the unmanaged roots.
-func (a Access) linuxName() string {
-	if a.LinuxUser != "" {
-		return a.LinuxUser
-	}
-	return a.User
-}
+// linuxName is the Linux account whose groups decide the unmanaged roots. A Yubeos-only account has none: the account
+// name is not looked up in /etc/group, so such an account sees only the roots a Yubeos rule grants.
+func (a Access) linuxName() string { return a.LinuxUser }
 
 // GroupLookup resolves the Linux groups of an account (tests inject a fake; production reads /etc/group).
 type GroupLookup func(username string) ([]string, error)
@@ -243,7 +239,7 @@ func (s *Service) levelsAt(acc Access, r rootEntry, rel string) (path, visible L
 			return p, v
 		}
 	}
-	if visibleTo(r, s.groupsOf(acc.linuxName())) {
+	if name := acc.linuxName(); name != "" && visibleTo(r, s.groupsOf(name)) {
 		return LevelWrite, LevelWrite
 	}
 	return LevelNone, LevelNone

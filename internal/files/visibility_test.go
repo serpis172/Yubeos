@@ -52,11 +52,11 @@ func TestRootsAreFilteredPerPrincipal(t *testing.T) {
 	cases := map[string]string{
 		"alice": "r1,r3", // media + public, not backup
 		"bob":   "r2,r3",
-		"":      "r3", // no principal: only the public root, which fails closed
+		"":      "",   // no principal at all: no Linux groups, so nothing is visible
 		"carol": "r3", // an account the lookup does not know
 	}
 	for user, want := range cases {
-		if got := rootIDs(svc.Roots(Access{User: user})); got != want {
+		if got := rootIDs(svc.Roots(Access{User: user, LinuxUser: user})); got != want {
 			t.Fatalf("%q sees %q, want %q", user, got, want)
 		}
 	}
@@ -88,7 +88,7 @@ func TestAdminSeesEveryRoot(t *testing.T) {
 // A hidden root must be indistinguishable from a missing one: no existence oracle, no listing, no write.
 func TestHiddenRootAnswersLikeUnknownRoot(t *testing.T) {
 	svc, _, bobDir, _ := setupVisibility(t)
-	alice, bob := Access{User: "alice"}, Access{User: "bob"}
+	alice, bob := Access{User: "alice", LinuxUser: "alice"}, Access{User: "bob", LinuxUser: "bob"}
 	for _, call := range []struct {
 		name string
 		fn   func() error
@@ -126,7 +126,7 @@ func TestReadOnlyRootRefusesWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewSpecs([]Spec{{Path: dir, Label: "Archive", ReadOnly: true}}, false)
-	me := Access{User: "alice"}
+	me := Access{User: "alice", LinuxUser: "alice"}
 	roots := svc.Roots(me)
 	if len(roots) != 1 || !roots[0].ReadOnly {
 		t.Fatalf("roots = %+v", roots)
@@ -156,10 +156,10 @@ func TestReadOnlyRootRefusesWrites(t *testing.T) {
 // IDs are assigned before filtering, so a root keeps its ID when a caller's group membership changes.
 func TestRootIDsAreStable(t *testing.T) {
 	svc, _, _, _ := setupVisibility(t)
-	if got := rootIDs(svc.Roots(Access{User: "bob"})); got != "r2,r3" {
+	if got := rootIDs(svc.Roots(Access{User: "bob", LinuxUser: "bob"})); got != "r2,r3" {
 		t.Fatalf("ids = %q", got)
 	}
-	if got := rootIDs(svc.Roots(Access{User: "alice"})); got != "r1,r3" {
+	if got := rootIDs(svc.Roots(Access{User: "alice", LinuxUser: "alice"})); got != "r1,r3" {
 		t.Fatalf("ids = %q", got)
 	}
 }

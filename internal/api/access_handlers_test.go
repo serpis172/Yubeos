@@ -102,7 +102,7 @@ func TestAccessHandlersDriveFileVisibility(t *testing.T) {
 	}
 
 	// bob now sees the root only through Films, can read the film and cannot write.
-	bob := files.Access{User: "bob"}
+	bob := files.Access{User: "bob", LinuxUser: "bob"} // the fixture's account is Linux-backed
 	roots := svc.Roots(bob)
 	if len(roots) != 1 || roots[0].Level != files.LevelNone {
 		t.Fatalf("bob roots = %+v", roots)

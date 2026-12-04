@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/serpis172/Yubeos/internal/db"
+	"github.com/serpis172/Yubeos/internal/identity"
 )
 
 func runCtl(args ...string) (int, string, string) {
@@ -46,6 +50,59 @@ func TestUserCommandValidation(t *testing.T) {
 	code, _, errw := runCtl("user", "add", "root", "--socket", sock)
 	if code == 0 || !strings.Contains(errw, "helper") {
 		t.Fatalf("helper missing must be explained: %d %q", code, errw)
+	}
+}
+
+// An account whose password lives in Yubeos must never get a setup link (it would write a credential nothing checks)
+// nor a Linux password reset: the role is the one thing the CLI changes, in the daemon database.
+func TestYubeosAccountSkipsSetupLinksAndUpdatesTheRole(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	path := filepath.Join(dir, "yubeos.db")
+	d, err := db.Open(ctx, path, db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (identity.SQLStore{DB: d.DB}).PutAccount(ctx, identity.Account{Username: "pluto", UID: 1001, Role: identity.User, Enabled: true, Source: identity.SourceYubeos}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	sock := filepath.Join(dir, "none.sock")
+
+	code, out, errw := runCtl("user", "add", "pluto", "--state-dir", dir, "--socket", sock)
+	if code != 0 || !strings.Contains(out, "password stored in Yubeos") || strings.Contains(out, "setup?token") {
+		t.Fatalf("add: %d %q %q", code, out, errw)
+	}
+	code, out, errw = runCtl("user", "add", "pluto", "--admin", "--state-dir", dir, "--socket", sock)
+	if code != 0 || !strings.Contains(out, "now a Yubeos administrator") || strings.Contains(out, "setup?token") {
+		t.Fatalf("add --admin: %d %q %q", code, out, errw)
+	}
+	if code, out, errw = runCtl("user", "reset", "pluto", "--state-dir", dir, "--socket", sock); code != 1 ||
+		!strings.Contains(errw, "Settings → Access") || strings.Contains(out, "setup?token") {
+		t.Fatalf("reset: %d %q %q", code, out, errw)
+	}
+
+	ro, err := db.OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct, ok, err := identity.SQLStore{DB: ro.DB}.Account(ctx, "pluto")
+	_ = ro.Close()
+	if err != nil || !ok || acct.Role != identity.Admin || acct.Source != identity.SourceYubeos {
+		t.Fatalf("stored account = %+v, %v, %v", acct, ok, err)
+	}
+
+	// A Linux-backed account keeps the historical path: the database row does not intercept it.
+	rw, err := db.Open(ctx, path, db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (identity.SQLStore{DB: rw.DB}).PutAccount(ctx, identity.Account{Username: "linus", UID: 1002, Role: identity.User, Enabled: true, Source: identity.SourceLinux, LinuxUser: "definitely-not-a-user-xyz"}); err != nil {
+		t.Fatal(err)
+	}
+	rw.Close()
+	if code, _, errw = runCtl("user", "add", "linus", "--state-dir", dir, "--socket", sock); code == 0 || strings.Contains(errw, "password stored in Yubeos") {
+		t.Fatalf("a Linux account was intercepted: %d %q", code, errw)
 	}
 }
 

@@ -79,7 +79,7 @@ func entryNames(entries []Entry) string {
 // A rule on a folder hides its siblings and the root shows only the path down to it.
 func TestSubtreeRulesFilterListings(t *testing.T) {
 	svc, _ := setupAccessTree(t)
-	reader := Access{User: "reader"}
+	reader := Access{User: "reader", LinuxUser: "reader"}
 	roots := svc.Roots(reader)
 	if len(roots) != 1 || roots[0].Level != LevelNone {
 		t.Fatalf("roots = %+v", roots)
@@ -114,7 +114,7 @@ func TestSubtreeRulesFilterListings(t *testing.T) {
 // Read opens a file; writing needs the write level and is refused with a distinct error.
 func TestLevelsGateReadAndWrite(t *testing.T) {
 	svc, dir := setupAccessTree(t)
-	reader := Access{User: "reader"}
+	reader := Access{User: "reader", LinuxUser: "reader"}
 	if f, _, err := svc.OpenFile(reader, "r1", "Media/Films/a.mkv"); err != nil {
 		t.Fatalf("read: %v", err)
 	} else {
@@ -123,7 +123,7 @@ func TestLevelsGateReadAndWrite(t *testing.T) {
 	if _, err := svc.Upload(reader, "r1", "Media/Films", "new.mkv", strings.NewReader("x"), false); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("upload by a reader: %v", err)
 	}
-	viewer := Access{User: "viewer"}
+	viewer := Access{User: "viewer", LinuxUser: "viewer"}
 	if _, err := svc.List(viewer, "r1", "Media", 0, "", ""); err != nil {
 		t.Fatalf("view listing: %v", err)
 	}
@@ -160,10 +160,31 @@ func TestUnmanagedRootKeepsConfiguredGroups(t *testing.T) {
 	if _, err := svc.List(Access{User: "nobody"}, "r1", "", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
 		t.Fatalf("nobody list: %v", err)
 	}
-	legacy := Access{User: "legacy"}
+	legacy := Access{User: "legacy", LinuxUser: "legacy"}
 	res, err := svc.List(legacy, "r1", "", 0, "", "")
 	if err != nil || len(res.Entries) != 2 {
 		t.Fatalf("legacy listing = %+v, %v", res, err)
+	}
+}
+
+// An account that exists only in Yubeos has no Linux identity: an unmanaged root is decided by the groups of the mapped
+// Linux account, so without one the account sees nothing until a Yubeos rule grants it.
+func TestYubeosOnlyAccountSeesOnlyRules(t *testing.T) {
+	svc, _ := setupAccessTree(t)
+	only := Access{User: "pluto"}
+	if got := svc.Roots(only); len(got) != 0 {
+		t.Fatalf("a Yubeos-only account sees %+v without any rule", got)
+	}
+	if _, err := svc.List(only, "r1", "", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
+		t.Fatalf("list without a rule: %v", err)
+	}
+	// The mapped Linux account keeps the historical behaviour: a root without groups is visible to it.
+	open := NewSpecs([]Spec{{Path: t.TempDir()}}, false)
+	if got := open.Roots(only); len(got) != 0 {
+		t.Fatalf("a Yubeos-only account sees an unmanaged root: %+v", got)
+	}
+	if got := open.Roots(Access{User: "pluto", LinuxUser: "pluto"}); len(got) != 1 {
+		t.Fatalf("an account with a Linux identity lost its root: %+v", got)
 	}
 }
 
