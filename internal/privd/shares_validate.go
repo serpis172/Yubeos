@@ -21,7 +21,7 @@ var (
 
 	smbKeys = map[string]bool{
 		"path": true, "comment": true, "read only": true, "guest ok": true, "browseable": true,
-		"valid users": true, "valid groups": true, "hosts allow": true, "vfs objects": true,
+		"valid users": true, "hosts allow": true, "vfs objects": true,
 		"recycle:repository": true, "recycle:keeptree": true, "recycle:versions": true, "fruit:time machine": true,
 	}
 	smbVFS      = map[string]bool{"recycle": true, "fruit": true, "streams_xattr": true}
@@ -84,7 +84,7 @@ func checkSambaValue(key, val string) error {
 		if val != ".recycle" {
 			return fmt.Errorf("unexpected recycle repository")
 		}
-	case "valid users", "valid groups":
+	case "valid users":
 		if !smbUserRE.MatchString(val) {
 			return fmt.Errorf("invalid %s", key)
 		}

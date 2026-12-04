@@ -272,6 +272,9 @@ export const createShare = (s: Share) => api<Share>("/shares", json(s));
 export const updateShare = (s: Share) => api<Share>(`/shares/${encodeURIComponent(s.id ?? "")}`, { ...json(s), method: "PUT" });
 export const deleteShare = (id: string) => api<void>(`/shares/${encodeURIComponent(id)}`, { method: "DELETE" });
 export const applyShares = () => api<{ drift: ShareDrift[] }>("/shares/apply", { method: "POST" });
+/** Samba checks its own password database, so every user needs an SMB password before using an SMB share. */
+export const getSmbUser = (signal?: AbortSignal) => api<{ user: string; passwordSet: boolean }>("/shares/smb-user", { signal });
+export const setSmbPassword = (password: string) => api<void>("/shares/smb-user", { ...json({ password }), method: "PUT" });
 
 // ---- add-ons catalogue and lifecycle (Phase 7) ------------------------------------------------------------------
 export type AddonCatalogEntry = components["schemas"]["AddonCatalogEntry"];

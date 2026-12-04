@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -253,5 +254,60 @@ func TestNFSRejectedByExportfsIsRolledBack(t *testing.T) {
 	}
 	if _, err := os.Stat(nfsExports); !os.IsNotExist(err) {
 		t.Fatalf("rejected file left behind: %v", err)
+	}
+}
+
+// The apply path with the real parser: what the renderer emits must be accepted and installed byte for byte.
+func TestApplySambaWithRealTestparm(t *testing.T) {
+	if _, err := exec.LookPath("testparm"); err != nil {
+		t.Skip("testparm (Samba) not installed")
+	}
+	old := sambaConf
+	sambaConf = filepath.Join(t.TempDir(), "samba", "yubeos.conf")
+	t.Cleanup(func() { sambaConf = old })
+
+	call := func(content string) error {
+		raw, _ := json.Marshal(sharesInput{Content: content, Roots: []string{"/mnt"}})
+		_, err := applySamba(context.Background(), priv.Meta{}, raw)
+		return err
+	}
+	good := shares.RenderSamba(richShares())
+	if err := call(good); err != nil {
+		t.Fatalf("what the renderer emits was refused: %v", err)
+	}
+	if b, _ := os.ReadFile(sambaConf); string(b) != good {
+		t.Fatalf("installed file differs:\n%s", b)
+	}
+	// Both are refused before touching the live file: the allowlist stops the first, testparm itself the second.
+	for name, bad := range map[string]string{
+		"allowlist": "# Managed by Yubeos\n[x]\n   path = /tmp\n   root preexec = /bin/true\n",
+		"syntax":    "# Managed by Yubeos\n[x\n   path = /tmp\n",
+	} {
+		if err := call(bad); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if b, _ := os.ReadFile(sambaConf); string(b) != good {
+		t.Fatalf("a refused apply changed the live file:\n%s", b)
+	}
+}
+
+// If the allowlist ever lets a typo through, testparm's "Unknown parameter" warning must still stop the apply.
+func TestApplySambaRefusesUnknownParameterWarning(t *testing.T) {
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho 'Unknown parameter encountered: \"valid groups\"' >&2\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(dir, "testparm"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := sambaConf
+	sambaConf = filepath.Join(t.TempDir(), "yubeos.conf")
+	t.Cleanup(func() { sambaConf = old })
+	raw, _ := json.Marshal(sharesInput{Content: shares.RenderSamba(richShares()), Roots: []string{"/mnt"}})
+	if _, err := applySamba(context.Background(), priv.Meta{}, raw); err == nil || !strings.Contains(err.Error(), "does not know a parameter") {
+		t.Fatalf("warning not treated as an error: %v", err)
+	}
+	if _, err := os.Stat(sambaConf); !os.IsNotExist(err) {
+		t.Fatal("file installed despite the warning")
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -96,5 +97,105 @@ func TestDoctorRemoteFlagsAreAccepted(t *testing.T) {
 	_, out, _ := runCtl("doctor", "--remote", "--socket", sock, "--state-dir", t.TempDir())
 	if !strings.Contains(out, "allowedHosts") || !strings.Contains(out, "2FA policy") {
 		t.Fatalf("remote checks missing: %q", out)
+	}
+}
+
+func writeCfg(t *testing.T, roots string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte("files:\n  roots: "+roots+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestDropinWritesChecksAndReloads(t *testing.T) {
+	cfg := writeCfg(t, `["/mnt", "/srv/My Files"]`)
+	dir := filepath.Join(t.TempDir(), "yubeosd.service.d")
+
+	// before anything is written, --check fails and says why
+	if code, _, errw := runCtl("dropin", "--config", cfg, "--dir", dir, "--check"); code != 1 || !strings.Contains(errw, "does not exist") {
+		t.Fatalf("check on a missing drop-in: %d %q", code, errw)
+	}
+	if code, out, _ := runCtl("dropin", "--config", cfg, "--dir", dir, "--print"); code != 0 || !strings.Contains(out, "ReadWritePaths=-/mnt\n") {
+		t.Fatalf("print: %d %q", code, out)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatal("--print wrote something")
+	}
+
+	var calls []string
+	runSystemctl = func(args ...string) error { calls = append(calls, strings.Join(args, " ")); return nil }
+	t.Cleanup(func() { runSystemctl = func(...string) error { return nil } })
+	code, out, errw := runCtl("dropin", "--config", cfg, "--dir", dir, "--reload")
+	if code != 0 || !strings.Contains(out, "wrote") {
+		t.Fatalf("write: %d %q %q", code, out, errw)
+	}
+	if strings.Join(calls, ";") != "daemon-reload;try-restart yubeosd.service" {
+		t.Fatalf("systemctl calls: %v", calls)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "10-yubeos-roots.conf"))
+	if err != nil || !strings.Contains(string(got), `ReadWritePaths="-/srv/My Files"`) {
+		t.Fatalf("file: %v %q", err, got)
+	}
+	if st, _ := os.Stat(filepath.Join(dir, "10-yubeos-roots.conf")); st.Mode().Perm() != 0o644 {
+		t.Fatalf("mode %v", st.Mode().Perm())
+	}
+	if code, _, errw := runCtl("dropin", "--config", cfg, "--dir", dir, "--check"); code != 0 {
+		t.Fatalf("check after write: %d %q", code, errw)
+	}
+
+	// the configuration changes: the installed drop-in is now stale
+	cfg2 := writeCfg(t, `["/mnt", "/srv/My Files", "/data"]`)
+	if code, _, errw := runCtl("dropin", "--config", cfg2, "--dir", dir, "--check"); code != 1 || !strings.Contains(errw, "out of date") {
+		t.Fatalf("stale drop-in not detected: %d %q", code, errw)
+	}
+}
+
+func TestDropinWarnsAboutRootsItCannotMakeWritable(t *testing.T) {
+	cfg := writeCfg(t, `["/mnt", "/home/alice/share"]`)
+	code, _, errw := runCtl("dropin", "--config", cfg, "--print")
+	if code != 0 || !strings.Contains(errw, "/home/alice/share will stay read-only") {
+		t.Fatalf("%d %q", code, errw)
+	}
+}
+
+func TestRootsWritableCheck(t *testing.T) {
+	d := t.TempDir()
+	path := filepath.Join(d, "10-yubeos-roots.conf")
+	if c := rootsWritableCheck([]string{"/mnt"}, path); c.level != "warn" || !strings.Contains(c.detail, "dropin --reload") {
+		t.Fatalf("missing drop-in: %+v", c)
+	}
+	if err := os.WriteFile(path, []byte("[Service]\nReadWritePaths=-/mnt\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if c := rootsWritableCheck([]string{"/mnt"}, path); c.level != "warn" { // header comment differs: the file is not ours
+		t.Fatalf("hand-written file accepted as current: %+v", c)
+	}
+	cfg := writeCfg(t, `["/mnt"]`)
+	if code, _, _ := runCtl("dropin", "--config", cfg, "--dir", d); code != 0 {
+		t.Fatal("write failed")
+	}
+	if c := rootsWritableCheck([]string{"/mnt"}, path); c.level != "ok" {
+		t.Fatalf("current drop-in: %+v", c)
+	}
+	if c := rootsWritableCheck([]string{"/home/x"}, path); c.level != "warn" || !strings.Contains(c.detail, "ProtectHome") {
+		t.Fatalf("hidden root: %+v", c)
+	}
+}
+
+func TestSambaIncludeCheck(t *testing.T) {
+	d := t.TempDir()
+	conf := filepath.Join(d, "smb.conf")
+	if c := sambaIncludeCheck(conf, "/etc/samba/yubeos.conf"); c.level != "ok" || !strings.Contains(c.detail, "not installed") {
+		t.Fatalf("no Samba: %+v", c)
+	}
+	_ = os.WriteFile(conf, []byte("[global]\n   workgroup = X\n"), 0o644)
+	if c := sambaIncludeCheck(conf, "/etc/samba/yubeos.conf"); c.level != "warn" || !strings.Contains(c.detail, "yubeos-samba-include add") {
+		t.Fatalf("missing include: %+v", c)
+	}
+	_ = os.WriteFile(conf, []byte("[global]\n  include=/etc/samba/other.conf\n\tinclude  =  /etc/samba/yubeos.conf \n"), 0o644)
+	if c := sambaIncludeCheck(conf, "/etc/samba/yubeos.conf"); c.level != "ok" {
+		t.Fatalf("include present: %+v", c)
 	}
 }

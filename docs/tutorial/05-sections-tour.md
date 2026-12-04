@@ -44,7 +44,7 @@ On a phone the cards stack into a single column:
 
 *Spec: [files](../modules/files.md)*
 
-A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder rows, multi-select, drag-and-drop upload with a progress queue, and download (folders and multi-selections stream as a ZIP). Operations run with the **daemon's account (`yubeos`)**, so ordinary Linux permissions apply to that account; browsing is limited to the roots in `files.roots` (default `/mnt`). Per-user isolation is not implemented yet, and in a packaged install the roots must be listed in `ReadWritePaths` for uploads to work (see [files §6](../modules/files.md#6-as-built-notes-phase-4)).
+A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder rows, multi-select, drag-and-drop upload with a progress queue, and download (folders and multi-selections stream as a ZIP). Operations run with the **daemon's account (`yubeos`)**, so ordinary Linux permissions apply to that account; browsing is limited to the roots in `files.roots` (default `/mnt`). Per-user isolation is not implemented yet, and in a packaged install the roots must be listed in `ReadWritePaths` for uploads to work: the package does it with `yubeosctl dropin` (re-run `sudo yubeosctl dropin --reload` after changing `files.roots`; see [files §6](../modules/files.md#6-as-built-notes-phase-4)).
 
 ## Disk Manager
 
@@ -53,7 +53,7 @@ A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder row
 1. **Disks:** inventory with stable identity, editable alias and tags, SMART health, utilisation.
 2. **Pools:** pool and vdev view, plan-and-confirm creation, scrub, destroy with the pool name typed back. Replace/export are not implemented yet.
 3. **Datasets and snapshots:** the dataset list is read-only; dataset CRUD, quotas, snapshot policies and rollback are not implemented.
-4. **Sharing:** SMB/NFS share definitions rendered into Yubeos-owned configuration files (`testparm`/`exportfs` on apply). The `include` line in `smb.conf` still has to be added by hand.
+4. **Sharing:** SMB/NFS share definitions rendered into Yubeos-owned configuration files (`testparm`/`exportfs` on apply). The package adds the `include` line to `smb.conf` itself, and each user sets an SMB password on the same page (Samba does not use the Linux login password).
 
 Safety rule: boot and in-use disks are never touched; destructive actions require a reviewed plan and step-up confirmation.
 

@@ -2,6 +2,7 @@ package shares
 
 import (
 	"context"
+	"errors"
 )
 
 // Service is the API-facing layer over the store and the applier.
@@ -10,6 +11,30 @@ type Service struct {
 	Applier Applier
 	// Roots are the file roots a share path must live under (docs/modules/storage.md §5).
 	Roots []string
+	// Accounts holds the SMB passwords; nil when the deployment cannot manage them.
+	Accounts Accounts
+}
+
+// ErrNoAccounts means SMB passwords cannot be managed here.
+var ErrNoAccounts = errors.New("shares: SMB accounts are not available")
+
+// SetSMBPassword gives a system user the password Samba will check for them.
+func (s *Service) SetSMBPassword(ctx context.Context, user, password string) error {
+	if s.Accounts == nil {
+		return ErrNoAccounts
+	}
+	if err := ValidatePassword(password); err != nil {
+		return err
+	}
+	return s.Accounts.SetPassword(ctx, user, password)
+}
+
+// HasSMBPassword reports whether the user already has an SMB password.
+func (s *Service) HasSMBPassword(ctx context.Context, user string) (bool, error) {
+	if s.Accounts == nil {
+		return false, ErrNoAccounts
+	}
+	return s.Accounts.HasPassword(ctx, user)
 }
 
 // List returns the stored shares.

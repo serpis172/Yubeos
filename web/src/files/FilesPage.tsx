@@ -112,7 +112,7 @@ export function FilesPage() {
           {t("files.upload")}
           <input type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) void upload(e.target.files); e.target.value = ""; }} />
         </label>
-        <button className={styles.button} disabled={!selected.length || busy} onClick={() => void archive()}>
+        <button className={styles.button} disabled={!selected.length} onClick={() => void archive()}>
           {t("files.archive")}
         </button>
         {path !== "." && (

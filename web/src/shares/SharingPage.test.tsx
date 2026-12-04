@@ -48,4 +48,41 @@ describe("SharingPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Apply configuration" }));
     expect(await screen.findByText("Configuration applied.")).toBeInTheDocument();
   });
+
+  it("will not create an NFS share without clients, and sends the clients it was given", async () => {
+    const calls: { key: string; body?: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://x");
+      const method = (init?.method ?? "GET").toUpperCase();
+      calls.push({ key: `${method} ${url.pathname}`, body: typeof init?.body === "string" ? init.body : undefined });
+      const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
+      if (url.pathname.endsWith("/files/roots")) return json({ roots: [{ id: "r1", label: "tank", path: "/mnt/tank" }] });
+      if (url.pathname.endsWith("/shares") && method === "GET") return json({ items: [], drift: [] });
+      if (url.pathname.endsWith("/shares") && method === "POST") return json({ ...share, protocol: "nfs" }, 201);
+      return json({}, 404);
+    });
+    renderPage();
+    await userEvent.type(await screen.findByLabelText("Name"), "media");
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "nfs");
+    const create = screen.getByRole("button", { name: "Create share" });
+    await waitFor(() => expect(screen.getByLabelText(/Allowed clients/)).toBeInTheDocument());
+    expect(create).toBeDisabled(); // NFS without clients
+    await userEvent.type(screen.getByLabelText(/Allowed clients/), "192.168.1.0/24, 10.0.0.5");
+    expect(create).toBeEnabled();
+    await userEvent.click(create);
+    await waitFor(() => expect(calls.some((c) => c.key === "POST /api/v1/shares" || c.key.endsWith("POST /shares"))).toBe(true));
+    const post = calls.find((c) => c.key.startsWith("POST") && c.key.endsWith("/shares"))!;
+    expect(JSON.parse(post.body!)).toMatchObject({ protocol: "nfs", hostsAllow: ["192.168.1.0/24", "10.0.0.5"] });
+  });
+
+  it("flags an existing NFS share that has no clients", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://x");
+      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "Content-Type": "application/json" } });
+      if (url.pathname.endsWith("/files/roots")) return json({ roots: [] });
+      return json({ items: [{ ...share, protocol: "nfs", hostsAllow: [] }], drift: [] });
+    });
+    renderPage();
+    expect(await screen.findByText("Not exported: no clients listed.")).toBeInTheDocument();
+  });
 });

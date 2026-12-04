@@ -18,13 +18,15 @@ import (
 )
 
 const (
-	sambaConf   = "/etc/samba/yubeos.conf"
 	maxConfSize = 256 << 10
 	managedHead = "# Managed by Yubeos"
 )
 
-// nfsExports is a variable only so tests can point it at a temporary directory.
-var nfsExports = "/etc/exports.d/yubeos.exports"
+// Variables only so tests can point them at a temporary directory.
+var (
+	sambaConf  = "/etc/samba/yubeos.conf"
+	nfsExports = "/etc/exports.d/yubeos.exports"
+)
 
 // RegisterShares adds the Phase 6 sharing methods. The daemon never writes /etc itself: it sends the rendered file
 // here, where Samba's own parser validates it before the live configuration is replaced.
@@ -32,6 +34,7 @@ func RegisterShares(s *Server) {
 	s.Register(Method{Name: "shares.smb", Class: Mutate, Handle: applySamba})
 	s.Register(Method{Name: "shares.nfs", Class: Mutate, Handle: applyNFS})
 	s.Register(Method{Name: "shares.status", Class: Read, Handle: sharesStatus})
+	registerSambaUsers(s)
 }
 
 type sharesInput struct {
@@ -190,10 +193,17 @@ func applySamba(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, err
 		return nil, priv.Errorf(priv.CodeInternal, "%v", err)
 	}
 	// testparm validates the generated file INCLUDING the shares it declares; a syntax error never reaches smbd.
+	// (-s only suppresses the "press enter" prompt: testparm has no -q option and exits 1 on an unknown flag.)
 	vctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(vctx, "testparm", "-s", "-q", tmpName).CombinedOutput(); err != nil {
+	out, err := exec.CommandContext(vctx, "testparm", "-s", tmpName).CombinedOutput()
+	if err != nil {
 		return nil, priv.Errorf(priv.CodeInvalidParams, "testparm rejected the configuration: %s", strings.TrimSpace(string(out)))
+	}
+	// An unknown parameter is only a warning for testparm (exit status 0) and smbd would ignore it: a restriction
+	// that is silently dropped is worse than a refused apply, so treat it as an error.
+	if strings.Contains(string(out), "Unknown parameter") {
+		return nil, priv.Errorf(priv.CodeInvalidParams, "testparm does not know a parameter in the configuration: %s", strings.TrimSpace(string(out)))
 	}
 	if err := os.Rename(tmpName, sambaConf); err != nil {
 		return nil, priv.Errorf(priv.CodeInternal, "cannot install configuration: %v", err)

@@ -227,11 +227,13 @@ func run(args []string, environ []string) int {
 	// Sharing: rendered Samba/NFS configuration applied through the helper; in-memory in --demo.
 	var shareSvc *shares.Service
 	if *demo {
-		shareSvc = &shares.Service{Store: &shares.Mem{}, Applier: &shares.MemoryApplier{}, Roots: cfg.Files.Roots}
+		shareSvc = &shares.Service{Store: &shares.Mem{}, Applier: &shares.MemoryApplier{}, Roots: cfg.Files.Roots, Accounts: &shares.MemoryAccounts{}}
 		shareSvc.SeedDemo(ctx)
 	} else {
+		shareCaller := priv.NewClient(*privSocket)
 		shareSvc = &shares.Service{Store: shares.DB{SQL: database.DB},
-			Applier: shares.PrivApplier{Caller: priv.NewClient(*privSocket), Roots: cfg.Files.Roots}, Roots: cfg.Files.Roots}
+			Applier: shares.PrivApplier{Caller: shareCaller}, Roots: cfg.Files.Roots,
+			Accounts: shares.PrivAccounts{Caller: shareCaller}}
 	}
 
 	// Repo-Papers: deterministic ranking over cached data; --demo uses fixtures so it works offline.

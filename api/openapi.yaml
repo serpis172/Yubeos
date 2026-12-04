@@ -1548,6 +1548,64 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /shares/smb-user:
+    get:
+      operationId: getSmbUser
+      tags:
+      - sharing
+      summary: Whether the signed-in user has an SMB password (Samba does not read /etc/shadow)
+      responses:
+        '200':
+          description: Status for the signed-in account
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - user
+                - passwordSet
+                properties:
+                  user:
+                    type: string
+                  passwordSet:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+    put:
+      operationId: setSmbPassword
+      tags:
+      - sharing
+      summary: Set the SMB password of the signed-in user (never anyone else's; not with an API token)
+      description: >-
+        The password goes to the privileged helper (`smbpasswd`), is never logged and is not stored by Yubeos.
+        From a remote address a recent second factor is required (`step-up-required`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - password
+              properties:
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+      responses:
+        '204':
+          description: Password set
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Invalid'
+        '503':
+          $ref: '#/components/responses/Problem'
   /shares/apply:
     post:
       operationId: applyShares

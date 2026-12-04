@@ -56,9 +56,10 @@ SystemCallErrorNumber=EPERM
 
 # Paths written through the helper: rendered Samba/NFS configuration, dataset mountpoints, add-on compose
 # files and the credential store. ProtectSystem=strict makes everything else read-only.
-# /var/lib/nfs is the NFS export table (etab/rmtab/state): `exportfs -ra`, run by shares.nfs, rewrites it, so
-# without this line every NFS apply fails with EROFS and is rolled back.
-ReadWritePaths=/var/lib/yubeos /var/lib/yubeos-priv /var/lib/yubeos/addons /etc/samba /etc/exports /etc/exports.d /run/samba /dev/pts /var/lib/nfs
+# A path without "-" that does not exist makes the unit fail to start (status 226/NAMESPACE), so everything that
+# depends on an optional package or on another unit's state directory carries the "-" prefix. /var/lib/samba holds
+# the SMB password database (smbpasswd); /run/samba only gets a harmless mkdir warning when absent (checked).
+ReadWritePaths=/var/lib/yubeos-priv /dev/pts -/var/lib/yubeos -/etc/samba -/var/lib/samba -/etc/exports -/etc/exports.d -/run/samba
 
 [Install]
 WantedBy=multi-user.target

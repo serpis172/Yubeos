@@ -1738,6 +1738,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shares/smb-user": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the signed-in user has an SMB password (Samba does not read /etc/shadow) */
+        get: operations["getSmbUser"];
+        /**
+         * Set the SMB password of the signed-in user (never anyone else's; not with an API token)
+         * @description The password goes to the privileged helper (`smbpasswd`), is never logged and is not stored by Yubeos. From a remote address a recent second factor is required (`step-up-required`).
+         */
+        put: operations["setSmbPassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares/apply": {
         parameters: {
             query?: never;
@@ -3458,6 +3479,60 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getSmbUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status for the signed-in account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        user: string;
+                        passwordSet: boolean;
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    setSmbPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Password set */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Invalid"];
+            503: components["responses"]["Problem"];
         };
     };
     applyShares: {

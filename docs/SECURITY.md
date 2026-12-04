@@ -105,7 +105,7 @@ ConfigurationDirectory=yubeos
 
 That last setting contradicts the original terminal design: spike S-3 was never run and `pty.spawn` still uses the ADR-0014 fallback, so a shell is a **child of this sandbox**. As shipped it cannot `sudo`, cannot read/write the user's home, and the AppArmor profile additionally denies `/home/**` and `/etc/shadow` ([terminal](modules/terminal.md#6-as-built-notes-phase-3), TD-033). The fix is the planned `systemd-run --pty` transient unit, not a wider profile.
 
-`yubeosd.service` writes only its state and runtime directories; `files.roots` is **not** in `ReadWritePaths`, so with `ProtectSystem=strict` uploads, renames and deletes under those roots fail with a read-only filesystem until the roots are added to the unit.
+`yubeosd.service` writes only its state and runtime directories plus, through the generated drop-in `10-yubeos-roots.conf` (`yubeosctl dropin`, run by the package `postinst`), exactly the paths listed in `files.roots` (`ReadWritePaths=-<root>`). Without that drop-in, `ProtectSystem=strict` makes uploads, renames and deletes fail with a read-only filesystem; the API then answers `409 read-only` with the fix instead of an internal error.
 
 Only the helper has an AppArmor profile (`packaging/apparmor/usr.libexec.yubeos.yubeos-priv`); there is **no** profile for `yubeosd`, which relies on its systemd sandbox. The audit log has no HTTP endpoint yet — `yubeosctl audit verify` checks the hash chain locally.
 

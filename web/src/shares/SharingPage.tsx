@@ -1,11 +1,22 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { StepUpProvider } from "../auth/StepUp";
 import { useT } from "../i18n";
 import { ApiError, applyShares, createShare, deleteShare, getFileRoots, listShares, type Share } from "../lib/api";
+import { parseClients } from "./clients";
+import { SmbPasswordCard } from "./SmbPasswordCard";
 import styles from "../pages/Page.module.css";
 
 /** Sharing (docs/modules/storage.md §5, Phase 6): SMB/NFS shares, rendered configuration and drift. */
 export function SharingPage() {
+  return (
+    <StepUpProvider>
+      <SharingPageInner />
+    </StepUpProvider>
+  );
+}
+
+function SharingPageInner() {
   const t = useT();
   const qc = useQueryClient();
   const shares = useQuery({ queryKey: ["shares"], queryFn: ({ signal }) => listShares(signal) });
@@ -14,6 +25,7 @@ export function SharingPage() {
   const [path, setPath] = useState("");
   const [protocol, setProtocol] = useState<"smb" | "nfs">("smb");
   const [readOnly, setReadOnly] = useState(true);
+  const [clients, setClients] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,9 +40,10 @@ export function SharingPage() {
     setBusy(true); setError("");
     try {
       const s: Share = { name, path, protocol, readOnly, browseable: true, guestOk: false, timeMachine: false,
-        recycleBin: protocol === "smb", validUsers: [], validGroups: [], hostsAllow: [], enabled: true };
+        recycleBin: protocol === "smb", validUsers: [], validGroups: [], hostsAllow: parseClients(clients), enabled: true };
       await createShare(s);
       setName("");
+      setClients("");
       refresh();
     } catch (e) { setError(e instanceof ApiError ? e.message : t("sharing.loadFailed")); }
     finally { setBusy(false); }
@@ -60,6 +73,8 @@ export function SharingPage() {
       <h1>{t("sharing.title")}</h1>
       <p className={styles.hint}>{t("sharing.intro")}</p>
 
+      <SmbPasswordCard />
+
       {shares.data && (
         <div className={styles.row}>
           {(shares.data.drift ?? []).map((d) => (
@@ -81,7 +96,11 @@ export function SharingPage() {
           <li key={s.id} className={styles.item}>
             <div className={styles.grow}>
               <strong>{s.name}</strong>
-              <span className={styles.muted}>{s.protocol.toUpperCase()} · {s.path}{s.readOnly ? " · " + t("sharing.readOnly") : ""}</span>
+              <span className={styles.muted}>
+                {s.protocol.toUpperCase()} · {s.path}{s.readOnly ? " · " + t("sharing.readOnly") : ""}
+                {(s.hostsAllow ?? []).length > 0 ? ` · ${(s.hostsAllow ?? []).join(", ")}` : ""}
+              </span>
+              {s.protocol === "nfs" && (s.hostsAllow ?? []).length === 0 && <span className={styles.error}>{t("sharing.noClients")}</span>}
             </div>
             <button className={styles.link} aria-label={`${t("sharing.delete")}: ${s.name}`} onClick={() => void remove(s)}>
               {t("sharing.delete")}
@@ -102,9 +121,13 @@ export function SharingPage() {
           </label>
         </div>
         <label>{t("sharing.path")} <input value={path} onChange={(e) => setPath(e.target.value)} /></label>
+        <label>{protocol === "nfs" ? t("sharing.clientsRequired") : t("sharing.clientsOptional")}
+          <input value={clients} onChange={(e) => setClients(e.target.value)} placeholder="192.168.1.0/24, 10.0.0.5" spellCheck={false} aria-required={protocol === "nfs"} />
+        </label>
+        {protocol === "nfs" && <p className={styles.muted}>{t("sharing.clientsHintNfs")}</p>}
         <label><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> {t("sharing.readOnly")}</label>
         <div className={styles.row}>
-          <button className={styles.button} disabled={busy || !name || !path} onClick={() => void create()}>{t("sharing.create")}</button>
+          <button className={styles.button} disabled={busy || !name || !path || (protocol === "nfs" && parseClients(clients).length === 0)} onClick={() => void create()}>{t("sharing.create")}</button>
           <button className={styles.secondary} disabled={busy} onClick={() => void apply()}>{t("sharing.apply")}</button>
         </div>
       </div>

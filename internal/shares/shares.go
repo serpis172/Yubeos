@@ -110,6 +110,10 @@ func Validate(s *Share, roots []string) error {
 		}
 		s.HostsAllow[i] = h
 	}
+	if s.Protocol == "nfs" && len(s.HostsAllow) == 0 {
+		// NFS trusts the uid the client claims, so "any host" is never a sensible default: name the clients.
+		return fmt.Errorf("%w: an NFS share needs at least one client (an IP address or a CIDR network such as 192.168.1.0/24)", ErrInvalid)
+	}
 	if s.Protocol == "nfs" && s.TimeMachine {
 		return fmt.Errorf("%w: time machine is SMB-only", ErrInvalid)
 	}
@@ -150,15 +154,14 @@ func RenderSamba(list []Share) string {
 		fmt.Fprintf(&b, "   read only = %s\n", yesNo(s.ReadOnly))
 		fmt.Fprintf(&b, "   guest ok = %s\n", yesNo(s.GuestOK))
 		fmt.Fprintf(&b, "   browseable = %s\n", yesNo(s.Browseable))
-		if len(s.ValidUsers) > 0 {
-			fmt.Fprintf(&b, "   valid users = %s\n", strings.Join(s.ValidUsers, ", "))
-		}
-		if len(s.ValidGroups) > 0 {
-			groups := make([]string, len(s.ValidGroups))
-			for i, g := range s.ValidGroups {
-				groups[i] = "@" + g
+		// Samba has no "valid groups": a group is written @name inside "valid users" (an unknown parameter is only a
+		// warning and is ignored, which would leave the share open to every authenticated user).
+		if len(s.ValidUsers) > 0 || len(s.ValidGroups) > 0 {
+			who := append([]string{}, s.ValidUsers...)
+			for _, g := range s.ValidGroups {
+				who = append(who, "@"+g)
 			}
-			fmt.Fprintf(&b, "   valid groups = %s\n", strings.Join(groups, ", "))
+			fmt.Fprintf(&b, "   valid users = %s\n", strings.Join(who, ", "))
 		}
 		if len(s.HostsAllow) > 0 {
 			fmt.Fprintf(&b, "   hosts allow = %s\n", strings.Join(s.HostsAllow, " "))
@@ -199,7 +202,10 @@ func RenderExports(list []Share) string {
 	for _, s := range active {
 		hosts := s.HostsAllow
 		if len(hosts) == 0 {
-			hosts = []string{"*"}
+			// Shares saved before clients became mandatory: exporting them to "*" would publish the directory to
+			// every host on the network, so they stay unexported until the admin names the clients.
+			fmt.Fprintf(&b, "# not exported: %s has no clients (edit the share and list the allowed IPs or networks)\n", s.Name)
+			continue
 		}
 		opts := []string{"sync", "no_subtree_check", "root_squash"}
 		if s.ReadOnly {

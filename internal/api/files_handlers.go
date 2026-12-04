@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/problem"
@@ -50,6 +51,11 @@ func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err err
 		problem.Write(w, r, http.StatusBadRequest, "not-a-directory", "Not a folder", "")
 	case errors.Is(err, os.ErrPermission):
 		problem.Forbidden(w, r, "the server account may not access this path")
+	case errors.Is(err, syscall.EROFS):
+		// Either a read-only mount or, on a packaged install, a root missing from the unit's ReadWritePaths=
+		// (ProtectSystem=strict). Say so: a bare "internal error" sends the admin nowhere.
+		problem.Write(w, r, http.StatusConflict, "read-only", "Read-only location",
+			"the Yubeos service cannot write here: the folder is on a read-only mount or is not writable for the service; an administrator can check it with `sudo yubeosctl doctor` and fix it with `sudo yubeosctl dropin --reload`")
 	default:
 		s.opts.Log.Error("files operation failed", "reqId", RequestID(r.Context()), "err", err)
 		problem.Internal(w, r)

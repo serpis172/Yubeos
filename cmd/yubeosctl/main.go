@@ -21,6 +21,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/identity"
 	"github.com/serpis172/Yubeos/internal/priv"
 	"github.com/serpis172/Yubeos/internal/privd/credstore"
+	"github.com/serpis172/Yubeos/internal/sysdunit"
 	"github.com/serpis172/Yubeos/internal/version"
 )
 
@@ -34,6 +35,7 @@ Usage:
   yubeosctl status                                        one-screen summary: version, exposure, lockdown, helper
   yubeosctl doctor [--remote]                             check helper, configuration, file permissions (and remote-access readiness)
   yubeosctl audit verify                                  verify the audit log hash chain
+  yubeosctl dropin [--print|--check|--reload]             make files.roots writable for the service (systemd ReadWritePaths= drop-in)
   yubeosctl version
 
 Common flags: --config PATH  --socket PATH  --state-dir PATH  --url https://host
@@ -77,6 +79,8 @@ func run(args []string, out, errw io.Writer) int {
 		return doctorCmd(args[1:], out, errw)
 	case "audit":
 		return auditCmd(args[1:], out, errw)
+	case "dropin":
+		return dropinCmd(args[1:], out, errw)
 	case "lockdown":
 		return lockdownCmd(args[1:], out, errw)
 	case "status":
@@ -178,6 +182,7 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	c.flags(fs)
 	remote := fs.Bool("remote", false, "also check remote-access readiness (docs/REMOTE-ACCESS.md §7)")
 	credDir := fs.String("priv-state-dir", "/var/lib/yubeos-priv", "helper state directory")
+	dropinDir := fs.String("dropin-dir", sysdunit.DropInDir, "systemd drop-in directory of yubeosd.service")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -220,6 +225,11 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	permCheck("credential store", filepath.Join(*credDir, "credentials.db"), 0o600)
 	permCheck("pepper key", filepath.Join(*credDir, "pepper.key"), 0o600)
 	permCheck("daemon database", filepath.Join(c.stateDir, "yubeos.db"), 0o600)
+
+	if err == nil {
+		checks = append(checks, rootsWritableCheck(cfg.Files.Roots, filepath.Join(*dropinDir, sysdunit.DropInName)))
+		checks = append(checks, sambaIncludeCheck("/etc/samba/smb.conf", "/etc/samba/yubeos.conf"))
+	}
 
 	if *remote && err == nil {
 		checks = append(checks, remoteChecks(cfg, c.stateDir)...)
@@ -396,4 +406,39 @@ func reset2FA(c *common, name string, out, errw io.Writer) int {
 	}
 	fmt.Fprintf(out, "Second factors of %s removed; sessions and trusted devices revoked.\nThe user can sign in from the LOCAL network and will be asked to enrol again.\n", name)
 	return 0
+}
+
+// rootsWritableCheck tells whether the File Explorer can actually write under files.roots: the packaged unit has
+// ProtectSystem=strict, so the roots must be listed in ReadWritePaths= by the generated drop-in.
+func rootsWritableCheck(roots []string, dropinPath string) check {
+	res, err := sysdunit.RenderRootsDropIn(roots)
+	if err != nil {
+		return check{"fail", "files.roots", err.Error()}
+	}
+	if len(res.Skipped) > 0 {
+		s := res.Skipped[0]
+		return check{"warn", "files.roots", fmt.Sprintf("%s stays read-only: %s", s.Path, s.Reason)}
+	}
+	if state := dropinState(dropinPath, res.Content); state != "" {
+		return check{"warn", "files.roots", fmt.Sprintf("%s %s; fix: sudo yubeosctl dropin --reload", dropinPath, state)}
+	}
+	return check{"ok", "files.roots", fmt.Sprintf("%d root(s) writable for the service (%s)", len(res.Writable), dropinPath)}
+}
+
+// sambaIncludeCheck: Samba only reads /etc/samba/yubeos.conf (the generated shares) if smb.conf includes it.
+func sambaIncludeCheck(smbConf, included string) check {
+	data, err := os.ReadFile(smbConf)
+	if os.IsNotExist(err) {
+		return check{"ok", "samba include", "Samba is not installed (no " + smbConf + "); SMB shares are not available"}
+	}
+	if err != nil {
+		return check{"warn", "samba include", err.Error()}
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		l := strings.TrimSpace(line)
+		if k, v, ok := strings.Cut(l, "="); ok && strings.TrimSpace(k) == "include" && strings.TrimSpace(v) == included {
+			return check{"ok", "samba include", smbConf + " includes " + included}
+		}
+	}
+	return check{"warn", "samba include", fmt.Sprintf("%s does not include %s, so Samba never reads the shares Yubeos generates; fix: sudo /usr/libexec/yubeos/yubeos-samba-include add", smbConf, included)}
 }

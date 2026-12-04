@@ -1,0 +1,57 @@
+#!/bin/sh
+# Adds, checks or removes the line that makes Samba read the shares Yubeos generates.
+#
+#   yubeos-samba-include add|remove|check [SMB_CONF]
+#
+# yubeosd renders /etc/samba/yubeos.conf (see docs/modules/storage.md); Samba only reads it if smb.conf includes it.
+# A missing include target is harmless to Samba, so the line can be added before the first share exists.
+# SMB_CONF defaults to /etc/samba/smb.conf; YUBEOS_SAMBA_INCLUDE overrides the included file (tests).
+set -eu
+
+action=${1:-}
+conf=${2:-/etc/samba/smb.conf}
+inc=${YUBEOS_SAMBA_INCLUDE:-/etc/samba/yubeos.conf}
+marker="# Added by Yubeos: shares managed from the web interface"
+line="include = $inc"
+
+has_include() {
+  # whole-line match, any spacing around "="; the path is matched literally
+  awk -v want="$inc" '
+    { l = $0; sub(/^[ \t]+/, "", l); sub(/[ \t\r]+$/, "", l) }
+    l ~ /^include[ \t]*=/ { v = l; sub(/^include[ \t]*=[ \t]*/, "", v); if (v == want) found = 1 }
+    END { exit found ? 0 : 1 }
+  ' "$conf"
+}
+
+case "$action" in
+  check)
+    [ -f "$conf" ] && has_include
+    ;;
+  add)
+    [ -f "$conf" ] || exit 0           # Samba is not installed: nothing to configure
+    has_include && exit 0              # idempotent
+    [ -e "$conf.yubeos-orig" ] || cp -p "$conf" "$conf.yubeos-orig"
+    # keep a missing trailing newline from gluing the marker onto the last line
+    [ -z "$(tail -c1 "$conf")" ] || printf '\n' >> "$conf"
+    printf '\n%s\n%s\n' "$marker" "$line" >> "$conf"
+    ;;
+  remove)
+    [ -f "$conf" ] || exit 0
+    has_include || exit 0
+    tmp=$(mktemp "$conf.XXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    # drop the marker, the include line and the blank line `add` put in front of them
+    awk -v marker="$marker" -v line="$line" '
+      $0 == ""     { if (pend) print ""; pend = 1; next }
+      $0 == marker { pend = 0; next }
+      $0 == line   { next }
+                   { if (pend) { print ""; pend = 0 } print }
+      END          { if (pend) print "" }
+    ' "$conf" > "$tmp"
+    cat "$tmp" > "$conf"               # same inode, owner and mode
+    ;;
+  *)
+    echo "usage: yubeos-samba-include add|remove|check [SMB_CONF]" >&2
+    exit 2
+    ;;
+esac

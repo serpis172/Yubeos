@@ -33,7 +33,7 @@ Packages `Depends:` on `zfsutils-linux`, `smartmontools`, `samba`, `nfs-kernel-s
 Sources are under `packaging/`; they have **not yet been validated with `systemd-analyze`** (TD-022) — run
 `systemd-analyze verify` and `systemd-analyze security yubeosd yubeos-priv` after installing.
 
-Manual install of a build (still the supported path in the lab; `make deb` produces a package but there is no repository yet). If you want the File Explorer to write under `files.roots`, add those paths to `ReadWritePaths=` in `yubeosd.service` — `ProtectSystem=strict` makes everything else read-only. Pool create/scrub/destroy need `zpool` privileges the daemon does not have as packaged (see ROADMAP P5):
+Manual install of a build (still the supported path in the lab; `make deb` produces a package but there is no repository yet). The File Explorer can only write under `files.roots` if those paths are in `ReadWritePaths=` of `yubeosd.service` (`ProtectSystem=strict` makes everything else read-only). The `.deb` does this for you: its `postinst` runs `yubeosctl dropin`, which renders `/etc/systemd/system/yubeosd.service.d/10-yubeos-roots.conf` from `files.roots`. After changing `files.roots`, or on a manual install, run `sudo yubeosctl dropin --reload`; `sudo yubeosctl doctor` warns when the drop-in is missing or stale. Roots under `/home`, `/root` or `/run/user` cannot be made writable this way (`ProtectHome=yes` hides them): keep shared data under `/mnt` or `/srv`. Pool create/scrub/destroy need `zpool` privileges the daemon does not have as packaged (see ROADMAP P5):
 
 ```bash
 sudo systemd-sysusers packaging/sysusers.d/yubeos.conf
