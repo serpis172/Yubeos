@@ -38,10 +38,10 @@ func (s *Server) filesSvc(w http.ResponseWriter, r *http.Request) (*files.Servic
 }
 
 // filesAccess is the caller whose visible roots are served: an API token acts as its creator, and no route ever widens
-// that with a role bypass.
+// that with a role bypass except the administrator role, which owns the machine and therefore sees every root.
 func filesAccess(r *http.Request) files.Access {
 	p, _ := PrincipalFrom(r.Context())
-	return files.Access{User: p.Username}
+	return files.Access{User: p.Username, Admin: p.Role == RoleAdmin}
 }
 
 func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err error) {

@@ -59,9 +59,12 @@ type Root struct {
 }
 
 // Access is the caller whose roots are served. Visibility comes from the Linux account's groups, so the File Explorer
-// and the SMB/NFS shares describe the same "who" (docs/modules/files.md §3).
+// and the SMB/NFS shares describe the same "who" (docs/modules/files.md §3). Admin is the Yubeos administrator role,
+// which sees every configured root: the owner of the machine must never be locked out of its own data by a group name
+// that does not exist. A read-only root stays read-only for an admin too.
 type Access struct {
-	User string
+	User  string
+	Admin bool
 }
 
 // GroupLookup resolves the Linux groups of an account (tests inject a fake; production reads /etc/group).
@@ -168,13 +171,13 @@ func normalizeGroups(in []string) []string {
 // Configured reports whether at least one root is configured (the API answers 503 otherwise).
 func (s *Service) Configured() bool { return s != nil && len(s.roots) > 0 }
 
-// Roots lists the roots acc may see. A root without groups is visible to every signed-in user; an admin gets no
-// implicit extra visibility, only the roots its own Linux account is in.
+// Roots lists the roots acc may see. A root without groups is visible to every signed-in user; an administrator
+// (acc.Admin) sees every root, whatever its groups.
 func (s *Service) Roots(acc Access) []Root {
 	groups := s.groupsOf(acc.User)
 	out := make([]Root, 0, len(s.roots))
 	for _, r := range s.roots {
-		if visibleTo(r, groups) {
+		if acc.Admin || visibleTo(r, groups) {
 			out = append(out, r.Root)
 		}
 	}
@@ -252,7 +255,7 @@ func LinuxGroups(username string) ([]string, error) {
 func (s *Service) root(acc Access, id string) (rootEntry, error) {
 	groups := s.groupsOf(acc.User)
 	for _, r := range s.roots {
-		if r.ID == id && visibleTo(r, groups) {
+		if r.ID == id && (acc.Admin || visibleTo(r, groups)) {
 			return r, nil
 		}
 	}

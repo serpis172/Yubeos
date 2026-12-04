@@ -62,6 +62,29 @@ func TestRootsAreFilteredPerPrincipal(t *testing.T) {
 	}
 }
 
+// The administrator role sees every configured root, group typo or not, so the owner of the machine cannot lose access
+// to their own data; mode: ro still refuses its writes.
+func TestAdminSeesEveryRoot(t *testing.T) {
+	svc, _, bobDir, _ := setupVisibility(t)
+	admin := Access{User: "owner", Admin: true} // no Linux groups at all: the role alone grants visibility
+	if got := rootIDs(svc.Roots(admin)); got != "r1,r2,r3" {
+		t.Fatalf("admin sees %q, want r1,r2,r3", got)
+	}
+	if _, err := svc.Mkdir(admin, "r2", ".", "from-admin"); err != nil {
+		t.Fatalf("admin mkdir in bob's root: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(bobDir, "from-admin")); err != nil {
+		t.Fatalf("admin write did not land: %v", err)
+	}
+	if _, err := svc.List(admin, "r1", ".", 0, "", ""); err != nil {
+		t.Fatalf("admin list alice's root: %v", err)
+	}
+	ro := NewSpecs([]Spec{{Path: bobDir, Label: "Archive", Groups: []string{"backup"}, ReadOnly: true}}, false)
+	if _, err := ro.Mkdir(Access{User: "owner", Admin: true}, "r1", ".", "x"); !errors.Is(err, ErrReadOnly) {
+		t.Fatalf("admin wrote to a read-only root: %v", err)
+	}
+}
+
 // A hidden root must be indistinguishable from a missing one: no existence oracle, no listing, no write.
 func TestHiddenRootAnswersLikeUnknownRoot(t *testing.T) {
 	svc, _, bobDir, _ := setupVisibility(t)

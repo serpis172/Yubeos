@@ -92,8 +92,8 @@ type Files struct {
 //	      groups: [backup]
 //	      mode: ro
 //
-// Groups are Linux groups: a root is visible to an account that is a member of at least one of them, and an admin gets
-// no implicit extra visibility (docs/modules/files.md §3).
+// Groups are Linux groups: a root is visible to an account that is a member of at least one of them; an administrator
+// sees every root (docs/modules/files.md §3).
 type Root struct {
 	Path   string   `json:"path"`
 	Label  string   `json:"label,omitempty"`

@@ -35,9 +35,9 @@ func TestFileHandlersFilterRootsPerPrincipal(t *testing.T) {
 	})
 	s := &Server{opts: Options{Files: svc, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
 
-	as := func(user, method, target string) *httptest.ResponseRecorder {
+	as := func(user string, role Role, method, target string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, target, nil)
-		r = r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: user, Role: RoleUser}))
+		r = r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: user, Role: role}))
 		w := httptest.NewRecorder()
 		switch {
 		case strings.HasPrefix(target, "/api/v1/files/roots"):
@@ -53,7 +53,7 @@ func TestFileHandlersFilterRootsPerPrincipal(t *testing.T) {
 	}
 
 	rootIDs := func(user string) string {
-		w := as(user, http.MethodGet, "/api/v1/files/roots")
+		w := as(user, RoleUser, http.MethodGet, "/api/v1/files/roots")
 		if w.Code != http.StatusOK {
 			t.Fatalf("roots as %s: %d %s", user, w.Code, w.Body)
 		}
@@ -74,18 +74,48 @@ func TestFileHandlersFilterRootsPerPrincipal(t *testing.T) {
 		t.Fatalf("bob sees %q, want r2", got)
 	}
 
-	if w := as("alice", http.MethodGet, "/api/v1/files/list?root=r2&path=."); w.Code != http.StatusNotFound {
+	if w := as("alice", RoleUser, http.MethodGet, "/api/v1/files/list?root=r2&path=."); w.Code != http.StatusNotFound {
 		t.Fatalf("alice listed bob's root: %d %s", w.Code, w.Body)
 	}
-	if w := as("bob", http.MethodGet, "/api/v1/files/list?root=r2&path=."); w.Code != http.StatusOK {
+	if w := as("bob", RoleUser, http.MethodGet, "/api/v1/files/list?root=r2&path=."); w.Code != http.StatusOK {
 		t.Fatalf("bob could not list his own root: %d %s", w.Code, w.Body)
 	}
-	if w := as("alice", http.MethodPut, "/api/v1/files/upload?root=r2&path=.&name=x"); w.Code != http.StatusNotFound {
+	if w := as("alice", RoleUser, http.MethodPut, "/api/v1/files/upload?root=r2&path=.&name=x"); w.Code != http.StatusNotFound {
 		t.Fatalf("alice uploaded into bob's root: %d %s", w.Code, w.Body)
 	}
-	if w := as("bob", http.MethodPut, "/api/v1/files/upload?root=r2&path=.&name=x"); w.Code != http.StatusForbidden ||
+	if w := as("bob", RoleUser, http.MethodPut, "/api/v1/files/upload?root=r2&path=.&name=x"); w.Code != http.StatusForbidden ||
 		problemType(t, w) != "root-read-only" {
 		t.Fatalf("read-only root accepted a write: %d %s", w.Code, w.Body)
+	}
+}
+
+// The administrator role is the machine owner: it sees every root from the handler layer too, whatever its groups.
+func TestFileHandlersGiveAdminEveryRoot(t *testing.T) {
+	base := t.TempDir()
+	a, b := filepath.Join(base, "a"), filepath.Join(base, "b")
+	for _, d := range []string{a, b} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := files.NewSpecs([]files.Spec{
+		{Path: a, Groups: []string{"media"}},
+		{Path: b, Groups: []string{"missing-group"}},
+	}, false).WithGroupLookup(func(string) ([]string, error) { return nil, nil })
+	s := &Server{opts: Options{Files: svc, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/files/roots", nil)
+	r = r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: "owner", Role: RoleAdmin}))
+	w := httptest.NewRecorder()
+	s.filesRoots(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("roots as admin: %d %s", w.Code, w.Body)
+	}
+	var body struct{ Roots []files.Root }
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Roots) != 2 {
+		t.Fatalf("admin sees %d roots, want 2: %s", len(body.Roots), w.Body)
 	}
 }
 
