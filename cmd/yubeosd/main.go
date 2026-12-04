@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/serpis172/Yubeos/internal/access"
 	"github.com/serpis172/Yubeos/internal/addons"
 	"github.com/serpis172/Yubeos/internal/api"
 	"github.com/serpis172/Yubeos/internal/audit"
@@ -185,6 +186,11 @@ func run(args []string, environ []string) int {
 	go termSvc.Run(ctx)
 	defer termSvc.Close()
 
+	// Yubeos access model: groups and inherited rules on roots and folders that the File Explorer consults on every
+	// request (docs/modules/access.md). The daemon is the only writer, so mutations invalidate the cached snapshot.
+	accessPolicy := &access.Policy{Store: &access.Store{DB: database.DB}}
+	auditLog := audit.New(database, clock.Real{}, log)
+
 	// File Explorer: real roots in production, a seeded temporary tree in --demo.
 	var fileSvc *files.Service
 	if *demo {
@@ -197,6 +203,7 @@ func run(args []string, environ []string) int {
 			log.Error("demo files", "err", err)
 			return 1
 		}
+		fileSvc = fileSvc.WithAuthorizer(accessPolicy)
 	} else {
 		// files.roots carries per-root groups and a mode; the service resolves the caller's Linux groups per request
 		// (docs/modules/files.md §3, ROADMAP Item 7 stage 1).
@@ -204,7 +211,7 @@ func run(args []string, environ []string) int {
 		for _, r := range cfg.Files.Roots {
 			specs = append(specs, files.Spec{Path: r.Path, Label: r.Label, Groups: r.Groups, ReadOnly: r.ReadOnly()})
 		}
-		fileSvc = files.NewSpecs(specs, cfg.Files.FollowSymlinks)
+		fileSvc = files.NewSpecs(specs, cfg.Files.FollowSymlinks).WithAuthorizer(accessPolicy)
 	}
 
 	// Disk Manager: ZFS through the shell in production, deterministic fixtures in --demo.
@@ -266,7 +273,7 @@ func run(args []string, environ []string) int {
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
 		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,
-		VMs: vmSvc, LockdownFile: filepath.Join(state, "lockdown")})
+		VMs: vmSvc, Access: accessPolicy, Audit: auditLog, LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           handler,

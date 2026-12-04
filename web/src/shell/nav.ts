@@ -41,6 +41,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { id: "appearance", label: "Appearance", to: "/settings/appearance", phase: 1, icon: "palette" },
       { id: "security", label: "Security", to: "/settings/security", phase: 1, icon: "shield" },
+      { id: "access", label: "Access", to: "/settings/access", phase: 4, icon: "shield" },
       { id: "system", label: "System", to: "/settings/system", phase: 1, icon: "info" },
     ],
   },

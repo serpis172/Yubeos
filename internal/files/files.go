@@ -9,6 +9,7 @@ package files
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -35,7 +36,52 @@ var (
 	ErrNotDir       = errors.New("files: not a directory")
 	ErrTooLarge     = errors.New("files: name too long")
 	ErrReadOnly     = errors.New("files: root is read-only")
+	ErrAccessDenied = errors.New("files: access denied")
 )
+
+// Level is the access a caller has on one path. The levels are cumulative: write implies read, read implies view.
+type Level int
+
+const (
+	LevelNone  Level = iota
+	LevelView        // the entry is visible: its name may be listed
+	LevelRead        // the content may be read: download, preview, archive
+	LevelWrite       // the entry may be created, renamed, replaced or deleted
+)
+
+var levelNames = map[Level]string{LevelNone: "none", LevelView: "view", LevelRead: "read", LevelWrite: "write"}
+
+func (l Level) String() string {
+	if n, ok := levelNames[l]; ok {
+		return n
+	}
+	return "none"
+}
+
+// ParseLevel accepts the wire names used by the API and the stored rules.
+func ParseLevel(s string) (Level, bool) {
+	for l, n := range levelNames {
+		if n == s {
+			return l, true
+		}
+	}
+	return LevelNone, false
+}
+
+func (l Level) MarshalJSON() ([]byte, error) { return json.Marshal(l.String()) }
+
+func (l *Level) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	parsed, ok := ParseLevel(s)
+	if !ok {
+		return fmt.Errorf("files: unknown access level %q", s)
+	}
+	*l = parsed
+	return nil
+}
 
 // MaxNameBytes is the Linux NAME_MAX; longer names are refused before the filesystem returns ENAMETOOLONG.
 const MaxNameBytes = 255
@@ -56,6 +102,9 @@ type Root struct {
 	Label    string `json:"label"`
 	Path     string `json:"path"`
 	ReadOnly bool   `json:"readOnly"`
+	// Level is the caller's access on the root itself (docs/modules/access.md). mode: ro still refuses writes whatever
+	// it says, and a caller may see a root only because a folder below it is shared with them.
+	Level Level `json:"level"`
 }
 
 // Access is the caller whose roots are served. Visibility comes from the Linux account's groups, so the File Explorer
@@ -69,6 +118,14 @@ type Access struct {
 
 // GroupLookup resolves the Linux groups of an account (tests inject a fake; production reads /etc/group).
 type GroupLookup func(username string) ([]string, error)
+
+// Authorizer resolves the Yubeos access model (internal/access) for a caller. managed is false when no rule names the
+// caller for the root: the configured files.roots groups then decide, so an installation that never used the Access
+// page keeps working. path is the level on rel, visible the best level the caller has in the subtree at rel (it
+// decides whether a folder appears at all); a failure to resolve must be reported as managed with no level.
+type Authorizer interface {
+	Levels(user, rootPath, rel string) (path, visible Level, managed bool)
+}
 
 type rootEntry struct {
 	Root
@@ -101,6 +158,7 @@ type Service struct {
 	roots  []rootEntry
 	follow bool
 	lookup GroupLookup
+	authz  Authorizer
 
 	mu    sync.Mutex
 	cache map[string]cachedGroups
@@ -156,6 +214,38 @@ func (s *Service) WithGroupLookup(fn GroupLookup) *Service {
 	return s
 }
 
+// WithAuthorizer installs the Yubeos access model (internal/access). Nil keeps the files.roots groups only.
+func (s *Service) WithAuthorizer(a Authorizer) *Service {
+	s.authz = a
+	return s
+}
+
+// levelsAt is the one place that combines the administrator role, the Yubeos rules and the configured Linux groups.
+// path is the access on rel, visible the best access in the subtree rooted at rel (a folder appears when anything in
+// it is shared), and both are LevelNone when the caller may not see that part of the tree at all.
+func (s *Service) levelsAt(acc Access, r rootEntry, rel string) (path, visible Level) {
+	if acc.Admin {
+		return LevelWrite, LevelWrite
+	}
+	if s.authz != nil {
+		if p, v, managed := s.authz.Levels(acc.User, r.Path, rel); managed {
+			return p, v
+		}
+	}
+	if visibleTo(r, s.groupsOf(acc.User)) {
+		return LevelWrite, LevelWrite
+	}
+	return LevelNone, LevelNone
+}
+
+// rootView is the caller's view of a configured root, with the access level on the root itself (a caller may see the
+// root only because a folder below it is shared, and then has no level at the root).
+func (s *Service) rootView(acc Access, r rootEntry) Root {
+	root := r.Root
+	root.Level, _ = s.levelsAt(acc, r, "")
+	return root
+}
+
 func normalizeGroups(in []string) []string {
 	out := make([]string, 0, len(in))
 	seen := map[string]bool{}
@@ -174,11 +264,10 @@ func (s *Service) Configured() bool { return s != nil && len(s.roots) > 0 }
 // Roots lists the roots acc may see. A root without groups is visible to every signed-in user; an administrator
 // (acc.Admin) sees every root, whatever its groups.
 func (s *Service) Roots(acc Access) []Root {
-	groups := s.groupsOf(acc.User)
 	out := make([]Root, 0, len(s.roots))
 	for _, r := range s.roots {
-		if acc.Admin || visibleTo(r, groups) {
-			out = append(out, r.Root)
+		if _, visible := s.levelsAt(acc, r, ""); visible >= LevelView {
+			out = append(out, s.rootView(acc, r))
 		}
 	}
 	return out
@@ -253,31 +342,54 @@ func LinuxGroups(username string) ([]string, error) {
 }
 
 func (s *Service) root(acc Access, id string) (rootEntry, error) {
-	groups := s.groupsOf(acc.User)
 	for _, r := range s.roots {
-		if r.ID == id && (acc.Admin || visibleTo(r, groups)) {
+		if r.ID != id {
+			continue
+		}
+		if _, visible := s.levelsAt(acc, r, ""); visible >= LevelView {
 			return r, nil
 		}
+		break
 	}
 	// A root the caller cannot see answers exactly like one that does not exist: no existence oracle.
 	return rootEntry{}, ErrRootNotFound
 }
 
-// open resolves rootID for acc and returns the os.Root plus the cleaned relative path.
-func (s *Service) open(acc Access, rootID, rel string) (*os.Root, string, rootEntry, error) {
+// open resolves rootID for acc and returns the os.Root plus the cleaned relative path and the caller's level on it.
+// need is the level the operation requires: a folder the caller may not see answers like a missing one, and a write
+// the caller may not perform is refused with ErrAccessDenied rather than pretending the path is absent.
+func (s *Service) open(acc Access, rootID, rel string, need Level) (*os.Root, string, rootEntry, Level, error) {
 	r, err := s.root(acc, rootID)
 	if err != nil {
-		return nil, "", rootEntry{}, err
+		return nil, "", rootEntry{}, LevelNone, err
 	}
 	clean, err := CleanPath(rel)
 	if err != nil {
-		return nil, "", rootEntry{}, err
+		return nil, "", rootEntry{}, LevelNone, err
+	}
+	level, visible := s.levelsAt(acc, r, cleanRel(clean))
+	if visible < LevelView {
+		return nil, "", rootEntry{}, LevelNone, ErrNotFound
+	}
+	if level < need {
+		if need >= LevelWrite {
+			return nil, "", rootEntry{}, level, ErrAccessDenied
+		}
+		return nil, "", rootEntry{}, level, ErrNotFound
 	}
 	or, err := os.OpenRoot(r.Path)
 	if err != nil {
-		return nil, "", rootEntry{}, fmt.Errorf("%w: %v", ErrNotFound, err)
+		return nil, "", rootEntry{}, LevelNone, fmt.Errorf("%w: %v", ErrNotFound, err)
 	}
-	return or, clean, r, nil
+	return or, clean, r, level, nil
+}
+
+// cleanRel turns a cleaned path into the rule-relative form (the root itself is "").
+func cleanRel(clean string) string {
+	if clean == "." {
+		return ""
+	}
+	return clean
 }
 
 // CleanPath normalises a client-supplied path. It refuses NUL bytes and ".." segments; a leading slash is accepted
@@ -317,7 +429,7 @@ func ValidateName(name string) error {
 
 // List returns one page of dir (sorted by name, folders are not separated: the UI sorts).
 func (s *Service) List(acc Access, rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
-	or, clean, root, err := s.open(acc, rootID, dir)
+	or, clean, root, level, err := s.open(acc, rootID, dir, LevelNone)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -333,12 +445,21 @@ func (s *Service) List(acc Access, rootID, dir string, limit int, after, sortBy 
 	}
 	entries := make([]Entry, 0, len(des))
 	base := ""
+	baseRel := cleanRel(clean)
 	if clean != "." {
 		base = clean + "/"
 	}
 	for _, de := range des {
 		info, ierr := de.Info()
 		if ierr != nil { // vanished between readdir and stat: skip rather than fail the whole page
+			continue
+		}
+		// A folder the caller may not see is not listed at all: the listing is the access model's only surface.
+		entryRel := de.Name()
+		if baseRel != "" {
+			entryRel = baseRel + "/" + de.Name()
+		}
+		if _, visible := s.levelsAt(acc, root, entryRel); visible < LevelView {
 			continue
 		}
 		e := Entry{Name: de.Name(), Path: base + de.Name(), Dir: info.IsDir(), Link: info.Mode()&fs.ModeSymlink != 0,
@@ -352,6 +473,7 @@ func (s *Service) List(acc Access, rootID, dir string, limit int, after, sortBy 
 	if after != "" {
 		entries = entries[afterIndex(entries, after, sortBy):]
 	}
+	root.Root.Level = level
 	res := ListResult{Root: root.Root, Path: clean, Entries: entries}
 	if limit <= 0 || limit > 2000 {
 		limit = 500
@@ -414,7 +536,7 @@ func afterIndex(entries []Entry, after, by string) int {
 
 // Stat describes one path.
 func (s *Service) Stat(acc Access, rootID, p string) (Entry, error) {
-	or, clean, _, err := s.open(acc, rootID, p)
+	or, clean, _, _, err := s.open(acc, rootID, p, LevelRead)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -433,7 +555,7 @@ func (s *Service) Stat(acc Access, rootID, p string) (Entry, error) {
 
 // OpenFile opens a file for download (Range requests are handled by the HTTP layer).
 func (s *Service) OpenFile(acc Access, rootID, p string) (*os.File, fs.FileInfo, error) {
-	or, clean, _, err := s.open(acc, rootID, p)
+	or, clean, _, _, err := s.open(acc, rootID, p, LevelRead)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -463,7 +585,7 @@ func (s *Service) Upload(acc Access, rootID, dir, name string, r io.Reader, over
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
-	or, cleanDir, root, err := s.open(acc, rootID, dir)
+	or, cleanDir, root, _, err := s.open(acc, rootID, dir, LevelWrite)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -519,7 +641,7 @@ func (s *Service) Mkdir(acc Access, rootID, dir, name string) (Entry, error) {
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
-	or, cleanDir, root, err := s.open(acc, rootID, dir)
+	or, cleanDir, root, _, err := s.open(acc, rootID, dir, LevelWrite)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -542,7 +664,7 @@ func (s *Service) Rename(acc Access, rootID, p, newName string) (Entry, error) {
 	if err := ValidateName(newName); err != nil {
 		return Entry{}, err
 	}
-	or, clean, root, err := s.open(acc, rootID, p)
+	or, clean, root, _, err := s.open(acc, rootID, p, LevelWrite)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -565,7 +687,7 @@ func (s *Service) Rename(acc Access, rootID, p, newName string) (Entry, error) {
 
 // Delete removes a file, a symlink or an empty folder. recursive also removes a non-empty folder tree.
 func (s *Service) Delete(acc Access, rootID, p string, recursive bool) error {
-	or, clean, root, err := s.open(acc, rootID, p)
+	or, clean, root, _, err := s.open(acc, rootID, p, LevelWrite)
 	if err != nil {
 		return err
 	}
@@ -588,7 +710,7 @@ func (s *Service) Delete(acc Access, rootID, p string, recursive bool) error {
 
 // Archive writes a ZIP of the selected paths to w. It streams (constant memory) and never follows selected symlinks.
 func (s *Service) Archive(acc Access, rootID string, paths []string, w io.Writer) error {
-	or, _, _, err := s.open(acc, rootID, ".")
+	or, _, root, _, err := s.open(acc, rootID, ".", LevelNone)
 	if err != nil {
 		return err
 	}
@@ -601,6 +723,9 @@ func (s *Service) Archive(acc Access, rootID string, paths []string, w io.Writer
 		}
 		if clean == "." {
 			continue
+		}
+		if level, _ := s.levelsAt(acc, root, clean); level < LevelRead {
+			continue // not shared with the caller at a readable level: leave it out silently
 		}
 		info, err := or.Lstat(clean)
 		if err != nil {

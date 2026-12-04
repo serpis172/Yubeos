@@ -91,7 +91,7 @@ There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` an
 ### Files
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/files/roots` | roots visible to the caller: `{id, label, path, readOnly}`, filtered by the Linux groups of `files.roots` |
+| GET | `/files/roots` | roots visible to the caller: `{id, label, path, readOnly, level}`, filtered by the Yubeos access rules and, for a root without rules, by the Linux groups of `files.roots` |
 | GET | `/files/list?root=&path=&limit=&after=&sort=` | `{entries, next}`; `next` is the `after` value for the next page |
 | GET | `/files/stat?root=&path=` | single entry |
 | GET | `/files/download?root=&path=` | `Range` supported; always `attachment` |
@@ -100,6 +100,18 @@ There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` an
 | POST | `/files/mkdir` · `/files/rename` · DELETE `/files?root=&path=&recursive=` | mutations |
 
 Every operation runs with the daemon's own account (`yubeos`), not the signed-in user's; `files.roots` is the boundary (see [files §6](modules/files.md#6-as-built-notes-phase-4)). A root the caller cannot see answers `404`, exactly like a missing one, and a root with `mode: ro` answers `403 root-read-only` on every mutation. With an API token, the `files` scope is required for mutating methods (or `admin`); any scope may read.
+
+### Access (administrator)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/access` | `{users, groups, roots, rules}`: accounts with their Yubeos groups, the groups with members, every configured root and every rule |
+| POST | `/access/groups` | `{name, description}` → `201` group |
+| DELETE | `/access/groups/{name}` | removes the group, its memberships and the rules that name it |
+| PUT · DELETE | `/access/groups/{name}/members/{user}` | add · remove a member (idempotent add) |
+| PUT | `/access/rules` | `{root, path, subjectKind, subject, level}` → the stored rule; `path` empty means the whole root |
+| DELETE | `/access/rules/{id}` | removes one rule |
+
+Every route requires the administrator role and a recent step-up. `level` is `view` (names only), `read` (download, preview, ZIP) or `write` (upload, rename, delete). A rule covers its folder and everything below it; the highest matching rule wins, and a root that has rules is decided by them alone. See [access](modules/access.md).
 
 ### Terminal
 | Method | Path | Notes |

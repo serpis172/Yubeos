@@ -9,7 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/serpis172/Yubeos/internal/access"
 	"github.com/serpis172/Yubeos/internal/addons"
+	"github.com/serpis172/Yubeos/internal/audit"
 	"github.com/serpis172/Yubeos/internal/auth"
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
@@ -48,6 +50,11 @@ type Options struct {
 	Tokens *auth.Tokens
 	// Files serves the configured file roots (nil: /files/* answer 503).
 	Files *files.Service
+	// Access is the Yubeos access model the File Explorer consults (nil: /access/* answer 503 and only files.roots
+	// groups decide), docs/modules/access.md.
+	Access *access.Policy
+	// Audit receives the access-management events (nil: they are only logged).
+	Audit *audit.Log
 	// Storage serves the Disk Manager (nil: /storage/* answer 503).
 	Storage *storage.Service
 	// Shares serves SMB/NFS sharing (nil: /shares/* answer 503).
@@ -115,6 +122,7 @@ func New(o Options) http.Handler {
 	s.registerMetricsRoutes(mux)
 	s.registerPrefsRoutes(mux)
 	s.registerFileRoutes(mux)
+	s.registerAccessRoutes(mux)
 	s.registerStorageRoutes(mux)
 	s.registerShareRoutes(mux)
 	s.registerRepoPapersRoutes(mux)

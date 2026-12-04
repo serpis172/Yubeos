@@ -114,7 +114,8 @@ Only the helper has an AppArmor profile (`packaging/apparmor/usr.libexec.yubeos.
 | Capability | user | admin |
 |---|:-:|:-:|
 | Dashboard / metrics read | ✔ | ✔ |
-| File Explorer (roots visible to your Linux groups; writes refused on `mode: ro` roots) | ✔ (own roots) | ✔ (every root: the admin owns the machine) |
+| File Explorer (roots and folders the Yubeos access rules grant; `files.roots` groups only for a root without rules; writes refused on `mode: ro` roots) | ✔ (granted paths) | ✔ (every root: the admin owns the machine) |
+| Access management (Yubeos groups, members and folder rules) | – | ✔ (+ step-up, audited) |
 | Terminal as self (step-up when the session origin is remote) | ✔ (if `terminal.allowUsers`) | ✔ |
 | Disk Manager read (disks, pools, datasets) | ✔ | ✔ |
 | Pools / datasets / shares mutate | – | ✔ (+ step-up for destructive) |

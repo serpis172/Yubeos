@@ -1,0 +1,68 @@
+# Access: users, groups and file permissions
+
+Status: **implemented** (web/API enforcement) · Related: [files](files.md), [AUTHENTICATION](../AUTHENTICATION.md), [SECURITY](../SECURITY.md), [ROADMAP Item 7](../ROADMAP.md), API: [API §2](../API.md#access-administrator)
+
+## 1. Why
+
+Before this layer, who could see a file root was a property of the **Linux** groups in `files.roots`, and every account had to exist on the machine. That is fine for one person; it is the wrong tool when a household or a few friends share a NAS: an administrator cannot hand out "these folders, read-only" to one person without editing YAML, creating a Linux account and knowing which group names the machine has.
+
+This module moves the decision into Yubeos: an administrator creates **groups** of Yubeos accounts and grants them a level on a root or on any folder inside it, from **Settings → Access**. The File Explorer and the API enforce it on every request. `files.roots` keeps working untouched and is still what decides a root that has no rules, so an installation that never opens the page behaves exactly as before.
+
+## 2. Model
+
+| Term | Meaning |
+|---|---|
+| **Level** | `view` (names only: listing shows the entry), `read` (download, preview, ZIP) or `write` (upload, mkdir, rename, delete). The levels are cumulative: `write` implies `read` implies `view`. |
+| **Group** | A named set of Yubeos accounts (`access_groups`, `access_group_members`). Names are 2–32 characters: lowercase letters, digits, `-` or `_`, starting with a letter. |
+| **Rule** | One subject (account or group) and one level on a root and a folder inside it (`access_rules`). `path` empty means the whole root. One rule per (root, folder, subject): saving again replaces the level. |
+| **Managed root** | A root with at least one rule. Once a root is managed, **only** its rules decide: an account no rule names sees nothing, even if `files.roots` lists a Linux group it belongs to. Deleting the last rule hands the root back to `files.roots`. |
+
+**Inheritance.** A rule on a folder covers everything below it, at any depth; the effective level on a path is the **highest** level among the rules that cover it and name the caller directly or through one of their groups. There are no deny rules, so adding a more specific rule can only widen access — to take access away, remove the broader rule or lower its level.
+
+**Visibility.** A folder appears in a listing when the caller has at least `view` on it *or* on something below it. A rule on `Media/Films` therefore makes the root and `Media` appear, showing only the path down to `Films`; the siblings are not listed at all, and asking for them directly answers `404` exactly like a missing folder (no existence oracle). The root carries the caller's level on the root itself, which is `none` in that case: the File Explorer shows the tree but no write actions there.
+
+**Administrator.** The administrator role always has `write` on every configured root, whatever the rules say: the owner of the machine cannot be locked out of their own data by a typo. `mode: ro` still refuses writes, and being an administrator does not bypass the step-up for the routes that require it.
+
+**Failure mode.** If the rules cannot be read (database error), the policy fails closed: the root is treated as managed with no access. An empty database — no rules at all — is not an error: it means "fall back to `files.roots`".
+
+## 3. Enforcement
+
+`internal/files` asks an `Authorizer` (`internal/access.Policy`, cached for 30 s and invalidated by every mutation) for two numbers on every request: the level on the path and the best level in the subtree. They drive:
+
+| Operation | Needs |
+|---|---|
+| `GET /files/roots` | `view` somewhere under the root (the root's own level is reported separately) |
+| `GET /files/list` | the folder must be visible; each entry is filtered by its own visibility |
+| `GET /files/stat`, `/files/download`, `POST /files/archive` | `read` on the file; an unreadable path answers `404`, and archive entries the caller cannot read are left out |
+| `PUT /files/upload`, `POST /files/mkdir/rename`, `DELETE /files` | `write` on the target, refused with `403 access-denied` (walking the tree with `view` only stays possible) |
+
+Paths are validated as before (`os.Root`, no `..`, no symlink escape). A rule path is cleaned and refused if it contains `..`; the root is matched by its configured absolute path, not by the per-caller `rN` id, so reordering `files.roots` does not move permissions.
+
+## 4. API
+
+All routes require the administrator role and a recent step-up; every change is audited (`access.group.create|delete`, `access.group.member.add|remove`, `access.rule.set|delete`).
+
+| Method | Path | Body / result |
+|---|---|---|
+| GET | `/access` | `{users, groups, roots, rules}` |
+| POST | `/access/groups` | `{name, description}` → `201` group |
+| DELETE | `/access/groups/{name}` | `204`; memberships and rules naming the group go with it |
+| PUT · DELETE | `/access/groups/{name}/members/{user}` | `204` |
+| PUT | `/access/rules` | `{root, path, subjectKind, subject, level}` → the stored rule |
+| DELETE | `/access/rules/{id}` | `204` |
+
+`users` is `users_meta`: accounts that signed in at least once, with the Yubeos groups they are in. `roots` is every configured root (the caller is an administrator).
+
+## 5. As-built notes
+
+- **Storage:** migration `0009_access.sql` (`access_groups`, `access_group_members`, `access_rules`), in the daemon database. Rules are keyed by root path and folder path, with a uniqueness constraint per subject.
+- **Cache:** `access.Policy` keeps one snapshot (rules grouped by root plus username → groups) for 30 s. The daemon is the only writer and calls `Invalidate` after each change, so a new rule applies to the next request.
+- **Admin page:** Settings → Access lists the accounts with their groups and roles, creates and deletes groups, adds and removes members, and shows every rule with root, folder, subject and level. The folder is a text field (a path picker is on the list below).
+- **Tests:** `internal/access/access_test.go` (inheritance, most-specific level, fallback for an unmanaged root, deleting a group, validation, write implies read), `internal/files/access_test.go` (filtered listings, `404` for unshared folders, `403` for a write without `write`, admin bypass), `internal/api/access_handlers_test.go` (the admin flow from group creation to the File Explorer, and the root returning to `files.roots` when the last rule goes).
+
+## 6. Not done
+
+- **Accounts are still linked to Linux accounts.** Creating a Yubeos account still goes through `yubeosctl user add <linux-user>` (the setup link), and roles still come from the `yubeos-admin`/`yubeos-user` Linux groups. Accounts that exist only in Yubeos — one Linux service account, users created from the UI — need the identity resolver to move to the database first, together with an explicit enable/disable switch that replaces the "Linux account removed ⇒ no access" rule. That is the next step and it touches login, not this module.
+- **SMB and NFS do not follow these rules.** With one Linux account behind Yubeos, Samba cannot tell the users apart; shares keep their own `validUsers`/`validGroups` ([sharing](../modules/storage.md)), and the page says so. Kernel-level per-user enforcement is stage 2 of [ROADMAP Item 7](../ROADMAP.md).
+- **No deny rules, no per-file rules, no quota.** Permissions are additive on folders; a single file inherits its folder.
+- **Live refresh.** Another browser's change is visible within 30 s (the cache TTL) or immediately after its own reload; there is no push.

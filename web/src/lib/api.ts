@@ -327,6 +327,26 @@ export type ApiToken = components["schemas"]["ApiToken"];
 export type ApiTokenCreated = components["schemas"]["ApiTokenCreated"];
 
 export const listApiTokens = (signal?: AbortSignal) => api<ApiToken[]>("/auth/tokens", { signal });
+
+// ---- access management (docs/modules/access.md) -----------------------------------------------------------------
+export type AccessLevel = components["schemas"]["AccessLevel"];
+export type AccessGroup = components["schemas"]["AccessGroup"];
+export type AccessUser = components["schemas"]["AccessUser"];
+export type AccessRule = components["schemas"]["AccessRule"];
+export type AccessOverview = components["schemas"]["AccessOverview"];
+
+export const getAccess = (signal?: AbortSignal) => api<AccessOverview>("/access", { signal });
+export const createAccessGroup = (name: string, description: string) =>
+  api<AccessGroup>("/access/groups", json({ name, description }));
+export const deleteAccessGroup = (name: string) =>
+  api<void>(`/access/groups/${encodeURIComponent(name)}`, { method: "DELETE" });
+export const addAccessGroupMember = (group: string, user: string) =>
+  api<void>(`/access/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(user)}`, { method: "PUT" });
+export const removeAccessGroupMember = (group: string, user: string) =>
+  api<void>(`/access/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(user)}`, { method: "DELETE" });
+export const setAccessRule = (r: { root: string; path: string; subjectKind: "user" | "group"; subject: string; level: AccessLevel }) =>
+  api<AccessRule>("/access/rules", { ...json(r), method: "PUT" });
+export const deleteAccessRule = (id: number) => api<void>(`/access/rules/${id}`, { method: "DELETE" });
 export const createApiToken = (name: string, scopes: string[], expiresInDays: number) =>
   api<ApiTokenCreated>("/auth/tokens", json({ name, scopes, expiresInDays }));
 export const revokeApiToken = (id: string) => api<void>(`/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });

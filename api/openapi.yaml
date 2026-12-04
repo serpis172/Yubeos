@@ -33,6 +33,7 @@ tags:
 - name: addons
 - name: terminal
 - name: files
+- name: access
 - name: storage
 - name: vms
 - name: sharing
@@ -1507,6 +1508,170 @@ paths:
         '503':
           $ref: '#/components/responses/Problem'
 
+  /access:
+    get:
+      operationId: getAccess
+      tags:
+      - access
+      summary: Accounts, groups, file roots and access rules (administrator)
+      responses:
+        '200':
+          description: Access overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessOverview'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /access/groups:
+    post:
+      operationId: createAccessGroup
+      tags:
+      - access
+      summary: Create a Yubeos group
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessGroupInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessGroup'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /access/groups/{name}:
+    delete:
+      operationId: deleteAccessGroup
+      tags:
+      - access
+      summary: Delete a group, its memberships and the rules that name it
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /access/groups/{name}/members/{user}:
+    put:
+      operationId: addAccessGroupMember
+      tags:
+      - access
+      summary: Put an account in a group
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: user
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Member added
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+    delete:
+      operationId: removeAccessGroupMember
+      tags:
+      - access
+      summary: Take an account out of a group
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: user
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Member removed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+
+  /access/rules:
+    put:
+      operationId: setAccessRule
+      tags:
+      - access
+      summary: Grant an account or group a level on a root or folder (inherited by everything below)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccessRuleInput'
+      responses:
+        '200':
+          description: Stored rule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessRule'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+
+  /access/rules/{id}:
+    delete:
+      operationId: deleteAccessRule
+      tags:
+      - access
+      summary: Remove a rule
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+
   /shares:
     get:
       operationId: listShares
@@ -2899,14 +3064,138 @@ components:
           minimum: 1
           maximum: 1000
           default: 32
+    AccessLevel:
+      type: string
+      description: Cumulative access level; write implies read, read implies view.
+      enum:
+      - none
+      - view
+      - read
+      - write
+    AccessGroup:
+      type: object
+      required:
+      - name
+      - members
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+    AccessGroupInput:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: 2–32 characters, lowercase letters, digits, '-' or '_', starting with a letter.
+        description:
+          type: string
+    AccessUser:
+      type: object
+      required:
+      - username
+      - role
+      - enabled
+      - groups
+      properties:
+        username:
+          type: string
+        role:
+          type: string
+        enabled:
+          type: boolean
+        groups:
+          type: array
+          items:
+            type: string
+    AccessRule:
+      type: object
+      required:
+      - id
+      - root
+      - path
+      - subjectKind
+      - subject
+      - level
+      properties:
+        id:
+          type: integer
+        root:
+          type: string
+          description: Absolute configured root path.
+        path:
+          type: string
+          description: Folder path relative to the root; empty means the whole root.
+        subjectKind:
+          type: string
+          enum:
+          - user
+          - group
+        subject:
+          type: string
+        level:
+          $ref: '#/components/schemas/AccessLevel'
+    AccessRuleInput:
+      type: object
+      required:
+      - root
+      - subjectKind
+      - subject
+      - level
+      properties:
+        root:
+          type: string
+        path:
+          type: string
+        subjectKind:
+          type: string
+          enum:
+          - user
+          - group
+        subject:
+          type: string
+        level:
+          $ref: '#/components/schemas/AccessLevel'
+    AccessOverview:
+      type: object
+      required:
+      - users
+      - groups
+      - roots
+      - rules
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessUser'
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessGroup'
+        roots:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileRoot'
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccessRule'
     FileRoot:
       type: object
-      description: A root the calling account may see. Roots are filtered per caller from files.roots groups.
+      description: A root the calling account may see. Roots are filtered per caller from files.roots groups and the
+        Access rules.
       required:
       - id
       - label
       - path
       - readOnly
+      - level
       properties:
         id:
           type: string
@@ -2917,6 +3206,9 @@ components:
         readOnly:
           type: boolean
           description: Mutating operations on this root are refused (files.roots mode ro).
+        level:
+          $ref: '#/components/schemas/AccessLevel'
+          description: The caller's level on the root itself; a root may be visible because a folder below is shared.
     FileEntry:
       type: object
       required:

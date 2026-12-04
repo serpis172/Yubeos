@@ -52,6 +52,9 @@ func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err err
 		problem.Write(w, r, http.StatusConflict, "conflict", "Already exists", "choose another name or ask to overwrite")
 	case errors.Is(err, files.ErrInvalidPath), errors.Is(err, files.ErrTooLarge):
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid path or name", err.Error())
+	case errors.Is(err, files.ErrAccessDenied):
+		problem.Write(w, r, http.StatusForbidden, "access-denied", "No write access to this folder",
+			"an administrator has not given this account write access here (Settings → Access)")
 	case errors.Is(err, files.ErrReadOnly):
 		problem.Write(w, r, http.StatusForbidden, "root-read-only", "This root is read-only",
 			"the root is configured with mode: ro; an administrator can change it in files.roots")
