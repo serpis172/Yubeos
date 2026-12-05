@@ -66,6 +66,7 @@ Local administration tool, run on the server as root. See [Deployment](../DEPLOY
 | Command | Purpose |
 |---|---|
 | `yubeosctl user add <linux-user> [--admin] [--ttl MIN]` | Create the account and print a one-time setup link |
+| `yubeosctl user add <account> --linux` | Create the Linux account that is missing (home directory, `/bin/bash`, the `yubeos-admin`/`yubeos-user` group) and map it to the Yubeos account, which is what the terminal and SMB run as; then print the setup link for a new account, or just report the mapping |
 | `yubeosctl user add <yubeos-account> --admin` | Yubeos-owned account: set the administrator role in the database; no setup link, no Linux password touched (without `--admin` the command explains that nothing needs doing) |
 | `yubeosctl user reset <linux-user> [--ttl MIN]` | Disable the current password and print a reset link (revokes sessions and trusted devices). A Yubeos-owned account is refused: reset its password from Settings → Access |
 | `yubeosctl user reset <linux-user> --2fa` | Remove TOTP, recovery codes, passkeys and trusted devices and end sessions; the user re-enrols from the LAN (works for both account kinds) |

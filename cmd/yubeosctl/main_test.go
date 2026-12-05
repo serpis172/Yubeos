@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,6 +42,7 @@ func TestUserCommandValidation(t *testing.T) {
 		"bad action":         {"user", "delete", "bob"},
 		"invalid account":    {"user", "add", "../etc", "--socket", sock},
 		"no such linux user": {"user", "add", "definitely-not-a-user-xyz", "--socket", sock},
+		"linux with reset":   {"user", "reset", "root", "--linux"},
 	}
 	for name, args := range cases {
 		if code, _, _ := runCtl(args...); code == 0 {
@@ -125,6 +127,60 @@ func TestYubeosAccountSkipsSetupLinksAndUpdatesTheRole(t *testing.T) {
 	rw.Close()
 	if code, _, errw = runCtl("user", "add", "linus", "--state-dir", dir, "--socket", sock); code == 0 || strings.Contains(errw, "password stored in Yubeos") {
 		t.Fatalf("a Linux account was intercepted: %d %q", code, errw)
+	}
+}
+
+// `user add --linux` gives an account that lives only in Yubeos the Linux account the terminal and Samba run as, and
+// maps it in the same audited row; an account that already has one is left alone. The useradd half needs root and the
+// Yubeos groups, so where they are absent the test checks that it stops before touching the database.
+func TestLinuxFlagCreatesAndMapsTheMissingLinuxAccount(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	path := filepath.Join(dir, "yubeos.db")
+	d, err := db.Open(ctx, path, db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := identity.SQLStore{DB: d.DB}
+	for _, a := range []identity.Account{
+		{Username: "pluto", UID: 1001, Role: identity.User, Enabled: true, Source: identity.SourceYubeos},
+		{Username: "zeus", UID: 1002, Role: identity.User, Enabled: true, Source: identity.SourceYubeos, LinuxUser: "zeus"},
+	} {
+		if _, err := store.PutAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+	sock := filepath.Join(dir, "none.sock")
+
+	code, out, errw := runCtl("user", "add", "zeus", "--linux", "--state-dir", dir, "--socket", sock)
+	if code != 0 || !strings.Contains(out, "already runs as the Linux account zeus") {
+		t.Fatalf("already mapped: %d %q %q", code, out, errw)
+	}
+	if code, _, errw := runCtl("user", "reset", "pluto", "--linux", "--state-dir", dir, "--socket", sock); code != 2 ||
+		!strings.Contains(errw, "--linux is only valid") {
+		t.Fatalf("reset --linux: %d %q", code, errw)
+	}
+	// Without --linux the Yubeos account is still left alone.
+	if code, out, _ := runCtl("user", "add", "pluto", "--state-dir", dir, "--socket", sock); code != 0 || !strings.Contains(out, "password stored in Yubeos") {
+		t.Fatalf("without --linux: %d %q", code, out)
+	}
+	if _, err := user.LookupGroup("yubeos-admin"); err == nil {
+		t.Skip("this machine has the Yubeos groups: the useradd half needs a lab host")
+	}
+	code, _, errw = runCtl("user", "add", "pluto", "--linux", "--state-dir", dir, "--socket", sock)
+	if code != 1 || !strings.Contains(errw, "does not exist") {
+		t.Fatalf("--linux without the groups: %d %q", code, errw)
+	}
+	// Nothing was mapped by the failed attempt.
+	ro, err := db.OpenReadOnly(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	acct, ok, err := identity.SQLStore{DB: ro.DB}.Account(ctx, "pluto")
+	if err != nil || !ok || acct.LinuxUser != "" {
+		t.Fatalf("after a failed --linux: %+v %v %v", acct, ok, err)
 	}
 }
 

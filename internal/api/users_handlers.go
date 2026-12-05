@@ -119,7 +119,7 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := user.Lookup(linuxUser); err != nil {
 			problem.Write(w, r, http.StatusUnprocessableEntity, "no-linux-account",
-				"There is no such Linux account", "create it with `sudo adduser "+linuxUser+"` first, or leave the field empty")
+				"There is no such Linux account", "create it with `sudo yubeosctl user add "+linuxUser+" --linux` first, or leave the field empty")
 			return
 		}
 		req.LinuxUser = linuxUser
@@ -193,7 +193,8 @@ func (s *Server) usersUpdate(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if _, err := user.Lookup(linuxUser); err != nil {
-				problem.Write(w, r, http.StatusUnprocessableEntity, "no-linux-account", "There is no such Linux account", "")
+				problem.Write(w, r, http.StatusUnprocessableEntity, "no-linux-account", "There is no such Linux account",
+					"create it with `sudo yubeosctl user add "+linuxUser+" --linux`, or leave the field empty")
 				return
 			}
 		}

@@ -14,6 +14,8 @@ Yubeos manages disks, files, containers and offers a shell. An internet-exposed 
 
 In all cases Yubeos' own login protections apply; options A/B/C only change who can *reach* the login page.
 
+**Decision (2026-12-05): option A — Tailscale.** Yubeos stays on `exposure: lan` and is reached through the tailnet (`tailscale serve` in front of the local HTTPS listener, §5.1): no open port, no public hostname, no ACME in the critical path. The tailnet name is also the hostname passkeys are bound to ([AUTHENTICATION §5](AUTHENTICATION.md)), so it must be final before anyone enrols one.
+
 ## 2. Exposure modes (`server.exposure`)
 
 | Mode | Meaning | Rules |

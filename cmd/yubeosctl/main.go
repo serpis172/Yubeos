@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
@@ -29,7 +30,7 @@ import (
 const usage = `yubeosctl — Yubeos administration
 
 Usage:
-  yubeosctl user add <account> [--admin] [--ttl MIN]      Linux account: print its one-time setup link; Yubeos account: set the administrator role
+  yubeosctl user add <account> [--admin] [--linux] [--ttl MIN]  Linux account: print its one-time setup link; Yubeos account: set the administrator role, or with --linux create the Linux account it lacks
   yubeosctl user reset <account> [--ttl MIN]              Linux account: disable the password and issue a reset link (Yubeos account: refused)
   yubeosctl user reset <account> --2fa                    remove TOTP, passkeys and trusted devices (sign-in then requires re-enrolment)
   yubeosctl lockdown on|off|status                        block / allow ALL remote-origin requests immediately
@@ -107,7 +108,12 @@ func userCmd(args []string, out, errw io.Writer) int {
 	admin := fs.Bool("admin", false, "expect the account to be an administrator (checks group membership)")
 	ttl := fs.Int("ttl", 60, "link validity in minutes (1..1440)")
 	reset2fa := fs.Bool("2fa", false, "reset: remove second factors instead of the password")
+	linux := fs.Bool("linux", false, "add: create the missing Linux account (home, login shell, Yubeos group) and map it")
 	if err := fs.Parse(args[2:]); err != nil {
+		return 2
+	}
+	if *linux && action != "add" {
+		fmt.Fprintln(errw, "yubeosctl: --linux is only valid with `user add`")
 		return 2
 	}
 	if *reset2fa {
@@ -120,7 +126,7 @@ func userCmd(args []string, out, errw io.Writer) int {
 	// An account whose password lives in Yubeos (source "yubeos") is authoritative in the daemon database: a setup link
 	// would write a credential nothing checks, and the Linux password is not the one that signs in. Resolve it before
 	// anything touches the OS.
-	if code, done := yubeosAccountCmd(&c, action, name, *admin, out, errw); done {
+	if code, done := yubeosAccountCmd(&c, action, name, *admin, *linux, out, errw); done {
 		return code
 	}
 	if !credstore.ValidUsername.MatchString(name) {
@@ -133,8 +139,21 @@ func userCmd(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	if _, err := user.Lookup(name); err != nil {
-		fmt.Fprintf(errw, "yubeosctl: no Linux account %q on this machine — this command mints setup links for Linux-backed accounts; an account that exists only in Yubeos is created (and promoted) from Settings → Access or with `yubeosctl user add <account> --admin`\n", name)
-		return 1
+		if !*linux {
+			fmt.Fprintf(errw, "yubeosctl: no Linux account %q on this machine.\n  Create it with `sudo yubeosctl user add %s --linux` (home directory, /bin/bash, Yubeos group), or map an existing account in Settings → Access.\n", name, name)
+			return 1
+		}
+		group := cfg.Auth.UserGroup
+		if *admin {
+			group = cfg.Auth.AdminGroup
+		}
+		if err := createLinuxAccount(name, group); err != nil {
+			fmt.Fprintln(errw, "yubeosctl:", err)
+			return 1
+		}
+		fmt.Fprintf(out, "Created the Linux account %s (home /home/%s, shell /bin/bash, group %s); the setup link below sets its password.\n", name, name, group)
+	} else if *linux {
+		fmt.Fprintf(out, "The Linux account %s already exists; nothing to create.\n", name)
 	}
 	info, _ := identity.Linux{AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup, AllowRoot: cfg.Auth.AllowRoot}.Lookup(context.Background(), name)
 	switch {
@@ -181,10 +200,11 @@ func userCmd(args []string, out, errw io.Writer) int {
 }
 
 // yubeosAccountCmd handles `user add|reset` for an account whose password lives in Yubeos (source "yubeos"). Such an
-// account has no setup link to mint and no Linux password that signs in: the only thing the CLI can do is change the
-// role in the daemon database, which is where the account's role, enable switch and credential live. handled is false
-// when the account does not exist or is Linux-backed, and the Linux path of `user add|reset` then applies.
-func yubeosAccountCmd(c *common, action, name string, admin bool, out, errw io.Writer) (code int, handled bool) {
+// account has no setup link to mint and no Linux password that signs in: the only things the CLI can do are change the
+// role in the daemon database, which is where the account's role, enable switch and credential live, and (with
+// `--linux`) give it the Linux account the terminal and Samba run as. handled is false when the account does not exist
+// or is Linux-backed, and the Linux path of `user add|reset` then applies.
+func yubeosAccountCmd(c *common, action, name string, admin, addLinux bool, out, errw io.Writer) (code int, handled bool) {
 	path := filepath.Join(c.stateDir, "yubeos.db")
 	if _, err := os.Stat(path); err != nil {
 		return 0, false // no daemon database yet: a fresh install, where the account can only be a Linux one
@@ -211,6 +231,20 @@ func yubeosAccountCmd(c *common, action, name string, admin bool, out, errw io.W
 		fmt.Fprintln(errw, "  Reset it from Settings → Access → Yubeos accounts (that ends its sessions and trusted devices), or let the account change it in Security.")
 		fmt.Fprintf(errw, "  To remove only its second factors: sudo yubeosctl user reset %s --2fa\n", name)
 		return 1, true
+	}
+	if addLinux {
+		if acct.LinuxUser != "" {
+			fmt.Fprintf(out, "%s already runs as the Linux account %s: nothing to create.\n", name, acct.LinuxUser)
+		} else {
+			next, code := addLinuxToYubeosAccount(ctx, c, path, acct, admin, out, errw)
+			if code != 0 {
+				return code, true
+			}
+			acct = next
+		}
+		if !admin || acct.Role == identity.Admin {
+			return 0, true
+		}
 	}
 	if !admin {
 		fmt.Fprintf(out, "%s already exists and signs in with a password stored in Yubeos: nothing to do.\n", name)
@@ -241,6 +275,66 @@ func yubeosAccountCmd(c *common, action, name string, admin bool, out, errw io.W
 	fmt.Fprintln(out, "  Its password stays in Yubeos: manage it in Settings → Access → Yubeos accounts.")
 	fmt.Fprintln(out, "  No setup link was created and no Linux password was touched.")
 	return 0, true
+}
+
+// addLinuxToYubeosAccount gives an account that lives only in Yubeos the Linux account the terminal and Samba run as,
+// and records the mapping. It is the console half of "manage SMB from Yubeos": afterwards the person signs in, sets an
+// SMB password from the Sharing page, and a share can name the account or its group. The change lands in the audit log
+// as a user.update with actor yubeosctl, next to the same change made from Settings → Access.
+func addLinuxToYubeosAccount(ctx context.Context, c *common, dbPath string, acct identity.Account, admin bool, out, errw io.Writer) (identity.Account, int) {
+	cfg, err := c.loadConfig()
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return acct, 1
+	}
+	// The Linux group is what gives the account its role until the row exists; the row already decides it here, so the
+	// group only has to agree with the role the account has (or is about to get with --admin).
+	group := cfg.Auth.UserGroup
+	if admin || acct.Role == identity.Admin {
+		group = cfg.Auth.AdminGroup
+	}
+	if err := createLinuxAccount(acct.Username, group); err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return acct, 1
+	}
+	d, err := db.Open(ctx, dbPath, db.Migrations(), nil)
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return acct, 1
+	}
+	defer d.Close()
+	acct.LinuxUser = acct.Username
+	updated, err := (identity.SQLStore{DB: d.DB}).PutAccount(ctx, acct)
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl:", err)
+		return acct, 1
+	}
+	if err := auditCLI(ctx, d, "user.update", acct.Username, map[string]any{"role": string(updated.Role), "enabled": updated.Enabled, "linuxUser": updated.LinuxUser}); err != nil {
+		fmt.Fprintf(errw, "yubeosctl: the Linux account %s exists and is mapped, but the audit entry could not be written: %v\n", acct.Username, err)
+		return updated, 1
+	}
+	fmt.Fprintf(out, "Created the Linux account %s (home /home/%s, shell /bin/bash, group %s) and mapped it to %s.\n", acct.Username, acct.Username, group, acct.Username)
+	fmt.Fprintln(out, "  It signs in here with its Yubeos password; the terminal and SMB now run as this account. Set its SMB password in Sharing.")
+	return updated, 0
+}
+
+// createLinuxAccount adds the ordinary Linux account the terminal and Samba need: a home directory, a login shell and
+// the group that decides the role. It runs here, as root and outside the helper's sandbox (which cannot write
+// /etc/passwd), and leaves the password locked: a setup link sets it through yubeos-priv, and Samba gets its own
+// password from the Sharing page.
+func createLinuxAccount(name, group string) error {
+	if _, err := user.LookupGroup(group); err != nil {
+		return fmt.Errorf("the group %q does not exist: install the Yubeos groups first (the package ships them in sysusers.d), or create the account by hand with `sudo adduser %s` and map it in Settings → Access", group, name)
+	}
+	cmd := exec.Command("useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--groups", group, name)
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		reason := strings.TrimSpace(string(msg))
+		if len(reason) > 300 {
+			reason = reason[:300]
+		}
+		return fmt.Errorf("useradd failed: %s", reason)
+	}
+	return nil
 }
 
 // auditCLI records a change made from the machine's console in the same hash-chained log the Access page writes to:

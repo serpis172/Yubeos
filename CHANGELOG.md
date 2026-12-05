@@ -4,6 +4,9 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added (SMB identities from Yubeos)
+- **`yubeosctl user add --linux`:** Samba authenticates a Unix account and the terminal runs as one, so a person needs a Linux account before either works — and nothing in Yubeos could create it: only `sudo adduser` plus a mapping typed into Settings → Access. For an account that already lives in Yubeos, `user add <account> --linux` now creates the missing Linux account (`useradd --create-home --user-group --shell /bin/bash`, in `yubeos-admin` or `yubeos-user`) and records the mapping in one audited `user.update` with actor `yubeosctl`; for a new person it creates the account and then prints the usual setup link, which sets its password. The account sets its own **SMB password** in the Sharing page, so the whole Windows-sharing path is a Yubeos command plus the page. The helper is unchanged: `useradd` writes `/etc/passwd` through `/etc`, which the packaged sandbox and AppArmor profile deny to `yubeos-priv` by design.
+
 ### Added (Phase 4–8 modules)
 - **File Explorer (P4):** `internal/files` with a per-root `os.Root` jail (no `..`/absolute/symlink escape), paged listing, atomic streamed uploads, mkdir/rename/delete, streamed ZIP archives; `/files/*` API and the `/files` page with breadcrumb, multi-upload (409 → replace confirmation) and download links that keep `Range`.
 - **Disk Manager (P5):** `internal/storage` (sysfs inventory, SMART read, text parsers for `zpool list` and `zpool status`, datasets, alias/tag metadata, expiring pool plans, scrub, guarded destroy) with a deterministic mock backend for `--demo`; `/storage/*` API and the `/disks` page. Pool writes call `zpool` from `yubeosd` and therefore need privileges the packaged unit does not grant yet (see ROADMAP P5).
