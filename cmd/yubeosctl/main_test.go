@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/audit"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/linuxacct"
 )
 
 func runCtl(args ...string) (int, string, string) {
@@ -181,6 +184,97 @@ func TestLinuxFlagCreatesAndMapsTheMissingLinuxAccount(t *testing.T) {
 	acct, ok, err := identity.SQLStore{DB: ro.DB}.Account(ctx, "pluto")
 	if err != nil || !ok || acct.LinuxUser != "" {
 		t.Fatalf("after a failed --linux: %+v %v %v", acct, ok, err)
+	}
+}
+
+// The group a Linux account joins follows the role and comes from the configuration, in both CLI paths: creating the
+// account (`--linux`) and moving it when `--admin` promotes an account that already has one. useradd/usermod are
+// stubbed (a test cannot create accounts); what matters is the group each path asks for, and that a failed move is
+// reported instead of claimed as done.
+func TestLinuxGroupPathsFollowTheRoleAndTheConfiguration(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	cfg := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(cfg, []byte("auth:\n  adminGroup: staff-admins\n  userGroup: staff-users\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.Open(ctx, filepath.Join(dir, "yubeos.db"), db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := identity.SQLStore{DB: d.DB}
+	for _, a := range []identity.Account{
+		{Username: "pluto", UID: 1001, Role: identity.User, Enabled: true, Source: identity.SourceYubeos},
+		{Username: "mira", UID: 1002, Role: identity.User, Enabled: true, Source: identity.SourceYubeos, LinuxUser: "mira"},
+		{Username: "zeus", UID: 1003, Role: identity.Admin, Enabled: true, Source: identity.SourceYubeos, LinuxUser: "zeus"},
+	} {
+		if _, err := store.PutAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Close()
+	sock := filepath.Join(dir, "none.sock")
+
+	oldAdd, oldRole := addLinuxAccount, setLinuxRole
+	t.Cleanup(func() { addLinuxAccount, setLinuxRole = oldAdd, oldRole })
+	var created, roles []string
+	addLinuxAccount = func(name, group string) (linuxacct.Account, error) {
+		created = append(created, name+":"+group)
+		return linuxacct.Account{Name: name, Home: filepath.Join(dir, "homes", name)}, nil
+	}
+	var roleErr error
+	setLinuxRole = func(_ context.Context, name string, admin bool, opts linuxacct.Options) error {
+		roles = append(roles, fmt.Sprintf("%s:%v:%s:%s", name, admin, opts.AdminGroup, opts.UserGroup))
+		return roleErr
+	}
+	ctl := func(args ...string) (int, string, string) {
+		return runCtl(append(args, "--config", cfg, "--state-dir", dir, "--socket", sock)...)
+	}
+
+	// An account that lives only in Yubeos and has no Linux account: --linux creates it in the ordinary group.
+	code, out, errw := ctl("user", "add", "pluto", "--linux")
+	if code != 0 || !strings.Contains(out, "group staff-users") {
+		t.Fatalf("create: %d %q %q", code, out, errw)
+	}
+	if strings.Join(created, ",") != "pluto:staff-users" || len(roles) != 0 {
+		t.Fatalf("created = %v, roles = %v", created, roles)
+	}
+
+	// --admin moves that account, with the administrator group from the same configuration.
+	code, out, errw = ctl("user", "add", "pluto", "--linux", "--admin")
+	if code != 0 || !strings.Contains(out, "now in group staff-admins") {
+		t.Fatalf("promote: %d %q %q", code, out, errw)
+	}
+	if strings.Join(roles, ",") != "pluto:true:staff-admins:staff-users" || len(created) != 1 {
+		t.Fatalf("roles = %v, created = %v", roles, created)
+	}
+
+	// An account that is already an administrator has nothing to move.
+	if code, out, _ := ctl("user", "add", "zeus", "--admin"); code != 0 || !strings.Contains(out, "already a Yubeos administrator") {
+		t.Fatalf("already admin: %d %q", code, out)
+	}
+	if len(roles) != 1 {
+		t.Fatalf("roles = %v, want no new call", roles)
+	}
+
+	// A new person's Linux account joins the administrator group when --admin asked for it. The setup link then fails
+	// (no helper in a test), which the exit code says.
+	code, out, errw = ctl("user", "add", "grpcheck", "--linux", "--admin")
+	if code != 1 || !strings.Contains(out, "Created the Linux account grpcheck") || !strings.Contains(out, "group staff-admins") {
+		t.Fatalf("new account: %d %q %q", code, out, errw)
+	}
+	if strings.Join(created, ",") != "pluto:staff-users,grpcheck:staff-admins" {
+		t.Fatalf("created = %v", created)
+	}
+
+	// The role is stored, the usermod is not: the command says so instead of claiming success.
+	roleErr = errors.New("usermod: group 'video' does not exist")
+	code, _, errw = ctl("user", "add", "mira", "--admin")
+	if code != 1 || !strings.Contains(errw, "kept the ordinary group") || !strings.Contains(errw, "does not exist") {
+		t.Fatalf("failed move: %d %q", code, errw)
+	}
+	if roles[len(roles)-1] != "mira:true:staff-admins:staff-users" {
+		t.Fatalf("roles = %v", roles)
 	}
 }
 

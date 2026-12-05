@@ -153,11 +153,13 @@ func usersRemove(ctx context.Context, opts UserOptions, raw json.RawMessage) (an
 	}
 }
 
-// linuxAccount adapts the helper's passwd lookup (which also knows the shell and the groups) to the shared creator.
+// linuxAccount adapts the helper's passwd lookup (which also knows the shell and the groups) to the shared creator. A
+// group id with no name travels in UnresolvedGroups: SetRole must refuse rather than rewrite the list without it.
 func linuxAccount(name string) (linuxacct.Account, bool) {
 	a, err := lookupLinuxUser(name)
 	if err != nil || a == nil {
 		return linuxacct.Account{}, false
 	}
-	return linuxacct.Account{Name: a.name, UID: a.uid, GID: a.gid, Home: a.home, Groups: a.groupNames()}, true
+	groups, unresolved := a.groupNames()
+	return linuxacct.Account{Name: a.name, UID: a.uid, GID: a.gid, Home: a.home, Groups: groups, UnresolvedGroups: unresolved}, true
 }

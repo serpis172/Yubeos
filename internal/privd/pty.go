@@ -290,14 +290,18 @@ func lookupAccount(name string) (*account, error) {
 }
 
 // groupNames resolves the supplementary gids to names: linuxacct and usermod work with names.
-func (a *account) groupNames() []string {
-	names := make([]string, 0, len(a.groups))
+// groupNames resolves the supplementary group ids to names. An id no group answers for is returned separately: the
+// caller must not replace the account's group list while one is present, because the ids it cannot name would be lost.
+func (a *account) groupNames() (names, unresolved []string) {
+	names = make([]string, 0, len(a.groups))
 	for _, gid := range a.groups {
 		if g, err := user.LookupGroupId(strconv.Itoa(gid)); err == nil {
 			names = append(names, g.Name)
+			continue
 		}
+		unresolved = append(unresolved, strconv.Itoa(gid))
 	}
-	return names
+	return names, unresolved
 }
 
 // refuseNoLogin reports whether a spawn must be refused because the account's passwd entry denies login while the

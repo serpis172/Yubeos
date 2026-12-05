@@ -43,6 +43,9 @@ var (
 	ErrNoAccount = errors.New("the Linux account does not exist")
 	// ErrNotManaged means the account exists but this package did not create it, so it will not change or delete it.
 	ErrNotManaged = errors.New("the Linux account was not created by Yubeos")
+	// ErrUnknownGroup means one of the account's supplementary group ids cannot be resolved to a group name on this
+	// machine. Rewriting the group list would drop that membership, so the change is refused instead.
+	ErrUnknownGroup = errors.New("a supplementary group of the account cannot be resolved")
 )
 
 // Account is what a passwd lookup answers, plus whether this call created it. Groups are the supplementary group names
@@ -54,7 +57,10 @@ type Account struct {
 	Home         string
 	Groups       []string // supplementary group names
 	PrimaryGroup string   // the group with GID above
-	Created      bool
+	// UnresolvedGroups are supplementary group ids the passwd database lists but that answer no group name (a group
+	// removed while its members kept the gid). SetRole refuses to run while one is present.
+	UnresolvedGroups []string
+	Created          bool
 }
 
 // Lookup resolves an account by name. Tests replace it through Options.
@@ -151,8 +157,13 @@ func LookupAccount(name string) (Account, bool) {
 	}
 	if ids, err := u.GroupIds(); err == nil {
 		for _, id := range ids {
+			if id == u.Gid {
+				continue // the primary group is never in the supplementary list
+			}
 			g, err := user.LookupGroupId(id)
-			if err != nil || g.Gid == u.Gid {
+			if err != nil {
+				// Kept apart from Groups: a group id with no name must not be forgotten by a later usermod.
+				a.UnresolvedGroups = append(a.UnresolvedGroups, id)
 				continue
 			}
 			a.Groups = append(a.Groups, g.Name)
@@ -187,6 +198,9 @@ func List(base string) ([]string, error) {
 // SetRole puts the account in the Yubeos group its role needs and takes it out of the other one, keeping every other
 // supplementary group. It is what `usermod` does by hand, in the same service that owns account creation, and it only
 // runs the command when the set actually changes (so a retry is free).
+//
+// A supplementary group id the machine cannot resolve fails the change: `usermod --groups` replaces the whole list, so
+// running it would drop that membership, and nobody asked for it.
 func SetRole(ctx context.Context, name string, admin bool, opts Options) error {
 	if !ValidName(name) {
 		return fmt.Errorf("%w: %q", ErrInvalidName, name)
@@ -198,6 +212,10 @@ func SetRole(ctx context.Context, name string, admin bool, opts Options) error {
 	acct, ok := lookup(name)
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrNoAccount, name)
+	}
+	if len(acct.UnresolvedGroups) > 0 {
+		return fmt.Errorf("%w: %q has the supplementary group id(s) %s, which this machine cannot resolve, so rewriting the group list would remove them; nothing was changed (repair /etc/group, or run usermod by hand)",
+			ErrUnknownGroup, name, strings.Join(acct.UnresolvedGroups, ", "))
 	}
 	target := opts.UserGroup
 	if admin {

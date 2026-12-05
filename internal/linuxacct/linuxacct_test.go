@@ -160,6 +160,23 @@ func TestSetRoleMovesTheAccountBetweenTheYubeosGroups(t *testing.T) {
 	}
 }
 
+// A supplementary group id the machine cannot resolve is not silently dropped: `usermod --groups` replaces the whole
+// list, so running it would remove a membership nobody asked to remove. The change fails and says which id.
+func TestSetRoleRefusesToDropAnUnresolvedGroup(t *testing.T) {
+	base := t.TempDir()
+	acct := Account{Name: "alice", UID: os.Geteuid(), GID: os.Getegid(), Home: filepath.Join(base, "alice"),
+		Groups: []string{"yubeos-user"}, PrimaryGroup: "alice", UnresolvedGroups: []string{"4242"}}
+	lookup := func(string) (Account, bool) { return acct, true }
+	log := fakeTool(t, "usermod", "exit 0")
+	err := SetRole(context.Background(), "alice", true, Options{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user", Lookup: lookup})
+	if !errors.Is(err, ErrUnknownGroup) || !strings.Contains(err.Error(), "4242") {
+		t.Fatalf("err = %v, want ErrUnknownGroup naming the gid", err)
+	}
+	if b, err := os.ReadFile(log); err == nil && len(b) > 0 {
+		t.Fatalf("usermod ran and would have dropped the unresolved group: %s", b)
+	}
+}
+
 func TestSetRoleRefusesUnknownAccountsAndReportsUsermod(t *testing.T) {
 	base := t.TempDir()
 	if err := SetRole(context.Background(), "nobody-here", true, Options{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user",

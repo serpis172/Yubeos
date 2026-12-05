@@ -14,6 +14,9 @@ import (
 
 var testUserOptions = UserOptions{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user"}
 
+// unresolvableGID is a group id no /etc/group on a test machine lists.
+const unresolvableGID = 2147483646
+
 // stubLinuxUsers replaces the passwd lookup (tests cannot create system accounts) and points the home base at a
 // temporary directory: users.create must never write the real /var/lib/yubeos-userd/homes in a test. "taken" exists
 // already with a home outside the managed base; "ours" is an account this service created earlier; "alice" starts
@@ -29,6 +32,9 @@ func stubLinuxUsers(t *testing.T, marker string) *string {
 			return &account{name: name, uid: uid, gid: gid, home: "/home/taken"}, nil
 		case "ours":
 			return &account{name: name, uid: uid, gid: gid, home: filepath.Join(homeRoot, name)}, nil
+		case "stale":
+			// The passwd entry lists a group id no group answers for: a group removed while its members kept the gid.
+			return &account{name: name, uid: uid, gid: gid, home: filepath.Join(homeRoot, name), groups: []int{unresolvableGID}}, nil
 		case "alice":
 			if marker != "" {
 				if _, err := os.Stat(marker); err == nil {
@@ -181,6 +187,20 @@ func TestSetRoleMovesTheMappedAccountBetweenTheYubeosGroups(t *testing.T) {
 		if _, err := setRoleOf(t, name, false); err == nil {
 			t.Errorf("%q must be refused", name)
 		}
+	}
+}
+
+// A group id the service cannot name is not dropped from the account: `usermod --groups` replaces the list, so the
+// promotion is refused and the reason names the id. Nothing else may run either.
+func TestSetRoleRefusesToDropAGroupItCannotResolve(t *testing.T) {
+	stubLinuxUsers(t, "")
+	log := fakeBin(t, "usermod", "exit 0")
+	_, err := setRoleOf(t, "stale", true)
+	if err == nil || !strings.Contains(err.Error(), "2147483646") {
+		t.Fatalf("err = %v, want the unresolved group id", err)
+	}
+	if b, err := os.ReadFile(log); err == nil && len(b) > 0 {
+		t.Fatalf("usermod ran and would have dropped the group: %s", b)
 	}
 }
 

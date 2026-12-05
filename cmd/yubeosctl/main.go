@@ -147,7 +147,7 @@ func userCmd(args []string, out, errw io.Writer) int {
 		if *admin {
 			group = cfg.Auth.AdminGroup
 		}
-		acct, err := createLinuxAccount(name, group)
+		acct, err := addLinuxAccount(name, group)
 		if err != nil {
 			fmt.Fprintln(errw, "yubeosctl:", err)
 			return 1
@@ -279,7 +279,7 @@ func yubeosAccountCmd(c *common, action, name string, admin, addLinux bool, out,
 			fmt.Fprintln(errw, "yubeosctl:", err)
 			return 1, true
 		}
-		if err := linuxacct.SetRole(ctx, acct.LinuxUser, true, linuxacct.Options{AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup}); err != nil {
+		if err := setLinuxRole(ctx, acct.LinuxUser, true, linuxacct.Options{AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup}); err != nil {
 			fmt.Fprintf(errw, "yubeosctl: %s is now an administrator, but its Linux account %s kept the ordinary group: %v\n", name, acct.LinuxUser, err)
 			fmt.Fprintf(errw, "  Retry the command, or fix it with: sudo usermod -aG %s %s\n", cfg.Auth.AdminGroup, acct.LinuxUser)
 			return 1, true
@@ -308,7 +308,7 @@ func addLinuxToYubeosAccount(ctx context.Context, c *common, dbPath string, acct
 	if admin || acct.Role == identity.Admin {
 		group = cfg.Auth.AdminGroup
 	}
-	linuxAcct, err := createLinuxAccount(acct.Username, group)
+	linuxAcct, err := addLinuxAccount(acct.Username, group)
 	if err != nil {
 		fmt.Fprintln(errw, "yubeosctl:", err)
 		return acct, 1
@@ -333,6 +333,13 @@ func addLinuxToYubeosAccount(ctx context.Context, c *common, dbPath string, acct
 	fmt.Fprintln(out, "  It signs in here with its Yubeos password; the terminal and SMB now run as this account. Set its SMB password in Sharing.")
 	return updated, 0
 }
+
+// addLinuxAccount and setLinuxRole are the two calls that change the machine's accounts. Variables so a test can check
+// which group each path chooses without creating accounts on the machine; the CLI always uses linuxacct itself.
+var (
+	addLinuxAccount = createLinuxAccount
+	setLinuxRole    = linuxacct.SetRole
+)
 
 // createLinuxAccount adds the ordinary Linux account the terminal and Samba need: a home directory, a login shell and
 // the group that decides the role. It runs here, as root and outside the helper's sandbox (which cannot write
