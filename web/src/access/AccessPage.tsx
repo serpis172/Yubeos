@@ -3,8 +3,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useT } from "../i18n";
 import {
-  ApiError, addAccessGroupMember, createAccessGroup, createUser, deleteAccessGroup, deleteAccessRule, deleteUser, getAccess,
-  listUsers, removeAccessGroupMember, resetUserPassword, setAccessModules, setAccessRule, setAccessTags, updateUser,
+  ApiError, addAccessGroupMember, createAccessGroup, createUser, deleteAccessGroup, deleteAccessRule, deleteLinuxAccount,
+  deleteUser, getAccess, listUsers, removeAccessGroupMember, resetUserPassword, setAccessModules, setAccessRule, setAccessTags,
+  updateUser,
   type AccessGroup, type AccessLevel, type AccessRule,
 } from "../lib/api";
 import styles from "../pages/Page.module.css";
@@ -43,6 +44,7 @@ function AccessInner() {
   const [newUser, setNewUser] = useState({ username: "", password: "", role: "user", linuxUser: "", createLinux: false });
   const [pwTarget, setPwTarget] = useState("");
   const [pwValue, setPwValue] = useState("");
+  const [mapTo, setMapTo] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -384,6 +386,47 @@ function AccessInner() {
                 </button>
               </div>
             )}
+          </div>
+
+          <div className={styles.card}>
+            <h2>{t("access.orphanLinux")}</h2>
+            <p className={styles.hint}>{t("access.orphanLinuxHint")}</p>
+            {(accounts.data?.unmappedLinux ?? []).length === 0
+              ? <p className={styles.muted}>{t("access.noOrphanLinux")}</p>
+              : (
+                <ul className={styles.list}>
+                  {(accounts.data?.unmappedLinux ?? []).map((name) => (
+                    <li key={name} className={styles.item}>
+                      <div className={styles.grow}><strong>{name}</strong></div>
+                      <select aria-label={`${t("access.map")} — ${name}`} value={mapTo[name] ?? ""}
+                        onChange={(e) => setMapTo({ ...mapTo, [name]: e.target.value })}>
+                        <option value="">{t("access.mapTo")}…</option>
+                        {(accounts.data?.items ?? []).filter((a) => !a.linuxUser).map((a) => (
+                          <option key={a.username} value={a.username}>{a.username}</option>
+                        ))}
+                      </select>
+                      <button className={styles.secondary} disabled={busy || !mapTo[name]}
+                        onClick={() => {
+                          const target = mapTo[name];
+                          if (!target) return;
+                          void actUser(async () => {
+                            await updateUser(target, { linuxUser: name });
+                            setMapTo({ ...mapTo, [name]: "" });
+                          });
+                        }}>
+                        {t("access.map")}
+                      </button>
+                      <button className={styles.danger} disabled={busy}
+                        onClick={() => {
+                          if (!window.confirm(t("access.deleteLinuxConfirm", { name }))) return;
+                          void actUser(() => deleteLinuxAccount(name));
+                        }}>
+                        {t("access.deleteLinux")}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
           </div>
 
           <div className={styles.card}>

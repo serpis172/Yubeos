@@ -289,6 +289,17 @@ func lookupAccount(name string) (*account, error) {
 	return a, nil
 }
 
+// groupNames resolves the supplementary gids to names: linuxacct and usermod work with names.
+func (a *account) groupNames() []string {
+	names := make([]string, 0, len(a.groups))
+	for _, gid := range a.groups {
+		if g, err := user.LookupGroupId(strconv.Itoa(gid)); err == nil {
+			names = append(names, g.Name)
+		}
+	}
+	return names
+}
+
 // refuseNoLogin reports whether a spawn must be refused because the account's passwd entry denies login while the
 // helper would be starting the shell as a different identity. Without root the helper can only run as itself, so the
 // account already made that choice by running the helper.

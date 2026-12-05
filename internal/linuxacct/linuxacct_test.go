@@ -10,12 +10,15 @@ import (
 )
 
 // fakeUseradd puts a useradd in PATH that records its arguments and then runs body.
-func fakeUseradd(t *testing.T, body string) string {
+func fakeUseradd(t *testing.T, body string) string { return fakeTool(t, "useradd", body) }
+
+// fakeTool puts an executable in PATH that appends its arguments to a log and then runs body.
+func fakeTool(t *testing.T, name, body string) string {
 	t.Helper()
 	dir := t.TempDir()
-	log := filepath.Join(dir, "useradd.log")
+	log := filepath.Join(dir, name+".log")
 	script := "#!/bin/sh\n{ echo \"ARGS: $*\"; cat; } >> '" + log + "'\n" + body + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "useradd"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -117,6 +120,117 @@ func TestCreateRefusesNamesUseraddCannotTake(t *testing.T) {
 	}
 	if b, err := os.ReadFile(log); err == nil && len(b) > 0 {
 		t.Fatalf("useradd ran for a refused name: %s", b)
+	}
+}
+
+// A promotion moves the account from the ordinary group to the administrator group and keeps every group that is not
+// one of the two Yubeos ones.
+func TestSetRoleMovesTheAccountBetweenTheYubeosGroups(t *testing.T) {
+	base := t.TempDir()
+	acct := Account{Name: "alice", UID: os.Geteuid(), GID: os.Getegid(), Home: filepath.Join(base, "alice"),
+		Groups: []string{"video", "yubeos-user"}, PrimaryGroup: "alice"}
+	lookup := func(string) (Account, bool) { return acct, true }
+	log := fakeTool(t, "usermod", "exit 0")
+	if err := SetRole(context.Background(), "alice", true, Options{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user", Lookup: lookup}); err != nil {
+		t.Fatalf("set role: %v", err)
+	}
+	args, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No -a: the list replaces the supplementary groups, so the old Yubeos group goes and nothing else does.
+	want := "ARGS: --groups video,yubeos-admin alice"
+	if got := strings.TrimSpace(string(args)); got != want {
+		t.Fatalf("usermod args = %q, want %q", got, want)
+	}
+
+	// Already in the right group: nothing runs.
+	acct.Groups = []string{"video", "yubeos-admin"}
+	if err := SetRole(context.Background(), "alice", true, Options{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user", Lookup: lookup}); err != nil {
+		t.Fatalf("no-op: %v", err)
+	}
+	if b, err := os.ReadFile(log); err == nil && strings.Count(string(b), "ARGS:") != 1 {
+		t.Fatalf("usermod ran for an account already in the group: %s", b)
+	}
+
+	// An account whose primary group is the target needs no supplementary entry.
+	acct.Groups, acct.PrimaryGroup = nil, "yubeos-admin"
+	if err := SetRole(context.Background(), "alice", true, Options{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user", Lookup: lookup}); err != nil {
+		t.Fatalf("primary group: %v", err)
+	}
+}
+
+func TestSetRoleRefusesUnknownAccountsAndReportsUsermod(t *testing.T) {
+	base := t.TempDir()
+	if err := SetRole(context.Background(), "nobody-here", true, Options{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user",
+		Lookup: func(string) (Account, bool) { return Account{}, false }}); !errors.Is(err, ErrNoAccount) {
+		t.Fatalf("unknown account = %v, want ErrNoAccount", err)
+	}
+	fakeTool(t, "usermod", "echo 'usermod: user alice is currently used by process 1' >&2; exit 8")
+	err := SetRole(context.Background(), "alice", true, Options{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user",
+		Lookup: func(string) (Account, bool) { return Account{Name: "alice", Home: filepath.Join(base, "alice")}, true }})
+	if err == nil || !strings.Contains(err.Error(), "currently used") {
+		t.Fatalf("usermod failure = %v, want its message", err)
+	}
+}
+
+// Removing is limited to the accounts this package created: a home somewhere else is somebody else's account.
+func TestRemoveDeletesOnlyManagedAccounts(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "alice")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	log := fakeTool(t, "userdel", "exit 0")
+	lookup := func(string) (Account, bool) { return Account{Name: "alice", Home: home}, true }
+	if err := Remove(context.Background(), "alice", Options{HomeBase: base, Lookup: lookup}); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	args, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(args)); got != "ARGS: alice" {
+		t.Fatalf("userdel args = %q", got)
+	}
+	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("home still there: %v", err)
+	}
+
+	foreign := func(string) (Account, bool) { return Account{Name: "bob", Home: "/home/bob"}, true }
+	if err := Remove(context.Background(), "bob", Options{HomeBase: base, Lookup: foreign}); !errors.Is(err, ErrNotManaged) {
+		t.Fatalf("foreign home = %v, want ErrNotManaged", err)
+	}
+	if err := Remove(context.Background(), "carol", Options{HomeBase: base, Lookup: func(string) (Account, bool) { return Account{}, false }}); !errors.Is(err, ErrNoAccount) {
+		t.Fatalf("missing account = %v, want ErrNoAccount", err)
+	}
+	if b, err := os.ReadFile(log); err == nil && strings.Count(string(b), "ARGS:") != 1 {
+		t.Fatalf("userdel ran for an account it must not touch: %s", b)
+	}
+}
+
+func TestListNamesTheManagedAccounts(t *testing.T) {
+	base := t.TempDir()
+	for _, d := range []string{"carol", "alice"} {
+		if err := os.Mkdir(filepath.Join(base, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(base, "notes.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(base, "Bad Name"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	names, err := List(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(names, ",") != "alice,carol" {
+		t.Fatalf("list = %v", names)
+	}
+	if names, err := List(filepath.Join(base, "absent")); err != nil || len(names) != 0 {
+		t.Fatalf("absent base = %v %v", names, err)
 	}
 }
 

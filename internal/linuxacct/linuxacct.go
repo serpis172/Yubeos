@@ -13,6 +13,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -38,15 +39,22 @@ var (
 	// ErrExists means an account with that name is already on the machine and was not created here (its home is
 	// outside the managed base): adopting it would silently hand a Yubeos account somebody else's identity.
 	ErrExists = errors.New("the Linux account already exists")
+	// ErrNoAccount means there is no such Linux account (anymore).
+	ErrNoAccount = errors.New("the Linux account does not exist")
+	// ErrNotManaged means the account exists but this package did not create it, so it will not change or delete it.
+	ErrNotManaged = errors.New("the Linux account was not created by Yubeos")
 )
 
-// Account is what a passwd lookup answers, plus whether this call created it.
+// Account is what a passwd lookup answers, plus whether this call created it. Groups are the supplementary group names
+// (the primary group is not listed).
 type Account struct {
-	Name    string
-	UID     int
-	GID     int
-	Home    string
-	Created bool
+	Name         string
+	UID          int
+	GID          int
+	Home         string
+	Groups       []string // supplementary group names
+	PrimaryGroup string   // the group with GID above
+	Created      bool
 }
 
 // Lookup resolves an account by name. Tests replace it through Options.
@@ -54,10 +62,12 @@ type Lookup func(name string) (Account, bool)
 
 // Options are the per-caller choices; everything else is fixed so the two entry points cannot drift apart again.
 type Options struct {
-	Groups   []string      // supplementary groups: the Yubeos group the account's role needs
-	HomeBase string        // default HomeRoot; the tests point it at a temporary directory
-	Lookup   Lookup        // default LookupAccount
-	Timeout  time.Duration // how long useradd may run, default 60s
+	Groups     []string // supplementary groups for Create: the Yubeos group the account's role needs
+	AdminGroup string   // the two Yubeos groups SetRole keeps apart
+	UserGroup  string
+	HomeBase   string        // default HomeRoot; the tests point it at a temporary directory
+	Lookup     Lookup        // default LookupAccount
+	Timeout    time.Duration // how long the account tool may run, default 60s (SetRole: 30s)
 }
 
 // Create adds the account and its home directory. Running it again for an account this package created earlier (its
@@ -135,7 +145,156 @@ func LookupAccount(name string) (Account, bool) {
 	if err != nil {
 		return Account{}, false
 	}
-	return Account{Name: u.Username, UID: uid, GID: gid, Home: u.HomeDir}, true
+	a := Account{Name: u.Username, UID: uid, GID: gid, Home: u.HomeDir}
+	if g, err := user.LookupGroupId(u.Gid); err == nil {
+		a.PrimaryGroup = g.Name
+	}
+	if ids, err := u.GroupIds(); err == nil {
+		for _, id := range ids {
+			g, err := user.LookupGroupId(id)
+			if err != nil || g.Gid == u.Gid {
+				continue
+			}
+			a.Groups = append(a.Groups, g.Name)
+		}
+	}
+	return a, true
+}
+
+// List names the accounts Yubeos created: the directories under base. The base is traversable (0755) on purpose, so the
+// daemon can read it without a privileged call.
+func List(base string) ([]string, error) {
+	if base == "" {
+		base = HomeRoot
+	}
+	entries, err := os.ReadDir(base)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() && ValidName(e.Name()) {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// SetRole puts the account in the Yubeos group its role needs and takes it out of the other one, keeping every other
+// supplementary group. It is what `usermod` does by hand, in the same service that owns account creation, and it only
+// runs the command when the set actually changes (so a retry is free).
+func SetRole(ctx context.Context, name string, admin bool, opts Options) error {
+	if !ValidName(name) {
+		return fmt.Errorf("%w: %q", ErrInvalidName, name)
+	}
+	lookup := opts.Lookup
+	if lookup == nil {
+		lookup = LookupAccount
+	}
+	acct, ok := lookup(name)
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrNoAccount, name)
+	}
+	target := opts.UserGroup
+	if admin {
+		target = opts.AdminGroup
+	}
+	// Collect the groups to keep: everything that is not one of the two Yubeos groups, then the one the role needs.
+	keep := make([]string, 0, len(acct.Groups)+1)
+	hasTarget := false
+	for _, g := range acct.Groups {
+		if g == target {
+			hasTarget = true
+			keep = append(keep, g)
+			continue
+		}
+		if g == opts.AdminGroup || g == opts.UserGroup {
+			continue
+		}
+		keep = append(keep, g)
+	}
+	if !hasTarget && acct.PrimaryGroup != target {
+		keep = append(keep, target)
+	}
+	if sameSet(keep, acct.Groups) {
+		return nil
+	}
+	sort.Strings(keep)
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	// No -a: the list replaces the supplementary groups, which is the point (the other Yubeos group must go).
+	cmd := exec.CommandContext(cctx, "usermod", "--groups", strings.Join(keep, ","), name)
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("usermod failed: %s", clip(out.String()))
+	}
+	return nil
+}
+
+func sameSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	set := make(map[string]bool, len(a))
+	for _, s := range a {
+		set[s] = true
+	}
+	for _, s := range b {
+		if !set[s] {
+			return false
+		}
+	}
+	return true
+}
+
+// Remove deletes an account this package created and its home directory. It refuses every account whose home is not
+// the managed one, so a mapping to an account somebody made by hand cannot turn into a `userdel` of that account.
+func Remove(ctx context.Context, name string, opts Options) error {
+	if !ValidName(name) {
+		return fmt.Errorf("%w: %q", ErrInvalidName, name)
+	}
+	base := opts.HomeBase
+	if base == "" {
+		base = HomeRoot
+	}
+	lookup := opts.Lookup
+	if lookup == nil {
+		lookup = LookupAccount
+	}
+	acct, ok := lookup(name)
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrNoAccount, name)
+	}
+	if filepath.Clean(acct.Home) != filepath.Join(base, name) {
+		return fmt.Errorf("%w: %q", ErrNotManaged, name)
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	// No --remove: userdel -r also deletes the mail spool and can fail on it; the home is the directory checked above,
+	// so it is removed here, under the managed base only.
+	cmd := exec.CommandContext(cctx, "userdel", name)
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("userdel failed: %s", clip(out.String()))
+	}
+	if err := os.RemoveAll(filepath.Join(base, name)); err != nil {
+		return fmt.Errorf("the account was deleted but its home directory was not: %w", err)
+	}
+	return nil
 }
 
 // ensureHome creates the account's home directory with the ownership it needs. The base stays 0755 (a home has to be

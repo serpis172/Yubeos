@@ -18,9 +18,11 @@ RuntimeDirectoryMode=0755
 StateDirectory=yubeos-userd
 StateDirectoryMode=0755
 
-# This service exists so yubeos-priv does not have to be allowed to write /etc: it creates Linux accounts and nothing
-# else (one allow-listed method, users.create, with a fixed argv). The capability set is what `useradd` needs; the
-# AppArmor profile narrows the writable part of /etc back to the account databases.
+# This service exists so yubeos-priv does not have to be allowed to write /etc: it manages Linux accounts and nothing
+# else — three allow-listed methods (users.create, users.setrole, users.remove), each with a fixed argv, plus the
+# liveness probe. The capability set is what `useradd`/`usermod`/`userdel` need; the AppArmor profile narrows the
+# writable part of /etc back to the account databases. The Yubeos groups come from the same configuration file the
+# daemon reads (auth.adminGroup/userGroup).
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID
 AmbientCapabilities=
 NoNewPrivileges=yes

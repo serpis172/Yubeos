@@ -4,7 +4,8 @@
 # does not need to be allowed to write /etc. Creating a Linux account means running `useradd`, which writes the account
 # databases and creates its lock and backup files in /etc; this profile grants exactly that and explicitly denies the
 # well-known places where a new file in /etc turns into code execution, so even a compromised service cannot drop a
-# startup hook. It serves users.create (fixed argv) and the liveness probe `yubeosctl doctor` uses.
+# startup hook. It serves the account methods (users.create, users.setrole, users.remove, each with a fixed argv) and
+# the liveness probe `yubeosctl doctor` uses.
 #
 # Load with: apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-userd
 
@@ -25,13 +26,16 @@ profile yubeos-userd /usr/libexec/yubeos/yubeos-userd flags=(attach_disconnected
   /run/yubeos-userd/ rw,
   /run/yubeos-userd/users.sock rw,
 
-  # Home directories of the accounts created here.
+  # Home directories of the accounts created here. "w" on homes/ is what lets users.remove delete an account's
+  # directory (the profile never touches /home).
   /var/lib/yubeos-userd/ rw,
   /var/lib/yubeos-userd/homes/ rw,
   /var/lib/yubeos-userd/homes/** rwkl,
 
-  # useradd itself, and what it reads to know where accounts go.
+  # The account tools, and what they read to know where accounts go.
   /usr/sbin/useradd ix,
+  /usr/sbin/usermod ix,
+  /usr/sbin/userdel ix,
   /etc/login.defs r,
   /etc/default/useradd r,
   /etc/nsswitch.conf r,

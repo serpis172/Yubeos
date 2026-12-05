@@ -22,6 +22,9 @@ func (s *Server) registerUserRoutes(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/v1/users/{username}", s.require(RoleAdmin, s.usersUpdate, stepUp()))
 	mux.Handle("PUT /api/v1/users/{username}/password", s.require(RoleAdmin, s.usersPassword, stepUp()))
 	mux.Handle("DELETE /api/v1/users/{username}", s.require(RoleAdmin, s.usersDelete, stepUp()))
+	// A Linux account Yubeos created whose Yubeos row does not exist (the state the create form reports as
+	// linux-account-orphaned) is removed here, and only here: no Yubeos account maps it.
+	mux.Handle("DELETE /api/v1/linux-accounts/{account}", s.require(RoleAdmin, s.linuxAccountsDelete, stepUp()))
 }
 
 // accountView is an account plus the Yubeos groups it is in.
@@ -75,14 +78,32 @@ func (s *Server) usersList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := make([]accountView, 0, len(accts))
+	mapped := map[string]bool{}
 	for _, a := range accts {
 		g := groups[a.Username]
 		if g == nil {
 			g = []string{}
 		}
 		out = append(out, accountView{Account: a, Groups: g})
+		if a.LinuxUser != "" {
+			mapped[a.LinuxUser] = true
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	// Accounts Yubeos created that no row maps: an orphaned creation, which the page offers to map or remove instead of
+	// leaving it to a shell.
+	unmapped := []string{}
+	if s.opts.LinuxUsers != nil {
+		if names, err := s.opts.LinuxUsers.List(r.Context()); err != nil {
+			s.opts.Log.Warn("cannot list the Linux accounts Yubeos created", "err", err)
+		} else {
+			for _, n := range names {
+				if !mapped[n] {
+					unmapped = append(unmapped, n)
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": out, "unmappedLinux": unmapped})
 }
 
 func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
@@ -272,6 +293,18 @@ func (s *Server) usersUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditAccess(r, "user.update", target, map[string]any{"role": string(updated.Role), "enabled": updated.Enabled,
 		"linuxUser": updated.LinuxUser})
+	// The Linux identity follows the role: without this the row would say administrator while the terminal and SMB keep
+	// the ordinary group. Runs after the row is stored, so a failure here is reported and can simply be retried.
+	if req.Role != nil && updated.LinuxUser != "" && s.opts.LinuxUsers != nil {
+		if err := s.opts.LinuxUsers.SetRole(r.Context(), updated.LinuxUser, updated.Role == identity.Admin); err != nil {
+			s.opts.Log.Error("the Linux group was not aligned with the role", "reqId", RequestID(r.Context()),
+				"user", target, "err", err)
+			problem.Write(w, r, http.StatusBadGateway, "linux-group-failed",
+				"The role was saved but the Linux group was not updated",
+				"the account is now "+string(updated.Role)+" in Yubeos, but its Linux identity keeps the previous group: retry the change, or fix it with usermod. The error was: "+err.Error())
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, accountView{Account: updated, Groups: []string{}})
 }
 
@@ -394,6 +427,50 @@ func (s *Server) createLinuxAccount(w http.ResponseWriter, r *http.Request, name
 		return false
 	}
 	return true
+}
+
+// linuxAccountsDelete removes a Linux account Yubeos created and no Yubeos account maps. An account some row still uses
+// is refused: deleting it would break that account's terminal and SMB, and clearing the mapping is the deliberate step.
+func (s *Server) linuxAccountsDelete(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.accountStore(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("account")
+	if !identity.ValidLinuxName(name) {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid Linux account", "the Linux account name is not valid")
+		return
+	}
+	if s.opts.LinuxUsers == nil {
+		problem.Write(w, r, http.StatusServiceUnavailable, "linux-accounts-unavailable",
+			"Linux accounts cannot be managed here", "the daemon has no account service configured")
+		return
+	}
+	accts, err := st.Accounts(r.Context())
+	if err != nil {
+		s.writeAccountError(w, r, err)
+		return
+	}
+	for _, a := range accts {
+		if a.LinuxUser == name {
+			problem.Write(w, r, http.StatusConflict, "linux-account-in-use", "This Linux account is mapped",
+				"the Yubeos account "+a.Username+" runs as it: clear that mapping first")
+			return
+		}
+	}
+	if err := s.opts.LinuxUsers.Remove(r.Context(), name); err != nil {
+		if errors.Is(err, identity.ErrInvalid) {
+			problem.Write(w, r, http.StatusUnprocessableEntity, "linux-account-refused",
+				"The Linux account was not removed", err.Error())
+			return
+		}
+		s.opts.Log.Error("linux account removal failed", "reqId", RequestID(r.Context()), "user", name, "err", err)
+		problem.Write(w, r, http.StatusBadGateway, "linux-account-failed",
+			"The Linux account could not be removed", err.Error())
+		return
+	}
+	s.auditAccess(r, "linux_account.delete", name, nil)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // linuxAccountOrphaned answers the one failure that spans two write paths: the Linux account now exists, the Yubeos

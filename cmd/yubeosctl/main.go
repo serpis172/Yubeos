@@ -35,7 +35,7 @@ Usage:
   yubeosctl user reset <account> --2fa                    remove TOTP, passkeys and trusted devices (sign-in then requires re-enrolment)
   yubeosctl lockdown on|off|status                        block / allow ALL remote-origin requests immediately
   yubeosctl status                                        one-screen summary: version, exposure, lockdown, helper
-  yubeosctl doctor [--remote]                             check helper, configuration, file permissions (and remote-access readiness)
+  yubeosctl doctor [--remote]                             check helper, configuration, Yubeos groups, file permissions (and remote-access readiness)
   yubeosctl audit verify                                  verify the audit log hash chain
   yubeosctl dropin [--print|--check|--reload]             make files.roots writable for the service (systemd ReadWritePaths= drop-in)
   yubeosctl version
@@ -272,6 +272,20 @@ func yubeosAccountCmd(c *common, action, name string, admin, addLinux bool, out,
 		fmt.Fprintf(errw, "yubeosctl: %s is now an administrator, but the audit entry could not be written: %v\n", name, err)
 		return 1, true
 	}
+	// The Linux identity follows the role, exactly as it does when the same change is made in Settings → Access.
+	if acct.LinuxUser != "" {
+		cfg, err := c.loadConfig()
+		if err != nil {
+			fmt.Fprintln(errw, "yubeosctl:", err)
+			return 1, true
+		}
+		if err := linuxacct.SetRole(ctx, acct.LinuxUser, true, linuxacct.Options{AdminGroup: cfg.Auth.AdminGroup, UserGroup: cfg.Auth.UserGroup}); err != nil {
+			fmt.Fprintf(errw, "yubeosctl: %s is now an administrator, but its Linux account %s kept the ordinary group: %v\n", name, acct.LinuxUser, err)
+			fmt.Fprintf(errw, "  Retry the command, or fix it with: sudo usermod -aG %s %s\n", cfg.Auth.AdminGroup, acct.LinuxUser)
+			return 1, true
+		}
+		fmt.Fprintf(out, "Its Linux account %s is now in group %s.\n", acct.LinuxUser, cfg.Auth.AdminGroup)
+	}
 	fmt.Fprintf(out, "%s is now a Yubeos administrator: the role was updated in %s.\n", name, path)
 	fmt.Fprintln(out, "  Its password stays in Yubeos: manage it in Settings → Access → Yubeos accounts.")
 	fmt.Fprintln(out, "  No setup link was created and no Linux password was touched.")
@@ -416,6 +430,20 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	permCheck("daemon database", filepath.Join(c.stateDir, "yubeos.db"), 0o600)
 
 	if err == nil {
+		// yubeos-userd reads the same auth.adminGroup/userGroup from this configuration: if either group is missing on
+		// the machine, creating a Linux account from Settings → Access fails with the service's own error.
+		missing := []string{}
+		for _, g := range []string{cfg.Auth.AdminGroup, cfg.Auth.UserGroup} {
+			if !linuxGroupExists(g) {
+				missing = append(missing, g)
+			}
+		}
+		switch len(missing) {
+		case 0:
+			add("ok", "groups", fmt.Sprintf("%s and %s exist (yubeos-userd creates accounts in them)", cfg.Auth.AdminGroup, cfg.Auth.UserGroup))
+		default:
+			add("fail", "groups", fmt.Sprintf("the Yubeos group(s) %s do not exist on this machine: creating a Linux account from Settings → Access would fail; create them or fix auth.adminGroup/userGroup", quoteList(missing)))
+		}
 		checks = append(checks, rootsWritableCheck(cfg.Files.RootPaths(), filepath.Join(*dropinDir, sysdunit.DropInName)))
 		if open := rootsWithoutGroups(cfg.Files); len(open) > 0 {
 			add("warn", "files.isolation", fmt.Sprintf("%s has no groups: every account with a mapped Linux identity can read and write it (accounts that live only in Yubeos need a rule); add groups to files.roots to isolate it", strings.Join(open, ", ")))

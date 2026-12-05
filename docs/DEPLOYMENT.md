@@ -27,7 +27,7 @@ Packages `Depends:` on `zfsutils-linux`, `smartmontools`, `samba`, `nfs-kernel-s
 | Unit / file | Runs as | Purpose |
 |---|---|---|
 | `yubeos-priv.service` | root, reduced capability set (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_FOWNER`, `CAP_KILL`, …), no network | credential store + typed privileged RPC on `/run/yubeos/priv.sock` (`0660 root:yubeos`) |
-| `yubeos-userd.service` | root, `CAP_CHOWN`/`CAP_DAC_*`/`CAP_FOWNER`/`CAP_FSETID`/`CAP_SETUID`/`CAP_SETGID`, no network, `/etc` writable **only** in its namespace | the account service: one method, `users.create`, which runs `useradd` for an account created in Settings → Access (`/run/yubeos-userd/users.sock`, `0660 root:yubeos`) |
+| `yubeos-userd.service` | root, `CAP_CHOWN`/`CAP_DAC_*`/`CAP_FOWNER`/`CAP_FSETID`/`CAP_SETUID`/`CAP_SETGID`, no network, `/etc` writable **only** in its namespace | the account service: `users.create`, `users.setrole` and `users.remove`, which run `useradd`/`usermod`/`userdel` for the accounts created in Settings → Access (`/run/yubeos-userd/users.sock`, `0660 root:yubeos`); it reads `auth.adminGroup`/`userGroup` from the configuration file |
 | `yubeosd.service` | `yubeos` (system user, nologin), `CAP_NET_BIND_SERVICE` only | HTTPS API and web UI |
 | `sysusers.d/yubeos.conf` | — | creates user `yubeos` and groups `yubeos-admin`, `yubeos-user` |
 | `fail2ban/{filter.d/yubeos.conf,jail.d/yubeos.local}` | — | bans addresses that repeatedly fail logins (log line `yubeos-auth fail user=… ip=… reason=…`) |

@@ -1856,6 +1856,38 @@ paths:
         '422':
           $ref: '#/components/responses/Problem'
 
+  /linux-accounts/{account}:
+    delete:
+      operationId: deleteLinuxAccount
+      tags:
+      - access
+      summary: Remove a Linux account Yubeos created that no account maps
+      parameters:
+      - name: account
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Account and its home directory removed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A Yubeos account maps it (linux-account-in-use)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+
   /shares:
     get:
       operationId: listShares
@@ -3569,6 +3601,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Account'
+        unmappedLinux:
+          type: array
+          items:
+            type: string
+          description: Linux accounts Yubeos created that no Yubeos account maps (the state left by a save that failed after the account was created); map one by naming it in `linuxUser`, or remove it with DELETE /linux-accounts/{account}.
     AccountInput:
       type: object
       required:
@@ -3603,7 +3640,7 @@ components:
           type: string
         createLinux:
           type: boolean
-          description: Create the Linux account this Yubeos account lacks and map it; `409` when it already has one.
+          description: Create the Linux account this Yubeos account lacks and map it; `409` when it already has one. A role change on a mapped account also moves its Linux group; if that step fails the answer is `502 linux-group-failed` and the role is already stored.
     PasswordInput:
       type: object
       required:

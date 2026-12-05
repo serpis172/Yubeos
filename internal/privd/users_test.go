@@ -144,6 +144,70 @@ func TestCreateLinuxAccountIsIdempotentForAccountsItCreated(t *testing.T) {
 	}
 }
 
+func setRoleOf(t *testing.T, name string, admin bool) (any, error) {
+	t.Helper()
+	raw, err := json.Marshal(setRoleInput{User: name, Admin: admin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return usersSetRole(context.Background(), testUserOptions, raw)
+}
+
+func removeLinuxAccount(t *testing.T, name string) (any, error) {
+	t.Helper()
+	raw, err := json.Marshal(createLinuxInput{User: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return usersRemove(context.Background(), testUserOptions, raw)
+}
+
+// A promotion from the page goes through the same `usermod` the console would run, and the service refuses to touch
+// accounts that are not ordinary user accounts.
+func TestSetRoleMovesTheMappedAccountBetweenTheYubeosGroups(t *testing.T) {
+	stubLinuxUsers(t, "")
+	log := fakeBin(t, "usermod", "exit 0")
+	if _, err := setRoleOf(t, "ours", true); err != nil {
+		t.Fatalf("set role: %v", err)
+	}
+	args, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(args); !strings.Contains(got, "--groups yubeos-admin") || !strings.Contains(got, "ours") {
+		t.Fatalf("usermod args = %q", got)
+	}
+	for _, name := range []string{"root", "yubeosd", "alice", "-x"} {
+		if _, err := setRoleOf(t, name, false); err == nil {
+			t.Errorf("%q must be refused", name)
+		}
+	}
+}
+
+func TestRemoveDeletesOnlyTheAccountsThisServiceCreated(t *testing.T) {
+	stubLinuxUsers(t, "")
+	log := fakeBin(t, "userdel", "exit 0")
+	if _, err := removeLinuxAccount(t, "ours"); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+	if args, err := os.ReadFile(log); err != nil || !strings.Contains(string(args), "ours") {
+		t.Fatalf("userdel args = %q err=%v", args, err)
+	}
+	for name, why := range map[string]string{"taken": "made by hand", "alice": "no such account", "root": "reserved", "-x": "invalid"} {
+		if _, err := removeLinuxAccount(t, name); err == nil {
+			t.Errorf("%q (%s) must be refused", name, why)
+		} else {
+			var pe *priv.Error
+			if !errors.As(err, &pe) || pe.Code != priv.CodeInvalidParams {
+				t.Errorf("%q = %v, want invalid-params", name, err)
+			}
+		}
+	}
+	if b, err := os.ReadFile(log); err == nil && strings.Count(string(b), "ARGS:") != 1 {
+		t.Fatalf("userdel ran for an account it must not touch: %s", b)
+	}
+}
+
 func TestCreateLinuxAccountReportsUseraddFailures(t *testing.T) {
 	stubLinuxUsers(t, "")
 	fakeBin(t, "useradd", "echo 'useradd: group yubeos-user does not exist' >&2; exit 1")

@@ -354,10 +354,13 @@ export const setAccessTags = (subjectKind: "user" | "group", subject: string, ta
 
 // ---- Yubeos accounts (docs/AUTHENTICATION.md §9) ----------------------------------------------------------------
 export type Account = components["schemas"]["Account"];
+export type AccountList = components["schemas"]["AccountList"];
 export type AccountInput = components["schemas"]["AccountInput"];
 export type AccountPatch = components["schemas"]["AccountPatch"];
 
-export const listUsers = (signal?: AbortSignal) => api<{ items: Account[] }>("/users", { signal });
+export const listUsers = (signal?: AbortSignal) => api<AccountList>("/users", { signal });
+export const deleteLinuxAccount = (account: string) =>
+  api<void>(`/linux-accounts/${encodeURIComponent(account)}`, { method: "DELETE" });
 export const createUser = (input: AccountInput) => api<Account>("/users", json(input));
 export const updateUser = (username: string, patch: AccountPatch) =>
   api<Account>(`/users/${encodeURIComponent(username)}`, { ...json(patch), method: "PATCH" });

@@ -1910,6 +1910,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/linux-accounts/{account}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a Linux account Yubeos created that no account maps */
+        delete: operations["deleteLinuxAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares": {
         parameters: {
             query?: never;
@@ -2608,6 +2625,8 @@ export interface components {
         };
         AccountList: {
             items: components["schemas"]["Account"][];
+            /** @description Linux accounts Yubeos created that no Yubeos account maps (the state left by a save that failed after the account was created); map one by naming it in `linuxUser`, or remove it with DELETE /linux-accounts/{account}. */
+            unmappedLinux?: string[];
         };
         AccountInput: {
             username: string;
@@ -2615,7 +2634,7 @@ export interface components {
             /** @enum {string} */
             role?: "admin" | "user";
             linuxUser?: string;
-            /** @description Create a Linux account named like the Yubeos account (yubeos-userd) and map it. Mutually exclusive with `linuxUser`; a refusal from the account service is `422`. */
+            /** @description Create a Linux account named like the Yubeos account (yubeos-userd) and map it. Mutually exclusive with `linuxUser`; a refusal from the account service is `422`. If the account is created but storing the Yubeos account fails, the answer is `500 linux-account-orphaned` and submitting again reuses the account. */
             createLinux?: boolean;
         };
         AccountPatch: {
@@ -2623,7 +2642,7 @@ export interface components {
             role?: "admin" | "user";
             enabled?: boolean;
             linuxUser?: string;
-            /** @description Create the Linux account this Yubeos account lacks and map it; `409` when it already has one. */
+            /** @description Create the Linux account this Yubeos account lacks and map it; `409` when it already has one. A role change on a mapped account also moves its Linux group; if that step fails the answer is `502 linux-group-failed` and the role is already stored. */
             createLinux?: boolean;
         };
         PasswordInput: {
@@ -4147,6 +4166,40 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+        };
+    };
+    deleteLinuxAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Account and its home directory removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            /** @description A Yubeos account maps it (linux-account-in-use) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
     listShares: {

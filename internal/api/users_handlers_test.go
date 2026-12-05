@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,16 +20,37 @@ import (
 
 // fakeLinuxUsers stands in for yubeos-userd: it records what the page asked for and answers with a fixed error.
 type fakeLinuxUsers struct {
-	calls []string
-	admin []bool
-	err   error
+	calls     []string
+	admin     []bool
+	roles     []string
+	removed   []string
+	created   []string
+	err       error
+	roleErr   error
+	removeErr error
+	listErr   error
 }
 
 func (f *fakeLinuxUsers) Create(_ context.Context, user string, admin bool) error {
 	f.calls = append(f.calls, user)
 	f.admin = append(f.admin, admin)
+	if f.err == nil {
+		f.created = append(f.created, user)
+	}
 	return f.err
 }
+
+func (f *fakeLinuxUsers) SetRole(_ context.Context, user string, admin bool) error {
+	f.roles = append(f.roles, fmt.Sprintf("%s:%v", user, admin))
+	return f.roleErr
+}
+
+func (f *fakeLinuxUsers) Remove(_ context.Context, user string) error {
+	f.removed = append(f.removed, user)
+	return f.removeErr
+}
+
+func (f *fakeLinuxUsers) List(context.Context) ([]string, error) { return f.created, f.listErr }
 
 // failingStore fails the next PutAccount, to reach the one state that spans two writes: the Linux account exists and
 // the Yubeos row does not.
@@ -171,6 +193,119 @@ func TestCreateLinuxAccountFromTheAccessPage(t *testing.T) {
 	// A daemon without the account service answers 503 instead of pretending.
 	s.opts.LinuxUsers = nil
 	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "rosalina", "password": "rosalina-long-pw", "createLinux": true}, ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no service: %d %s", w.Code, w.Body)
+	}
+}
+
+// A Linux account Yubeos created without a row (the orphaned creation) is listed on the page, can be mapped by naming it
+// on a Yubeos account, and can be removed — but not while a row still maps it. A role change keeps the Linux group in
+// step, and a failure there is reported instead of pretending the account is fully changed.
+func TestUnmappedLinuxAccountsAndRoleGroup(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "yubeos.db"), db.Migrations(), quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	store := identity.SQLStore{DB: database.DB}
+	for _, a := range []identity.Account{
+		{Username: "alice", Role: identity.User, Enabled: true, Source: identity.SourceYubeos, LinuxUser: "alice"},
+		{Username: "bob", Role: identity.User, Enabled: true, Source: identity.SourceYubeos},
+		{Username: "zoe", Role: identity.Admin, Enabled: true, Source: identity.SourceYubeos},
+	} {
+		if _, err := store.PutAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linux := &fakeLinuxUsers{created: []string{"alice", "bob", "carol"}}
+	s := &Server{opts: Options{Accounts: store, LinuxUsers: linux, Log: quietLogger()}}
+
+	call := func(method, target string, body any) *httptest.ResponseRecorder {
+		var buf io.Reader
+		if body != nil {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			buf = bytes.NewReader(b)
+		}
+		r := httptest.NewRequest(method, target, buf)
+		r.Header.Set("Content-Type", "application/json")
+		r = r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: "owner", Role: RoleAdmin}))
+		last := target[strings.LastIndex(target, "/")+1:]
+		w := httptest.NewRecorder()
+		switch {
+		case method == http.MethodGet:
+			s.usersList(w, r)
+		case method == http.MethodPatch:
+			r.SetPathValue("username", last)
+			s.usersUpdate(w, r)
+		default:
+			r.SetPathValue("account", last)
+			s.linuxAccountsDelete(w, r)
+		}
+		return w
+	}
+
+	w := call(http.MethodGet, "/api/v1/users", nil)
+	var list struct {
+		Items         []accountView `json:"items"`
+		UnmappedLinux []string      `json:"unmappedLinux"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	// "bob" exists as a Yubeos account without a mapping and as a Linux account: the row alone cannot tell, so it is
+	// listed as an account the administrator can map or remove.
+	if strings.Join(list.UnmappedLinux, ",") != "bob,carol" {
+		t.Fatalf("unmapped = %v", list.UnmappedLinux)
+	}
+
+	// A mapped account is not removed: the terminal and SMB would lose their identity.
+	if w := call(http.MethodDelete, "/api/v1/linux-accounts/alice", nil); w.Code != http.StatusConflict {
+		t.Fatalf("mapped delete: %d %s", w.Code, w.Body)
+	}
+	if len(linux.removed) != 0 {
+		t.Fatalf("removed = %v, want nothing", linux.removed)
+	}
+	// The page maps an orphan by naming it on a Yubeos account: the ordinary PATCH, no new route. The handler checks
+	// that the named account exists on the machine, and in a test only the process's own account is guaranteed to.
+	me, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodPatch, "/api/v1/users/bob", map[string]any{"linuxUser": me.Username}); w.Code != http.StatusOK {
+		t.Fatalf("map: %d %s", w.Code, w.Body)
+	}
+	if w := call(http.MethodDelete, "/api/v1/linux-accounts/carol", nil); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if len(linux.removed) != 1 || linux.removed[0] != "carol" {
+		t.Fatalf("removed = %v", linux.removed)
+	}
+	linux.removeErr = fmt.Errorf("%w: not created by Yubeos", identity.ErrInvalid)
+	if w := call(http.MethodDelete, "/api/v1/linux-accounts/carol", nil); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("refused delete: %d %s", w.Code, w.Body)
+	}
+	linux.removeErr = nil
+
+	// A role change moves the Linux identity with it; a failure there says the row changed and the group did not.
+	if w := call(http.MethodPatch, "/api/v1/users/alice", map[string]any{"role": "admin"}); w.Code != http.StatusOK {
+		t.Fatalf("promote: %d %s", w.Code, w.Body)
+	}
+	if len(linux.roles) != 1 || linux.roles[0] != "alice:true" {
+		t.Fatalf("roles = %v", linux.roles)
+	}
+	linux.roleErr = errors.New("usermod failed")
+	if w := call(http.MethodPatch, "/api/v1/users/alice", map[string]any{"role": "user"}); w.Code != http.StatusBadGateway ||
+		!strings.Contains(w.Body.String(), "linux-group-failed") {
+		t.Fatalf("group failure: %d %s", w.Code, w.Body)
+	}
+	linux.roleErr = nil
+
+	// Nothing to manage without the account service.
+	s.opts.LinuxUsers = nil
+	if w := call(http.MethodDelete, "/api/v1/linux-accounts/carol", nil); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no service: %d %s", w.Code, w.Body)
 	}
 }

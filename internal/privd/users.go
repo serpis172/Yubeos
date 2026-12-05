@@ -34,7 +34,8 @@ var reservedUsers = map[string]bool{"root": true, "nobody": true, "nogroup": tru
 // so the role the page chose decides it. Flags of yubeos-userd, which does not read the daemon configuration.
 type UserOptions struct{ AdminGroup, UserGroup string }
 
-// RegisterUsers adds the account-creation method. Only yubeos-userd registers it.
+// RegisterUsers adds the account methods. Only yubeos-userd registers them: creating the account, moving it between the
+// two Yubeos groups when its role changes, and deleting an account Yubeos itself created.
 func RegisterUsers(s *Server, opts UserOptions) {
 	if opts.AdminGroup == "" {
 		opts.AdminGroup = "yubeos-admin"
@@ -42,9 +43,12 @@ func RegisterUsers(s *Server, opts UserOptions) {
 	if opts.UserGroup == "" {
 		opts.UserGroup = "yubeos-user"
 	}
-	s.Register(Method{Name: "users.create", Class: Mutate, Handle: func(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error) {
-		return usersCreate(ctx, opts, raw)
-	}})
+	handle := func(fn func(context.Context, UserOptions, json.RawMessage) (any, error)) func(context.Context, priv.Meta, json.RawMessage) (any, error) {
+		return func(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error) { return fn(ctx, opts, raw) }
+	}
+	s.Register(Method{Name: "users.create", Class: Mutate, Handle: handle(usersCreate)})
+	s.Register(Method{Name: "users.setrole", Class: Mutate, Handle: handle(usersSetRole)})
+	s.Register(Method{Name: "users.remove", Class: Mutate, Handle: handle(usersRemove)})
 }
 
 type createLinuxInput struct {
@@ -89,11 +93,71 @@ func usersCreate(ctx context.Context, opts UserOptions, raw json.RawMessage) (an
 	}{in.User, acct.UID, acct.Home}, nil
 }
 
+type setRoleInput struct {
+	User  string `json:"user"`
+	Admin bool   `json:"admin"`
+}
+
+// usersSetRole moves a mapped account between the two Yubeos groups when its role changes in Settings → Access. Without
+// it the row would say administrator while the Linux identity stayed in the ordinary group, which is what the terminal
+// and SMB see.
+func usersSetRole(ctx context.Context, opts UserOptions, raw json.RawMessage) (any, error) {
+	in, err := Decode[setRoleInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	if !linuxacct.ValidName(in.User) {
+		return nil, priv.Errorf(priv.CodeInvalidParams, "invalid user name")
+	}
+	if reservedUsers[in.User] || strings.HasPrefix(in.User, "yubeos") {
+		return nil, priv.Errorf(priv.CodeInvalidParams, "%q is reserved for Yubeos itself", in.User)
+	}
+	err = linuxacct.SetRole(ctx, in.User, in.Admin, linuxacct.Options{
+		AdminGroup: opts.AdminGroup, UserGroup: opts.UserGroup, HomeBase: homeRoot, Lookup: linuxAccount,
+	})
+	switch {
+	case err == nil:
+		return map[string]bool{"ok": true}, nil
+	case errors.Is(err, linuxacct.ErrInvalidName):
+		return nil, priv.Errorf(priv.CodeInvalidParams, "invalid user name")
+	case errors.Is(err, linuxacct.ErrNoAccount):
+		return nil, priv.Errorf(priv.CodeInvalidParams, "%q has no Linux account", in.User)
+	default:
+		return nil, priv.Errorf(priv.CodeUnavailable, "%v", err)
+	}
+}
+
+// usersRemove deletes an account Yubeos created, with its home. It deliberately refuses accounts whose home is not the
+// managed one: this method exists to undo an orphaned creation, not to delete accounts the machine's own administrator
+// made.
+func usersRemove(ctx context.Context, opts UserOptions, raw json.RawMessage) (any, error) {
+	in, err := Decode[createLinuxInput](raw)
+	if err != nil {
+		return nil, err
+	}
+	if !linuxacct.ValidName(in.User) {
+		return nil, priv.Errorf(priv.CodeInvalidParams, "invalid user name")
+	}
+	err = linuxacct.Remove(ctx, in.User, linuxacct.Options{HomeBase: homeRoot, Lookup: linuxAccount})
+	switch {
+	case err == nil:
+		return map[string]bool{"ok": true}, nil
+	case errors.Is(err, linuxacct.ErrInvalidName):
+		return nil, priv.Errorf(priv.CodeInvalidParams, "invalid user name")
+	case errors.Is(err, linuxacct.ErrNoAccount):
+		return nil, priv.Errorf(priv.CodeInvalidParams, "there is no Linux account %q", in.User)
+	case errors.Is(err, linuxacct.ErrNotManaged):
+		return nil, priv.Errorf(priv.CodeInvalidParams, "%q was not created by Yubeos: remove it with `userdel` if it is not needed", in.User)
+	default:
+		return nil, priv.Errorf(priv.CodeUnavailable, "%v", err)
+	}
+}
+
 // linuxAccount adapts the helper's passwd lookup (which also knows the shell and the groups) to the shared creator.
 func linuxAccount(name string) (linuxacct.Account, bool) {
 	a, err := lookupLinuxUser(name)
 	if err != nil || a == nil {
 		return linuxacct.Account{}, false
 	}
-	return linuxacct.Account{Name: a.name, UID: a.uid, GID: a.gid, Home: a.home}, true
+	return linuxacct.Account{Name: a.name, UID: a.uid, GID: a.gid, Home: a.home, Groups: a.groupNames()}, true
 }
