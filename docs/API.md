@@ -112,8 +112,8 @@ Every operation runs with the daemon's own account (`yubeos`), not the signed-in
 | DELETE | `/access/rules/{id}` | removes one rule |
 | PUT | `/access/modules` | `{subjectKind, subject, denied[]}`: panels the account or group may not use (`dashboard`, `files`, `disks`, `sharing`, `terminal`, `vms`, `addons`, `repopapers`, `security`, `access`) |
 | PUT | `/access/tags` | `{subjectKind, subject, tags[]}`: free-form labels; `noVm`, `noTerminal`, … are shorthands for a denial, `noPool<name>` hides a storage pool |
-| GET · POST | `/users` | accounts with role, source, Linux mapping and groups · create `{username, password, role?, linuxUser?}` → `201` |
-| PATCH · DELETE | `/users/{username}` | `{role?, enabled?, linuxUser?}` · delete the account and its rows (`409` on self and on the last administrator) |
+| GET · POST | `/users` | accounts with role, source, Linux mapping and groups · create `{username, password, role?, linuxUser?, createLinux?}` → `201` (`createLinux` creates the Linux account through `yubeos-userd`, `422` when it is refused, `503` when the service is not configured) |
+| PATCH · DELETE | `/users/{username}` | `{role?, enabled?, linuxUser?, createLinux?}` · delete the account and its rows (`409` on self, on the last administrator and on `createLinux` for an account that already has one) |
 | PUT | `/users/{username}/password` | `{password}` → `204`; only for Yubeos-owned passwords (`409 os-managed-account` otherwise) |
 
 Every route requires the administrator role and a recent step-up. `level` is `view` (names only), `read` (download, preview, ZIP) or `write` (upload, rename, delete). A rule covers its folder and everything below it; the highest matching rule wins, and a root that has rules is decided by them alone. See [access](modules/access.md).

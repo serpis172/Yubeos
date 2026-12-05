@@ -50,7 +50,7 @@ jobs:
       - name: build binaries (web UI not needed for the API smoke test)
         run: |
           mkdir -p dist
-          CGO_ENABLED=0 go build -trimpath -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeosctl
+          CGO_ENABLED=0 go build -trimpath -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeos-userd ./cmd/yubeosctl
       - name: auth smoke test (real helper as root, daemon unprivileged, real users)
         run: sudo -E bash test/e2e/auth-smoke.sh dist
 

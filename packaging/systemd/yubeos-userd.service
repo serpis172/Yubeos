@@ -1,0 +1,56 @@
+[Unit]
+Description=Yubeos account service (creates the Linux accounts behind Yubeos accounts)
+Documentation=https://github.com/serpis172/Yubeos/blob/main/docs/modules/access.md
+After=local-fs.target
+Before=yubeos-priv.service yubeosd.service
+
+[Service]
+Type=simple
+User=root
+ExecStart=/usr/libexec/yubeos/yubeos-userd --daemon-user yubeos --socket /run/yubeos-userd/users.sock
+Restart=on-failure
+RestartSec=2
+
+# /run/yubeos-userd is traversable so the daemon can reach the socket; the socket itself is 0660 root:yubeos.
+# The state directory holds the home directories of the accounts created here (0755 root:root, per-user 0700).
+RuntimeDirectory=yubeos-userd
+RuntimeDirectoryMode=0755
+StateDirectory=yubeos-userd
+StateDirectoryMode=0755
+
+# This service exists so yubeos-priv does not have to be allowed to write /etc: it creates Linux accounts and nothing
+# else (one allow-listed method, users.create, with a fixed argv). The capability set is what `useradd` needs; the
+# AppArmor profile narrows the writable part of /etc back to the account databases.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_SETUID CAP_SETGID
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+SystemCallFilter=@system-service
+SystemCallFilter=~@clock @debug @module @raw-io @reboot @swap @obsolete
+SystemCallErrorNumber=EPERM
+
+# useradd rewrites /etc/passwd, /etc/group, /etc/shadow, /etc/gshadow and the subuid ranges, and creates its lock and
+# "-" backup entries in /etc, so /etc has to be writable in this namespace. ProtectHome stays on: /home is an empty
+# tmpfs here, which is why the accounts created here get a home under the state directory instead.
+ReadWritePaths=/etc /var/lib/yubeos-userd
+
+[Install]
+WantedBy=multi-user.target

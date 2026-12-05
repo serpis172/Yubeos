@@ -40,7 +40,7 @@ function AccessInner() {
   const [modSubject, setModSubject] = useState("");
   const [denied, setDenied] = useState<string[]>([]);
   const [tagText, setTagText] = useState("");
-  const [newUser, setNewUser] = useState({ username: "", password: "", role: "user", linuxUser: "" });
+  const [newUser, setNewUser] = useState({ username: "", password: "", role: "user", linuxUser: "", createLinux: false });
   const [pwTarget, setPwTarget] = useState("");
   const [pwValue, setPwValue] = useState("");
   const [error, setError] = useState("");
@@ -150,8 +150,9 @@ function AccessInner() {
     if (!newUser.username || !newUser.password) return;
     void actUser(async () => {
       await createUser({ username: newUser.username, password: newUser.password,
-        role: newUser.role as "admin" | "user", linuxUser: newUser.linuxUser || undefined });
-      setNewUser({ username: "", password: "", role: "user", linuxUser: "" });
+        role: newUser.role as "admin" | "user", linuxUser: newUser.linuxUser || undefined,
+        createLinux: newUser.createLinux || undefined });
+      setNewUser({ username: "", password: "", role: "user", linuxUser: "", createLinux: false });
     });
   };
 
@@ -320,13 +321,19 @@ function AccessInner() {
                 </select>
               </label>
               <label>{t("access.linuxUser")}
-                <input value={newUser.linuxUser} spellCheck={false} placeholder="(optional)"
+                <input value={newUser.linuxUser} spellCheck={false} placeholder="(optional)" disabled={newUser.createLinux}
                   onChange={(e) => setNewUser({ ...newUser, linuxUser: e.target.value })} />
+              </label>
+              <label className={styles.pill}>
+                <input type="checkbox" checked={newUser.createLinux}
+                  onChange={(e) => setNewUser({ ...newUser, createLinux: e.target.checked, linuxUser: e.target.checked ? "" : newUser.linuxUser })} />
+                {" "}{t("access.createLinux")}
               </label>
               <button className={styles.button} disabled={busy || !newUser.username || !newUser.password} onClick={createAccount}>
                 {t("access.createAccount")}
               </button>
             </div>
+            <p className={styles.muted}>{t("access.createLinuxHint")}</p>
             <ul className={styles.list}>
               {(accounts.data?.items ?? []).map((a) => (
                 <li key={a.username} className={styles.item}>
@@ -353,6 +360,12 @@ function AccessInner() {
                   {a.source === "yubeos" && (
                     <button className={styles.link} disabled={busy} onClick={() => setPwTarget(pwTarget === a.username ? "" : a.username)}>
                       {t("access.setPassword")}
+                    </button>
+                  )}
+                  {!a.linuxUser && (
+                    <button className={styles.link} disabled={busy}
+                      onClick={() => void actUser(() => updateUser(a.username, { createLinux: true }))}>
+                      {t("access.createLinuxAccount")}
                     </button>
                   )}
                   <button className={styles.link} disabled={busy} onClick={() => removeAccount(a.username)}>

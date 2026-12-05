@@ -23,7 +23,7 @@ web: ## build the web UI into web/dist (embedded by the Go build)
 	cd web && npm run build
 
 build: web ## static binaries into dist/
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeosctl
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeos-userd ./cmd/yubeosctl
 
 test: ## Go (race) + web unit tests
 	$(GO) test -race ./cmd/... ./internal/... ./web

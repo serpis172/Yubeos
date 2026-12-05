@@ -3586,6 +3586,9 @@ components:
           - user
         linuxUser:
           type: string
+        createLinux:
+          type: boolean
+          description: Create a Linux account named like the Yubeos account (yubeos-userd) and map it. Mutually exclusive with `linuxUser`; a refusal from the account service is `422`.
     AccountPatch:
       type: object
       properties:
@@ -3598,6 +3601,9 @@ components:
           type: boolean
         linuxUser:
           type: string
+        createLinux:
+          type: boolean
+          description: Create the Linux account this Yubeos account lacks and map it; `409` when it already has one.
     PasswordInput:
       type: object
       required:

@@ -56,6 +56,7 @@ func run(args []string, environ []string) int {
 		listen     = fs.String("listen", "", "override server.listen")
 		stateDir   = fs.String("state-dir", "", "state directory (default /var/lib/yubeos; demo: user cache dir)")
 		privSocket = fs.String("priv-socket", "/run/yubeos/priv.sock", "yubeos-priv socket (not used in --demo)")
+		usersSock  = fs.String("users-socket", "/run/yubeos-userd/users.sock", "yubeos-userd socket: Linux account creation (not used in --demo)")
 		noTLS      = fs.Bool("no-tls", false, "serve plain HTTP (only with --demo, e.g. behind the Vite dev proxy)")
 		logLevel   = fs.String("log-level", "", "override logging.level")
 		showVer    = fs.Bool("version", false, "print version and exit")
@@ -270,8 +271,16 @@ func run(args []string, environ []string) int {
 	addonMgr := &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
 	addonCatalog := &addons.CatalogClient{DB: database.DB}
 
+	// Linux accounts are created by yubeos-userd (its own root service: useradd writes /etc, which yubeos-priv is not
+	// allowed to do); --demo records the call locally so the page's flow can be tried without root.
+	var linuxUsers identity.LinuxUsers = &identity.MemoryLinuxUsers{}
+	if !*demo {
+		linuxUsers = identity.PrivLinuxUsers{Caller: priv.NewClient(*usersSock)}
+	}
+
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
-		Metrics: store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
+		LinuxUsers: linuxUsers,
+		Metrics:    store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,
 		VMs: vmSvc, Access: accessPolicy, Accounts: identity.SQLStore{DB: database.DB}, Audit: auditLog,
 		LockdownFile: filepath.Join(state, "lockdown")})

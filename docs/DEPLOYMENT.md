@@ -8,14 +8,15 @@ Yubeos is a **layer** installed on a stock **Ubuntu Server 24.04 LTS** (or Debia
 
 | Path | Content |
 |---|---|
-| `/usr/bin/yubeosd`, `/usr/libexec/yubeos/yubeos-priv`, `/usr/bin/yubeosctl` | binaries (static, `CGO_ENABLED=0`) |
-| `/lib/systemd/system/{yubeosd,yubeos-priv}.service` | units (there is no socket unit: the helper creates `/run/yubeos/priv.sock` itself) |
+| `/usr/bin/yubeosd`, `/usr/libexec/yubeos/yubeos-priv`, `/usr/libexec/yubeos/yubeos-userd`, `/usr/bin/yubeosctl` | binaries (static, `CGO_ENABLED=0`) |
+| `/lib/systemd/system/{yubeosd,yubeos-priv,yubeos-userd}.service` | units (there is no socket unit: each service creates its own socket) |
 | `/etc/yubeos/config.yaml` | config (conffile; never overwritten without prompt) |
 | `/var/lib/yubeos-priv/` | credential store, pepper and secret keys (root, `0700`) — **never** readable by `yubeosd` |
 | `/etc/pam.d/yubeos` | planned PAM service; `auth.mode: pam` is not implemented (TD-037), so this file is not shipped |
 | `/etc/fail2ban/filter.d/yubeos.conf`, `/etc/fail2ban/jail.d/yubeos.local` | fail2ban filter/jail on `yubeos-auth` log lines (installed if fail2ban present) |
 | `/var/lib/yubeos/` | SQLite database, TLS material, add-on compose files (`0750 yubeos`); the font store and automatic DB backups are not implemented |
-| `/run/yubeos/priv.sock` | RPC socket (`0660 root:yubeos`) |
+| `/var/lib/yubeos-userd/homes/` | home directories of the Linux accounts created from Settings → Access (`0755` base, `0700` per account; `/home` is not writable inside the unit sandboxes) |
+| `/run/yubeos/priv.sock`, `/run/yubeos-userd/users.sock` | RPC sockets (`0660 root:yubeos`) |
 | `/etc/samba/yubeos.conf`, `/etc/exports.d/yubeos.exports` | managed share fragments (created on first share) |
 | `/usr/share/yubeos/` | docs (theme presets are compiled into the web bundle; there is no catalogue public key) |
 
@@ -26,21 +27,23 @@ Packages `Depends:` on `zfsutils-linux`, `smartmontools`, `samba`, `nfs-kernel-s
 | Unit / file | Runs as | Purpose |
 |---|---|---|
 | `yubeos-priv.service` | root, reduced capability set (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_FOWNER`, `CAP_KILL`, …), no network | credential store + typed privileged RPC on `/run/yubeos/priv.sock` (`0660 root:yubeos`) |
+| `yubeos-userd.service` | root, `CAP_CHOWN`/`CAP_DAC_*`/`CAP_FOWNER`/`CAP_FSETID`/`CAP_SETUID`/`CAP_SETGID`, no network, `/etc` writable **only** in its namespace | the account service: one method, `users.create`, which runs `useradd` for an account created in Settings → Access (`/run/yubeos-userd/users.sock`, `0660 root:yubeos`) |
 | `yubeosd.service` | `yubeos` (system user, nologin), `CAP_NET_BIND_SERVICE` only | HTTPS API and web UI |
 | `sysusers.d/yubeos.conf` | — | creates user `yubeos` and groups `yubeos-admin`, `yubeos-user` |
 | `fail2ban/{filter.d/yubeos.conf,jail.d/yubeos.local}` | — | bans addresses that repeatedly fail logins (log line `yubeos-auth fail user=… ip=… reason=…`) |
 
 Sources are under `packaging/`; they have **not yet been validated with `systemd-analyze`** (TD-022) — run
-`systemd-analyze verify` and `systemd-analyze security yubeosd yubeos-priv` after installing.
+`systemd-analyze verify` and `systemd-analyze security yubeosd yubeos-priv yubeos-userd` after installing.
 
 Manual install of a build (still the supported path in the lab; `make deb` produces a package but there is no repository yet). The File Explorer can only write under `files.roots` if those paths are in `ReadWritePaths=` of `yubeosd.service` (`ProtectSystem=strict` makes everything else read-only). The `.deb` does this for you: its `postinst` runs `yubeosctl dropin`, which renders `/etc/systemd/system/yubeosd.service.d/10-yubeos-roots.conf` from `files.roots`. After changing `files.roots`, or on a manual install, run `sudo yubeosctl dropin --reload`; `sudo yubeosctl doctor` warns when the drop-in is missing or stale, and lists every root without groups (`files.isolation`), because such a root is reachable by every account with a mapped Linux identity (an account that lives only in Yubeos sees it only through an access rule), and every group named in `files.roots` that `/etc/group` does not have (`files.groups`), because a typo there hides the root from everyone until the group exists; add `groups:` (and `mode: ro` where users should not write) to `files.roots` to isolate one. Roots under `/home`, `/root` or `/run/user` cannot be made writable this way (`ProtectHome=yes` hides them): keep shared data under `/mnt` or `/srv`. Pool create/scrub/destroy do not need this: they run through `yubeos-priv` (`storage.pool.*`), which owns `/dev/zfs` (see [storage §8](modules/storage.md#8-as-built-notes-phase-5)). SMB passwords are set from the Sharing page; the package only needs `/var/lib/samba`, which is already in `ReadWritePaths=` of the helper:
 
 ```bash
 sudo systemd-sysusers packaging/sysusers.d/yubeos.conf
-sudo install -m0755 dist/yubeosd dist/yubeosctl /usr/bin/ && sudo install -D -m0755 dist/yubeos-priv /usr/libexec/yubeos/yubeos-priv
+sudo install -m0755 dist/yubeosd dist/yubeosctl /usr/bin/ && sudo install -D -m0755 dist/yubeos-priv dist/yubeos-userd /usr/libexec/yubeos/
 sudo install -m0644 packaging/systemd/*.service /etc/systemd/system/
 sudo install -D -m0644 packaging/config/config.example.yaml /etc/yubeos/config.yaml
-sudo systemctl daemon-reload && sudo systemctl enable --now yubeos-priv yubeosd
+sudo install -D -m0644 packaging/apparmor/usr.libexec.yubeos.yubeos-priv packaging/apparmor/usr.libexec.yubeos.yubeos-userd /etc/apparmor.d/
+sudo systemctl daemon-reload && sudo systemctl enable --now yubeos-userd yubeos-priv yubeosd
 sudo usermod -aG yubeos-admin <your-linux-user>
 sudo yubeosctl user add <your-linux-user> --admin        # prints the one-time setup link
 sudo yubeosctl doctor

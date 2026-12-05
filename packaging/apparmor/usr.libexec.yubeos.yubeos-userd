@@ -1,0 +1,93 @@
+# AppArmor profile for the Yubeos account service (docs/modules/access.md §6).
+#
+# yubeos-userd exists so that yubeos-priv — the helper that holds password verifiers, TOTP secrets and recovery codes —
+# does not need to be allowed to write /etc. Creating a Linux account means running `useradd`, which writes the account
+# databases and creates its lock and backup files in /etc; this profile grants exactly that and explicitly denies the
+# well-known places where a new file in /etc turns into code execution, so even a compromised service cannot drop a
+# startup hook. It serves users.create (fixed argv) and the liveness probe `yubeosctl doctor` uses.
+#
+# Load with: apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-userd
+
+#include <tunables/global>
+
+profile yubeos-userd /usr/libexec/yubeos/yubeos-userd flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  capability chown,
+  capability dac_override,
+  capability dac_read_search,
+  capability fowner,
+  capability fsetid,
+  capability setgid,
+  capability setuid,
+
+  # Socket the daemon talks to.
+  /run/yubeos-userd/ rw,
+  /run/yubeos-userd/users.sock rw,
+
+  # Home directories of the accounts created here.
+  /var/lib/yubeos-userd/ rw,
+  /var/lib/yubeos-userd/homes/ rw,
+  /var/lib/yubeos-userd/homes/** rwkl,
+
+  # useradd itself, and what it reads to know where accounts go.
+  /usr/sbin/useradd ix,
+  /etc/login.defs r,
+  /etc/default/useradd r,
+  /etc/nsswitch.conf r,
+  /etc/skel/ r,
+  /etc/skel/** r,
+
+  # The account databases, their "-" backups and "+" temporaries, the lock file, and the subuid/subgid ranges.
+  # /etc/ itself needs "w" because useradd creates the lock and backup entries there.
+  /etc/ rw,
+  /etc/passwd* rw,
+  /etc/group* rw,
+  /etc/shadow* rw,
+  /etc/gshadow* rw,
+  /etc/subuid* rw,
+  /etc/subgid* rw,
+  /etc/.pwd.lock rw,
+
+  # A new file in /etc is what useradd needs and also how a root process would gain persistence: keep the classic
+  # startup hooks denied even inside this profile.
+  deny /etc/ld.so.preload w,
+  deny /etc/ld.so.cache w,
+  deny /etc/ld.so.conf.d/** w,
+  deny /etc/profile w,
+  deny /etc/profile.d/** w,
+  deny /etc/bash.bashrc w,
+  deny /etc/bash_completion.d/** w,
+  deny /etc/cron.d/** w,
+  deny /etc/cron.daily/** w,
+  deny /etc/cron.hourly/** w,
+  deny /etc/cron.weekly/** w,
+  deny /etc/cron.monthly/** w,
+  deny /etc/crontab w,
+  deny /etc/init.d/** w,
+  deny /etc/rc.local w,
+  deny /etc/rc*.d/** w,
+  deny /etc/pam.d/** w,
+  deny /etc/security/** w,
+  deny /etc/sudoers w,
+  deny /etc/sudoers.d/** w,
+  deny /etc/ssh/** w,
+  deny /etc/systemd/** w,
+  deny /etc/apt/** w,
+  deny /etc/modprobe.d/** w,
+  deny /etc/modules-load.d/** w,
+  deny /etc/sysctl.d/** w,
+  deny /etc/logrotate.d/** w,
+  deny /etc/environment w,
+  deny /etc/hosts w,
+  deny /etc/resolv.conf w,
+  deny /etc/nsswitch.conf w,
+  deny /etc/samba/** w,
+  deny /etc/exports w,
+  deny /etc/exports.d/** w,
+  deny /etc/yubeos/** w,
+  deny /etc/passwd.d/** w,
+
+  # Sockets the daemon may talk to (peer-credential checked).
+  unix (connect, send, receive) type=stream peer=(addr="@/run/yubeos-userd/users.sock"),
+}

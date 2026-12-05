@@ -88,6 +88,12 @@ profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,m
   /var/lib/yubeos/vms/** rwk,
   /var/lib/yubeos/isos/** r,
 
+  # Home directories of the accounts created from Settings → Access (yubeos-userd): the terminal runs as those
+  # accounts, so their shells have to read and write there.
+  /var/lib/yubeos-userd/ r,
+  /var/lib/yubeos-userd/homes/ r,
+  /var/lib/yubeos-userd/homes/** rwkl,
+
   # Sockets the daemon may talk to (peer-credential checked).
   unix (connect, send, receive) type=stream peer=(addr="@/run/yubeos/priv.sock"),
 

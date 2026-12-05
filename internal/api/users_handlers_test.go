@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +15,120 @@ import (
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
 )
+
+// fakeLinuxUsers stands in for yubeos-userd: it records the names the page asked for and answers with a fixed error.
+type fakeLinuxUsers struct {
+	calls []string
+	err   error
+}
+
+func (f *fakeLinuxUsers) Create(_ context.Context, user string) error {
+	f.calls = append(f.calls, user)
+	return f.err
+}
+
+// The Access page can create the Linux account the terminal and SMB need, in the same step that creates the Yubeos
+// account (POST) or later for an account that has none (PATCH); a refusal from the account service leaves no row behind.
+func TestCreateLinuxAccountFromTheAccessPage(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "yubeos.db"), db.Migrations(), quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	store := identity.SQLStore{DB: database.DB}
+	linux := &fakeLinuxUsers{}
+	s := &Server{opts: Options{Accounts: store, LinuxUsers: linux, Log: quietLogger()}}
+
+	call := func(method, target string, body any, username string) *httptest.ResponseRecorder {
+		var buf io.Reader
+		if body != nil {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			buf = bytes.NewReader(b)
+		}
+		r := httptest.NewRequest(method, target, buf)
+		r.Header.Set("Content-Type", "application/json")
+		r = r.WithContext(context.WithValue(r.Context(), keyPrincipal, Principal{Username: "owner", Role: RoleAdmin}))
+		if username != "" {
+			r.SetPathValue("username", username)
+		}
+		w := httptest.NewRecorder()
+		if method == http.MethodPost {
+			s.usersCreate(w, r)
+		} else {
+			s.usersUpdate(w, r)
+		}
+		return w
+	}
+
+	// Create the Yubeos account and its Linux account together. The mapping is stored, and the form's name is the one
+	// the account service was given.
+	w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "mario", "password": "mario-long-password", "createLinux": true}, "")
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	var created accountView
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.LinuxUser != "mario" {
+		t.Fatalf("created = %+v, want linuxUser mario", created)
+	}
+	if len(linux.calls) != 1 || linux.calls[0] != "mario" {
+		t.Fatalf("account service calls = %v", linux.calls)
+	}
+
+	// A Yubeos name with a dot cannot be a Linux account name: refused before the service is asked.
+	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "don.key", "password": "donkey-long-password", "createLinux": true}, ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("dotted name: %d %s", w.Code, w.Body)
+	}
+	if len(linux.calls) != 1 {
+		t.Fatalf("the account service was asked for a name useradd cannot take: %v", linux.calls)
+	}
+
+	// Naming an existing account and asking for a new one at the same time is refused before anything runs.
+	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "luigi", "password": "luigi-long-password",
+		"linuxUser": "mario", "createLinux": true}, ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("both: %d %s", w.Code, w.Body)
+	}
+
+	// An account that exists only in Yubeos gets one later; asking again is a conflict, not a second creation.
+	if _, err := store.PutAccount(ctx, identity.Account{Username: "peach", Role: identity.User, Enabled: true, Source: identity.SourceYubeos}); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(http.MethodPatch, "/api/v1/users/peach", map[string]any{"createLinux": true}, "peach"); w.Code != http.StatusOK {
+		t.Fatalf("patch: %d %s", w.Code, w.Body)
+	}
+	if acct, _, _ := store.Account(ctx, "peach"); acct.LinuxUser != "peach" {
+		t.Fatalf("after patch = %+v", acct)
+	}
+	if w := call(http.MethodPatch, "/api/v1/users/peach", map[string]any{"createLinux": true}, "peach"); w.Code != http.StatusConflict {
+		t.Fatalf("second patch: %d %s", w.Code, w.Body)
+	}
+
+	// The service's refusal (a name useradd will not take, an account that already exists) is a form error and nothing
+	// is stored for it; an unreachable service is a different answer.
+	linux.err = fmt.Errorf("%w: the Linux account %q already exists", identity.ErrInvalid, "bowser")
+	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "bowser", "password": "bowser-long-password", "createLinux": true}, ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+	if _, ok, _ := store.Account(ctx, "bowser"); ok {
+		t.Fatal("a refused Linux account left a Yubeos account behind")
+	}
+	linux.err = errors.New("account service is not reachable")
+	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "daisy", "password": "daisy-long-password", "createLinux": true}, ""); w.Code != http.StatusBadGateway {
+		t.Fatalf("unreachable: %d %s", w.Code, w.Body)
+	}
+
+	// A daemon without the account service answers 503 instead of pretending.
+	s.opts.LinuxUsers = nil
+	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "rosalina", "password": "rosalina-long-pw", "createLinux": true}, ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no service: %d %s", w.Code, w.Body)
+	}
+}
 
 // An administrator creates, promotes, disables, resets and deletes Yubeos accounts through the API, and the guards that
 // keep the installation usable (no self lock-out, always one enabled administrator) hold.

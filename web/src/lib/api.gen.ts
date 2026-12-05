@@ -2615,12 +2615,16 @@ export interface components {
             /** @enum {string} */
             role?: "admin" | "user";
             linuxUser?: string;
+            /** @description Create a Linux account named like the Yubeos account (yubeos-userd) and map it. Mutually exclusive with `linuxUser`; a refusal from the account service is `422`. */
+            createLinux?: boolean;
         };
         AccountPatch: {
             /** @enum {string} */
             role?: "admin" | "user";
             enabled?: boolean;
             linuxUser?: string;
+            /** @description Create the Linux account this Yubeos account lacks and map it; `409` when it already has one. */
+            createLinux?: boolean;
         };
         PasswordInput: {
             password: string;

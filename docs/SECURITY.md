@@ -59,6 +59,8 @@ Rules enforced by the framework, not by each handler:
 - Timeout per class (read 10 s, mutate 120 s, destructive 600 s) and stdout/stderr caps (4 MiB).
 - Identifiers (pool names, dataset paths, disk IDs) are validated against strict regexes **and** must exist in a fresh inventory read before use.
 
+`users.create` (create a Linux account for Settings → Access) is the method of a **separate service**, `yubeos-userd` (§4.4, which also answers `system.ping` for `yubeosctl doctor`): `useradd` has to create files in `/etc`, which is exactly what the helper must not be able to do, so account creation got its own small root process instead of a wider profile here.
+
 Methods as built (21): `system.ping`, `auth.password.{verify,change}`, `auth.epoch.get`, `auth.setup.{create,consume}`, `auth.totp.{begin,confirm,verify,remove}`, `auth.recovery.{verify,regenerate}`, `auth.factors.get`, `rapl.read`, `pty.{spawn,resize,kill}`, `shares.{smb,nfs,status}`, `compose.{list,lifecycle}`. There are **no** `zfs.*`, `smart.*`, mount or `fsworker.*` methods: `zpool` and `smartctl` run inside `yubeosd` ([ROADMAP](ROADMAP.md) P4/P5), so the daemon — not the helper — needs those privileges, and the packaged unit does not grant them yet.
 
 ### 4.3 Step-up confirmation for destructive operations
@@ -70,7 +72,7 @@ Destructive class (pool destroy, add-on removal with data) requires **both**:
 
 A compromised daemon (A5) cannot read password verifiers, TOTP secrets or recovery hashes (they live in the helper store) and cannot change credentials without the current password. It can, however, use the allow-listed methods directly (shares, compose, PTY, `storage.pool.*`), including pool destruction, because the HTTP step-up window is checked in the daemon and the helper does not receive a ticket; keeping that list small is the remaining hardening step (an end-to-end ticket is not implemented). *Residual risk:* a compromised daemon can capture a password and a TOTP code in transit while a user logs in and use them once within their 30 s validity; mitigated by single-use TOTP steps, the 5-minute step-up window, audit, and passkeys (whose assertions are bound to the origin and challenge and cannot be replayed).
 
-### 4.4 Hardening of the two units
+### 4.4 Hardening of the units
 
 `yubeosd.service` (excerpt):
 
@@ -103,11 +105,13 @@ ConfigurationDirectory=yubeos
 
 `yubeos-priv.service`: runs as root with a **reduced capability bounding set** (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`, `CAP_FSETID`, `CAP_KILL`, …), `IPAddressDeny=any` (no network), `RestrictAddressFamilies=AF_UNIX AF_NETLINK`, `ProtectSystem=strict` with `ReadWritePaths` for the files it writes, `ProtectHome=yes`, `PrivateTmp=yes`, `SystemCallFilter=@system-service @mount` with a deny list (TD-014 closed, behaviour still unverified under real systemd — TD-022), and `NoNewPrivileges=yes`.
 
+`yubeos-userd.service` is the account service (one method, `users.create`). It runs as root with the capabilities `useradd` needs (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`, `CAP_FSETID`, `CAP_SETUID`, `CAP_SETGID`), `ProtectSystem=strict` with `ReadWritePaths=/etc` and its own state directory, `ProtectHome=yes`, no network, `NoNewPrivileges=yes`, the same syscall filter as the helper, and its own AppArmor profile (`packaging/apparmor/usr.libexec.yubeos.yubeos-userd`). **Why `/etc` is writable here and not in the helper:** creating an account means rewriting `/etc/passwd`, `/etc/group`, `/etc/shadow`, `/etc/gshadow`, `/etc/subuid`/`subgid` and creating the lock and `-` backup entries `useradd` writes next to them, which needs write permission on `/etc` itself — a capability the process that holds password verifiers and second factors must not have. The profile narrows it back to the account files and explicitly denies the classic persistence targets (`ld.so.preload`, `profile.d`, `cron*`, `init.d`, `pam.d`, `sudoers*`, `ssh`, `systemd`, `apt`, `modprobe.d`, `sysctl.d`, `environment`, …), so even a compromised account service cannot turn its `/etc` write into a startup hook. The service is reachable only by root and the daemon uid over `/run/yubeos-userd/users.sock`, its argv is fixed, and it never accepts a command from the caller. **Not verified:** the unit and the profile have never been loaded by a real systemd/AppArmor host, and whether `useradd`'s lock and backup files are all covered by the rules is a VM-lab question (TD-040).
+
 That last setting contradicts the original terminal design: spike S-3 was never run and `pty.spawn` still uses the ADR-0014 fallback, so a shell is a **child of this sandbox**. As shipped it cannot `sudo`, cannot read/write the user's home, and the AppArmor profile additionally denies `/home/**` and `/etc/shadow` ([terminal](modules/terminal.md#6-as-built-notes-phase-3), TD-033). The fix is the planned `systemd-run --pty` transient unit, not a wider profile.
 
 `yubeosd.service` writes only its state and runtime directories plus, through the generated drop-in `10-yubeos-roots.conf` (`yubeosctl dropin`, run by the package `postinst`), exactly the paths listed in `files.roots` (`ReadWritePaths=-<root>`; `yubeosctl doctor` also warns about any root without groups, because it is reachable by every signed-in user, and about any group name in `files.roots` that `/etc/group` does not have). Without that drop-in, `ProtectSystem=strict` makes uploads, renames and deletes fail with a read-only filesystem; the API then answers `409 read-only` with the fix instead of an internal error.
 
-Only the helper has an AppArmor profile (`packaging/apparmor/usr.libexec.yubeos.yubeos-priv`); there is **no** profile for `yubeosd`, which relies on its systemd sandbox. The audit log has no HTTP endpoint yet — `yubeosctl audit verify` checks the hash chain locally.
+The helper and the account service have AppArmor profiles (`packaging/apparmor/usr.libexec.yubeos.yubeos-priv`, `…yubeos-userd`); there is **no** profile for `yubeosd`, which relies on its systemd sandbox. The audit log has no HTTP endpoint yet — `yubeosctl audit verify` checks the hash chain locally.
 
 ## 5. Authorization matrix
 

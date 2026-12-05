@@ -10,7 +10,7 @@ listed in the release notes as a known limitation.
 make deps          # go mod tidy, npm ci, python tools for the schema checks
 make lint          # gofmt, go vet, tsc, eslint, no-raw-colors, JSON/OpenAPI schemas
 make test          # Go (race) + web unit tests
-make build         # web/dist embedded, dist/yubeosd, dist/yubeos-priv, dist/yubeosctl
+make build         # web/dist embedded, dist/yubeosd, dist/yubeos-priv, dist/yubeos-userd, dist/yubeosctl
 make deb           # dist/yubeos_<version>_<arch>.deb via dpkg-deb
 ```
 
@@ -22,13 +22,14 @@ make deb           # dist/yubeos_<version>_<arch>.deb via dpkg-deb
 - [ ] Upgrade from every previous pre-release package with `dpkg -i` + `systemctl status yubeosd`.
 - [ ] Downgrade path: keep the previous `.deb`; database migrations are forward-only, so downgrade restores the
       pre-migration backup (see [DEPLOYMENT](DEPLOYMENT.md)) — record the manual steps used.
-- [ ] `apt-get purge` removes units; `/var/lib/yubeos` and `/var/lib/yubeos-priv` survive unless purged.
+- [ ] `apt-get purge` removes units; `/var/lib/yubeos` and `/var/lib/yubeos-priv` are deleted on purge, `/var/lib/yubeos-userd` (home directories of real Linux accounts) is kept on purpose.
 
 ## 2. Service hardening
 
 - [ ] `systemd-analyze verify` on both units (no warnings).
-- [ ] `systemd-analyze security yubeosd.service` and `… yubeos-priv.service`; record the exposure scores.
-- [ ] `yubeos-priv` runs with exactly the capability set in the unit (`getpcaps $(pidof yubeos-priv)`).
+- [ ] `systemd-analyze security yubeosd.service`, `… yubeos-priv.service` and `… yubeos-userd.service`; record the exposure scores.
+- [ ] `yubeos-priv` and `yubeos-userd` run with exactly the capability set in their units (`getpcaps $(pidof yubeos-priv) $(pidof yubeos-userd)`).
+- [ ] Creating an account from Settings → Access works on a host with AppArmor loaded (`journalctl -u yubeos-userd`, `aa-status` shows the profile in enforce mode), and the new account can sign in over SMB after setting its SMB password (TD-040).
 - [ ] `SystemCallFilter=@system-service @mount` does not break: PTY spawn, `zfs create/scrub`, `testparm`,
       `exportfs -ra`, `docker compose up/down`. Fix the filter, not the feature.
 - [ ] AppArmor profile loads (`aa-status` shows it in enforce mode) and the helper still starts; `dmesg` clean

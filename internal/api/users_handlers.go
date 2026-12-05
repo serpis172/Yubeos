@@ -14,7 +14,8 @@ import (
 // Yubeos accounts (docs/AUTHENTICATION.md §9, docs/modules/access.md §6): an administrator creates, promotes, disables,
 // re-enables, resets the password of and deletes accounts without touching the machine. An account whose credentials
 // live here is `yubeos`; one created with `yubeosctl user add` keeps its OS password and is `linux`. Both types may map
-// a Linux account (`linuxUser`) for the terminal and SMB.
+// a Linux account (`linuxUser`) for the terminal and SMB, or have Yubeos create it (`createLinux`, through the
+// yubeos-userd account service).
 func (s *Server) registerUserRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/users", s.require(RoleAdmin, s.usersList))
 	mux.Handle("POST /api/v1/users", s.require(RoleAdmin, s.usersCreate, stepUp()))
@@ -90,10 +91,11 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Username  string `json:"username"`
-		Role      string `json:"role"`
-		Password  string `json:"password"`
-		LinuxUser string `json:"linuxUser"`
+		Username    string `json:"username"`
+		Role        string `json:"role"`
+		Password    string `json:"password"`
+		LinuxUser   string `json:"linuxUser"`
+		CreateLinux bool   `json:"createLinux"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -112,6 +114,11 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid role", "the role must be admin or user")
 		return
 	}
+	if req.CreateLinux && strings.TrimSpace(req.LinuxUser) != "" {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Choose one Linux account",
+			"leave the field empty to create an account named like the Yubeos one, or name an existing account without ticking the create box")
+		return
+	}
 	if linuxUser := strings.TrimSpace(req.LinuxUser); linuxUser != "" {
 		if !identity.ValidUsername(linuxUser) {
 			problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid Linux account", "the Linux account name is not valid")
@@ -124,19 +131,25 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		req.LinuxUser = linuxUser
 	}
-	hash, err := auth.HashPassword(req.Password)
-	if err != nil {
-		s.writeAccountError(w, r, err)
-		return
-	}
 	// PutAccount is an upsert (that is what an update needs): creating must refuse an existing name instead of quietly
-	// rewriting its password.
+	// rewriting its password. Checked before anything is created on the machine, so a conflict leaves nothing behind.
 	if _, exists, err := st.Account(r.Context(), req.Username); err != nil {
 		s.writeAccountError(w, r, err)
 		return
 	} else if exists {
 		problem.Write(w, r, http.StatusConflict, "conflict", "The account already exists",
 			"use PATCH to change it, or pick another name")
+		return
+	}
+	if req.CreateLinux {
+		if !s.createLinuxAccount(w, r, req.Username) {
+			return
+		}
+		req.LinuxUser = req.Username
+	}
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		s.writeAccountError(w, r, err)
 		return
 	}
 	acct, err := st.PutAccount(r.Context(), identity.Account{Username: req.Username, Role: role, Enabled: true,
@@ -156,9 +169,10 @@ func (s *Server) usersUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	target := r.PathValue("username")
 	var req struct {
-		Role      *string `json:"role"`
-		Enabled   *bool   `json:"enabled"`
-		LinuxUser *string `json:"linuxUser"`
+		Role        *string `json:"role"`
+		Enabled     *bool   `json:"enabled"`
+		LinuxUser   *string `json:"linuxUser"`
+		CreateLinux bool    `json:"createLinux"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -199,6 +213,22 @@ func (s *Server) usersUpdate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		next.LinuxUser = linuxUser
+	}
+	if req.CreateLinux {
+		if next.LinuxUser != "" {
+			problem.Write(w, r, http.StatusConflict, "already-mapped", "This account already runs as a Linux account",
+				"it runs as "+next.LinuxUser+"; change or clear that mapping instead")
+			return
+		}
+		if req.LinuxUser != nil {
+			problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Choose one Linux account",
+				"clear the field to create an account named like the Yubeos one")
+			return
+		}
+		if !s.createLinuxAccount(w, r, target) {
+			return
+		}
+		next.LinuxUser = target
 	}
 	// Nobody may lock themselves out, and the installation always keeps one enabled administrator.
 	if target == p.Username && (!next.Enabled || next.Role != identity.Admin) {
@@ -322,6 +352,34 @@ func (s *Server) usersDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditAccess(r, "user.delete", target, nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// createLinuxAccount asks yubeos-userd for the Linux account behind a Yubeos account (docs/modules/access.md §6).
+// Nothing is stored when it fails: the form answers with the helper's reason, because it is something the administrator
+// can act on (the name is taken, the service is not running, useradd refuses the name).
+func (s *Server) createLinuxAccount(w http.ResponseWriter, r *http.Request, name string) bool {
+	if !identity.ValidLinuxName(name) {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "linux-account-refused", "The Linux account was refused",
+			"a Linux account name is 1..32 characters: lowercase letters, digits, '-' or '_', starting with a letter or '_' (the Yubeos name has no dots here); map an existing account instead")
+		return false
+	}
+	if s.opts.LinuxUsers == nil {
+		problem.Write(w, r, http.StatusServiceUnavailable, "linux-accounts-unavailable",
+			"Linux accounts cannot be created here", "the daemon has no account service configured")
+		return false
+	}
+	if err := s.opts.LinuxUsers.Create(r.Context(), name); err != nil {
+		if errors.Is(err, identity.ErrInvalid) {
+			problem.Write(w, r, http.StatusUnprocessableEntity, "linux-account-refused",
+				"The Linux account was refused", err.Error())
+			return false
+		}
+		s.opts.Log.Error("linux account creation failed", "reqId", RequestID(r.Context()), "err", err)
+		problem.Write(w, r, http.StatusBadGateway, "linux-account-failed",
+			"The Linux account could not be created", err.Error())
+		return false
+	}
+	return true
 }
 
 // otherEnabledAdmins counts the enabled administrators other than skip.

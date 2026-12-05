@@ -26,7 +26,7 @@ command -v dpkg-deb >/dev/null || { echo "build-deb: dpkg-deb not found (apt ins
 if [[ $skip_build -eq 0 ]]; then
   make --no-print-directory build
 fi
-for bin in yubeosd yubeos-priv yubeosctl; do
+for bin in yubeosd yubeos-priv yubeos-userd yubeosctl; do
   [[ -x "$out/$bin" ]] || { echo "build-deb: $out/$bin missing; run make build" >&2; exit 1; }
 done
 
@@ -40,12 +40,15 @@ install -d "$stage/DEBIAN" \
 install -m 0755 "$out/yubeosd" "$stage/usr/sbin/yubeosd"
 install -m 0755 "$out/yubeosctl" "$stage/usr/bin/yubeosctl"
 install -m 0755 "$out/yubeos-priv" "$stage/usr/libexec/yubeos/yubeos-priv"
+install -m 0755 "$out/yubeos-userd" "$stage/usr/libexec/yubeos/yubeos-userd"
 install -m 0755 packaging/deb/yubeos-samba-include "$stage/usr/libexec/yubeos/yubeos-samba-include"
-install -m 0644 packaging/systemd/yubeosd.service packaging/systemd/yubeos-priv.service "$stage/usr/lib/systemd/system/"
+install -m 0644 packaging/systemd/yubeosd.service packaging/systemd/yubeos-priv.service \
+  packaging/systemd/yubeos-userd.service "$stage/usr/lib/systemd/system/"
 install -m 0644 packaging/sysusers.d/yubeos.conf "$stage/usr/lib/sysusers.d/yubeos.conf"
 install -m 0644 packaging/tmpfiles.d/yubeos.conf "$stage/usr/lib/tmpfiles.d/yubeos.conf"
 install -m 0640 packaging/config/config.example.yaml "$stage/etc/yubeos/config.yaml"
 install -m 0644 packaging/apparmor/usr.libexec.yubeos.yubeos-priv "$stage/etc/apparmor.d/usr.libexec.yubeos.yubeos-priv"
+install -m 0644 packaging/apparmor/usr.libexec.yubeos.yubeos-userd "$stage/etc/apparmor.d/usr.libexec.yubeos.yubeos-userd"
 install -m 0644 packaging/deb/copyright "$stage/usr/share/doc/$pkg/copyright"
 gzip -9c CHANGELOG.md > "$stage/usr/share/doc/$pkg/changelog.gz"
 chmod 0644 "$stage/usr/share/doc/$pkg/changelog.gz"
@@ -81,9 +84,12 @@ set -e
 if [ "$1" = "configure" ]; then
   systemd-sysusers /usr/lib/sysusers.d/yubeos.conf >/dev/null 2>&1 || true
   systemd-tmpfiles --create /usr/lib/tmpfiles.d/yubeos.conf >/dev/null 2>&1 || true
-  if [ -f /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv ] && command -v apparmor_parser >/dev/null 2>&1; then
-    apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv || \
-      echo "yubeos: AppArmor profile not loaded; check 'dmesg' (the helper still runs confined by systemd)" >&2
+  if command -v apparmor_parser >/dev/null 2>&1; then
+    for p in /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv /etc/apparmor.d/usr.libexec.yubeos.yubeos-userd; do
+      [ -f "$p" ] || continue
+      apparmor_parser -r "$p" || \
+        echo "yubeos: AppArmor profile $p not loaded; check 'dmesg' (the service still runs confined by systemd)" >&2
+    done
   fi
   # yubeosd runs with ProtectSystem=strict: files.roots must be listed in ReadWritePaths= or uploads fail with EROFS.
   if ! /usr/bin/yubeosctl dropin >/dev/null 2>&1; then
@@ -92,7 +98,7 @@ if [ "$1" = "configure" ]; then
   # Samba only reads the shares Yubeos generates if smb.conf includes them (no-op when Samba is not installed).
   /usr/libexec/yubeos/yubeos-samba-include add || echo "yubeos: could not add the include line to /etc/samba/smb.conf; run: sudo /usr/libexec/yubeos/yubeos-samba-include add" >&2
   systemctl daemon-reload || true
-  systemctl enable --now yubeos-priv.service yubeosd.service || true
+  systemctl enable --now yubeos-userd.service yubeos-priv.service yubeosd.service || true
 fi
 exit 0
 EOF
@@ -101,7 +107,7 @@ cat > "$stage/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; then
-  systemctl stop yubeosd.service yubeos-priv.service 2>/dev/null || true
+  systemctl stop yubeosd.service yubeos-priv.service yubeos-userd.service 2>/dev/null || true
 fi
 if [ "$1" = "remove" ]; then
   # undo our edit of smb.conf while the helper still exists (not on upgrade: the line must stay)
@@ -119,6 +125,8 @@ if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
 fi
 if [ "$1" = "purge" ]; then
   rm -rf /var/lib/yubeos /var/lib/yubeos-priv
+  # /var/lib/yubeos-userd is kept on purpose: it holds the home directories of the Linux accounts the page created.
+  # Remove it (and the accounts with `userdel`) by hand if you want them gone.
 fi
 systemctl daemon-reload 2>/dev/null || true
 exit 0

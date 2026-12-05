@@ -56,6 +56,9 @@ type Options struct {
 	Access *access.Policy
 	// Accounts is the Yubeos account store (/users/* and the session's Linux mapping; nil: no account management).
 	Accounts identity.AccountStore
+	// LinuxUsers creates the Linux account behind a Yubeos account (Settings → Access). It calls yubeos-userd, the
+	// dedicated root account service; nil means the page can only map an existing account (docs/modules/access.md §6).
+	LinuxUsers identity.LinuxUsers
 	// Audit receives the access-management events (nil: they are only logged).
 	Audit *audit.Log
 	// Storage serves the Disk Manager (nil: /storage/* answer 503).

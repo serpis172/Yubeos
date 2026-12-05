@@ -359,6 +359,7 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	c.flags(fs)
 	remote := fs.Bool("remote", false, "also check remote-access readiness (docs/REMOTE-ACCESS.md §7)")
 	credDir := fs.String("priv-state-dir", "/var/lib/yubeos-priv", "helper state directory")
+	usersSock := fs.String("users-socket", "/run/yubeos-userd/users.sock", "yubeos-userd socket (Linux account creation)")
 	dropinDir := fs.String("dropin-dir", sysdunit.DropInDir, "systemd drop-in directory of yubeosd.service")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -385,6 +386,16 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 		add("fail", "helper", fmt.Sprintf("cannot reach yubeos-priv at %s (%v)", c.socket, err))
 	} else {
 		add("ok", "helper", "yubeos-priv "+pong.Version+" answers on "+c.socket)
+	}
+	// The account service is only needed by Settings → Access, so an unreachable one is a warning, not a failure: the
+	// rest of Yubeos works without it.
+	var upong struct {
+		Version string `json:"version"`
+	}
+	if err := priv.NewClient(*usersSock).Call(ctx, "system.ping", priv.Meta{Actor: "yubeosctl"}, nil, &upong); err != nil {
+		add("warn", "accounts", fmt.Sprintf("cannot reach yubeos-userd at %s (%v): Settings → Access cannot create Linux accounts (existing accounts and mappings still work)", *usersSock, err))
+	} else {
+		add("ok", "accounts", "yubeos-userd "+upong.Version+" answers on "+*usersSock)
 	}
 
 	permCheck := func(name, path string, wantMax os.FileMode) {

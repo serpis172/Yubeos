@@ -59,7 +59,7 @@ SystemCallErrorNumber=EPERM
 # A path without "-" that does not exist makes the unit fail to start (status 226/NAMESPACE), so everything that
 # depends on an optional package or on another unit's state directory carries the "-" prefix. /var/lib/samba holds
 # the SMB password database (smbpasswd); /run/samba only gets a harmless mkdir warning when absent (checked).
-ReadWritePaths=/var/lib/yubeos-priv /dev/pts -/var/lib/yubeos -/etc/samba -/var/lib/samba -/etc/exports -/etc/exports.d -/run/samba
+ReadWritePaths=/var/lib/yubeos-priv /dev/pts -/var/lib/yubeos -/etc/samba -/var/lib/samba -/etc/exports -/etc/exports.d -/run/samba -/var/lib/yubeos-userd/homes
 
 [Install]
 WantedBy=multi-user.target
