@@ -258,6 +258,34 @@ func SetRole(ctx context.Context, name string, admin bool, opts Options) error {
 	return nil
 }
 
+// RoleAligned reports whether the account's Yubeos group membership says the same thing as the role: in the group the
+// role needs and not in the other one. `usermod` is what makes the two agree, so false is the state a role change whose
+// `usermod` failed leaves behind. A configuration without Yubeos group names decides nothing and answers true.
+func RoleAligned(acct Account, admin bool, adminGroup, userGroup string) bool {
+	want, other := userGroup, adminGroup
+	if admin {
+		want, other = adminGroup, userGroup
+	}
+	if want == "" {
+		return true
+	}
+	has := func(group string) bool {
+		if group == "" {
+			return false
+		}
+		if acct.PrimaryGroup == group {
+			return true
+		}
+		for _, g := range acct.Groups {
+			if g == group {
+				return true
+			}
+		}
+		return false
+	}
+	return has(want) && !has(other)
+}
+
 func sameSet(a, b []string) bool {
 	if len(a) != len(b) {
 		return false

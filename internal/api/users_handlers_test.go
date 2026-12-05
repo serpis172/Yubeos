@@ -14,8 +14,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/linuxacct"
 )
 
 // fakeLinuxUsers stands in for yubeos-userd: it records what the page asked for and answers with a fixed error.
@@ -307,6 +309,58 @@ func TestUnmappedLinuxAccountsAndRoleGroup(t *testing.T) {
 	s.opts.LinuxUsers = nil
 	if w := call(http.MethodDelete, "/api/v1/linux-accounts/carol", nil); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no service: %d %s", w.Code, w.Body)
+	}
+}
+
+// A mapped account carries the Linux state the page needs before a role change: the supplementary group ids the machine
+// cannot resolve (SetRole refuses with one) and whether the Linux group still says the previous role.
+func TestUsersListNamesTheLinuxGroupProblems(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Open(ctx, filepath.Join(t.TempDir(), "yubeos.db"), db.Migrations(), quietLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	store := identity.SQLStore{DB: database.DB}
+	for _, a := range []identity.Account{
+		{Username: "alice", Role: identity.User, Enabled: true, Source: identity.SourceYubeos, LinuxUser: "alice"},
+		{Username: "bob", Role: identity.User, Enabled: true, Source: identity.SourceYubeos},
+	} {
+		if _, err := store.PutAccount(ctx, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := lookupLinuxAccount
+	lookupLinuxAccount = func(name string) (linuxacct.Account, bool) {
+		if name != "alice" {
+			return linuxacct.Account{}, false
+		}
+		return linuxacct.Account{Name: name, PrimaryGroup: "yubeos-admin", UnresolvedGroups: []string{"4242"}}, true
+	}
+	t.Cleanup(func() { lookupLinuxAccount = old })
+	s := &Server{opts: Options{Accounts: store, Log: quietLogger(),
+		Config: config.Config{Auth: config.Auth{AdminGroup: "yubeos-admin", UserGroup: "yubeos-user"}}}}
+
+	w := httptest.NewRecorder()
+	s.usersList(w, httptest.NewRequest(http.MethodGet, "/api/v1/users", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", w.Code, w.Body)
+	}
+	var list struct {
+		Items []accountView `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]accountView{}
+	for _, a := range list.Items {
+		byName[a.Username] = a
+	}
+	if alice := byName["alice"]; len(alice.UnresolvedGroups) != 1 || alice.UnresolvedGroups[0] != "4242" || !alice.LinuxRoleMismatch {
+		t.Fatalf("alice = %+v", alice)
+	}
+	if bob := byName["bob"]; bob.LinuxRoleMismatch || len(bob.UnresolvedGroups) != 0 {
+		t.Fatalf("bob = %+v", bob)
 	}
 }
 

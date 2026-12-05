@@ -349,6 +349,16 @@ function AccessInner() {
                     <span className={styles.row}>
                       {(a.groups ?? []).map((g) => <span key={g} className={styles.pill}>{g}</span>)}
                       <span className={styles.muted}>{a.enabled ? "" : t("access.disabled")}</span>
+                      {(a.unresolvedGroups?.length ?? 0) > 0 && (
+                        <span className={`${styles.pill} ${styles.warn}`} title={t("access.linuxGroupsUnresolvedHint")}>
+                          {t("access.linuxGroupsUnresolved", { ids: (a.unresolvedGroups ?? []).join(", ") })}
+                        </span>
+                      )}
+                      {a.linuxRoleMismatch && (
+                        <span className={`${styles.pill} ${styles.warn}`} title={t("access.linuxRoleMismatchHint")}>
+                          {t("access.linuxRoleMismatch")}
+                        </span>
+                      )}
                     </span>
                   </div>
                   <select value={a.role} disabled={busy} aria-label={t("access.role")}
@@ -362,6 +372,12 @@ function AccessInner() {
                   {a.source === "yubeos" && (
                     <button className={styles.link} disabled={busy} onClick={() => setPwTarget(pwTarget === a.username ? "" : a.username)}>
                       {t("access.setPassword")}
+                    </button>
+                  )}
+                  {a.linuxRoleMismatch && (
+                    <button className={styles.link} disabled={busy}
+                      onClick={() => void actUser(() => updateUser(a.username, { role: a.role }))}>
+                      {t("access.alignLinuxGroup")}
                     </button>
                   )}
                   {!a.linuxUser && (

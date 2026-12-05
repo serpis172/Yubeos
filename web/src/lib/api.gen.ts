@@ -2622,6 +2622,10 @@ export interface components {
             has2fa?: boolean;
             lastLoginAt?: number;
             groups: string[];
+            /** @description Supplementary Linux group ids this machine cannot resolve (a group removed while its members kept the gid). `linuxacct.SetRole` refuses while one is present, because `usermod --groups` would replace the list and drop that membership. */
+            unresolvedGroups?: string[];
+            /** @description The mapped Linux account is not in the Yubeos group its stored role needs, the state a role change whose `usermod` failed leaves behind. PATCHing the same `role` again retries the alignment. */
+            linuxRoleMismatch?: boolean;
         };
         AccountList: {
             items: components["schemas"]["Account"][];
@@ -2638,7 +2642,10 @@ export interface components {
             createLinux?: boolean;
         };
         AccountPatch: {
-            /** @enum {string} */
+            /**
+             * @description Changing it on a mapped account also moves its Linux group (`usermod`). Repeating the same role retries that step when it failed; `GET /users` reports what is left as `linuxRoleMismatch`.
+             * @enum {string}
+             */
             role?: "admin" | "user";
             enabled?: boolean;
             linuxUser?: string;

@@ -280,9 +280,143 @@ func TestLinuxGroupPathsFollowTheRoleAndTheConfiguration(t *testing.T) {
 
 func TestDoctorFailsWithoutHelperAndReportsEachCheck(t *testing.T) {
 	d := t.TempDir()
-	code, out, _ := runCtl("doctor", "--socket", filepath.Join(d, "x.sock"), "--priv-state-dir", d, "--state-dir", d)
-	if code != 1 || !strings.Contains(out, "helper") || !strings.Contains(out, "configuration") {
+	code, out, _ := runCtl("doctor", "--socket", filepath.Join(d, "x.sock"), "--priv-state-dir", d, "--state-dir", d, "--linux-home", filepath.Join(d, "homes"))
+	if code != 1 || !strings.Contains(out, "helper") || !strings.Contains(out, "configuration") || !strings.Contains(out, "linux.groups") {
 		t.Fatalf("doctor: %d\n%s", code, out)
+	}
+}
+
+// doctor names and fails on an account in that state, instead of leaving the role change to fail later with no hint.
+func TestDoctorNamesAccountsWithAnUnresolvableGroup(t *testing.T) {
+	d := t.TempDir()
+	homes := filepath.Join(d, "homes")
+	if err := os.MkdirAll(filepath.Join(homes, "bob"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := lookupLinuxAccount
+	lookupLinuxAccount = func(name string) (linuxacct.Account, bool) {
+		if name != "bob" {
+			return linuxacct.Account{}, false
+		}
+		return linuxacct.Account{Name: name, UnresolvedGroups: []string{"4242"}}, true
+	}
+	t.Cleanup(func() { lookupLinuxAccount = old })
+	code, out, _ := runCtl("doctor", "--socket", filepath.Join(d, "x.sock"), "--priv-state-dir", d, "--state-dir", d, "--linux-home", homes)
+	if code != 1 || !strings.Contains(out, "[✘] linux.groups") || !strings.Contains(out, "bob (4242)") {
+		t.Fatalf("doctor: %d\n%s", code, out)
+	}
+}
+
+// doctor names the accounts whose supplementary group ids the machine cannot resolve: linuxacct.SetRole refuses such an
+// account, so a role change would fail with nothing in the page saying why.
+func TestAccountsWithUnresolvedGroups(t *testing.T) {
+	lookup := func(name string) (linuxacct.Account, bool) {
+		switch name {
+		case "alice":
+			return linuxacct.Account{Name: name, Groups: []string{"video"}}, true
+		case "bob":
+			return linuxacct.Account{Name: name, Groups: []string{"video"}, UnresolvedGroups: []string{"4242", "4243"}}, true
+		}
+		return linuxacct.Account{}, false
+	}
+	got := accountsWithUnresolvedGroups([]string{"alice", "bob", "gone"}, lookup)
+	if len(got) != 1 || got[0] != "bob (4242, 4243)" {
+		t.Fatalf("accountsWithUnresolvedGroups = %v", got)
+	}
+	if got := accountsWithUnresolvedGroups([]string{"alice", "gone"}, lookup); len(got) != 0 {
+		t.Fatalf("healthy or missing accounts reported: %v", got)
+	}
+}
+
+// A mapping can name an account created by hand outside the managed home base: doctor checks those too, otherwise the
+// one account that cannot change role is exactly the one it stays quiet about.
+func TestDoctorChecksMappedLinuxAccountsOutsideTheHomeBase(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(dir, "yubeos.db"), db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (identity.SQLStore{DB: d.DB}).PutAccount(ctx, identity.Account{Username: "carol", Role: identity.User, Enabled: true, Source: identity.SourceYubeos, LinuxUser: "carol"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	old := lookupLinuxAccount
+	lookupLinuxAccount = func(name string) (linuxacct.Account, bool) {
+		if name != "carol" {
+			return linuxacct.Account{}, false
+		}
+		return linuxacct.Account{Name: name, UnresolvedGroups: []string{"4242"}}, true
+	}
+	t.Cleanup(func() { lookupLinuxAccount = old })
+	code, out, _ := runCtl("doctor", "--socket", filepath.Join(dir, "none.sock"), "--priv-state-dir", dir, "--state-dir", dir, "--linux-home", filepath.Join(dir, "homes"))
+	if code != 1 || !strings.Contains(out, "[✘] linux.groups") || !strings.Contains(out, "carol (4242)") {
+		t.Fatalf("doctor: %d\n%s", code, out)
+	}
+}
+
+// A role change whose usermod failed leaves the row and the Linux group disagreeing. doctor names the account with both
+// sides, so the administrator knows which one moved and which change to repeat.
+func TestDoctorReportsARoleTheLinuxGroupDoesNotMatch(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(dir, "yubeos.db"), db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (identity.SQLStore{DB: d.DB}).PutAccount(ctx, identity.Account{Username: "dave", Role: identity.Admin, Enabled: true, Source: identity.SourceYubeos, LinuxUser: "dave"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	cfg, err := (&common{}).loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := lookupLinuxAccount
+	lookupLinuxAccount = func(name string) (linuxacct.Account, bool) {
+		if name != "dave" {
+			return linuxacct.Account{}, false
+		}
+		// The row was promoted, `usermod` failed: the Linux account is still in the ordinary group.
+		return linuxacct.Account{Name: name, PrimaryGroup: cfg.Auth.UserGroup}, true
+	}
+	t.Cleanup(func() { lookupLinuxAccount = old })
+	code, out, _ := runCtl("doctor", "--socket", filepath.Join(dir, "none.sock"), "--priv-state-dir", dir, "--state-dir", dir, "--linux-home", filepath.Join(dir, "homes"))
+	want := "dave (Yubeos admin, Linux " + cfg.Auth.UserGroup + ")"
+	if code != 1 || !strings.Contains(out, "[✘] linux.role") || !strings.Contains(out, want) {
+		t.Fatalf("doctor: %d\n%s", code, out)
+	}
+}
+
+// doctor verifies the hash chain SECURITY.md §7 relies on, so a modified audit row fails the same run that reports the
+// machine's health.
+func TestDoctorVerifiesTheAuditChain(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	path := filepath.Join(dir, "yubeos.db")
+	d, err := db.Open(ctx, path, db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := audit.New(d, nil, nil).Append(ctx, audit.Entry{Actor: "yubeosctl", Action: "user.update", Target: "bob", Result: audit.OK}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	args := []string{"doctor", "--socket", filepath.Join(dir, "none.sock"), "--priv-state-dir", dir, "--state-dir", dir, "--linux-home", filepath.Join(dir, "homes")}
+	// The unreachable helper makes the run exit 1 either way; this test reads the audit line.
+	if _, out, _ := runCtl(args...); !strings.Contains(out, "[✔] audit") {
+		t.Fatalf("intact chain not reported:\n%s", out)
+	}
+	d, err = db.Open(ctx, path, db.Migrations(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE audit_log SET target='eve'`); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+	if code, out, _ := runCtl(args...); code != 1 || !strings.Contains(out, "[✘] audit") {
+		t.Fatalf("tampered chain: %d\n%s", code, out)
 	}
 }
 

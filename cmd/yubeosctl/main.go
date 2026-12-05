@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -339,6 +340,9 @@ func addLinuxToYubeosAccount(ctx context.Context, c *common, dbPath string, acct
 var (
 	addLinuxAccount = createLinuxAccount
 	setLinuxRole    = linuxacct.SetRole
+	// lookupLinuxAccount resolves an account through the passwd database; doctor's group check reads through it so a
+	// test can name an account without touching the machine's own.
+	lookupLinuxAccount = linuxacct.LookupAccount
 )
 
 // createLinuxAccount adds the ordinary Linux account the terminal and Samba need: a home directory, a login shell and
@@ -382,6 +386,7 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	remote := fs.Bool("remote", false, "also check remote-access readiness (docs/REMOTE-ACCESS.md §7)")
 	credDir := fs.String("priv-state-dir", "/var/lib/yubeos-priv", "helper state directory")
 	usersSock := fs.String("users-socket", "/run/yubeos-userd/users.sock", "yubeos-userd socket (Linux account creation)")
+	linuxHome := fs.String("linux-home", linuxacct.HomeRoot, "home base of the Linux accounts yubeos-userd created (their groups are checked)")
 	dropinDir := fs.String("dropin-dir", sysdunit.DropInDir, "systemd drop-in directory of yubeosd.service")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -451,6 +456,41 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 		default:
 			add("fail", "groups", fmt.Sprintf("the Yubeos group(s) %s do not exist on this machine: creating a Linux account from Settings → Access would fail; create them or fix auth.adminGroup/userGroup", quoteList(missing)))
 		}
+		// A stale supplementary group id blocks a role change (SetRole refuses to rewrite the list without it), and a
+		// role change whose `usermod` failed leaves the row and the Linux group disagreeing: name both here, for the
+		// accounts under the managed base and for the ones the database maps (a mapping may name an account whose home
+		// is elsewhere, which the base does not contain), before the administrator hits them.
+		daemonDB := filepath.Join(c.stateDir, "yubeos.db")
+		accounts, listErr := linuxacct.List(*linuxHome)
+		mapped, mappedErr := mappedLinuxAccounts(context.Background(), daemonDB)
+		names := unionLinuxAccounts(accounts, mapped)
+		badGroups := accountsWithUnresolvedGroups(names, lookupLinuxAccount)
+		badRoles := accountsWithUnalignedRole(mapped, lookupLinuxAccount, cfg.Auth.AdminGroup, cfg.Auth.UserGroup)
+		baseNote := ""
+		if listErr != nil {
+			baseNote = fmt.Sprintf(" (the accounts under %s could not be listed: %v)", *linuxHome, listErr)
+		}
+		switch {
+		case listErr != nil && mappedErr != nil:
+			add("warn", "linux.groups", fmt.Sprintf("cannot list the Linux accounts Yubeos knows (%v; %v): their supplementary groups were not checked", listErr, mappedErr))
+		case len(badGroups) > 0:
+			add("fail", "linux.groups", fmt.Sprintf("%s: a supplementary group id here is not a group on this machine, so a role change from Settings → Access or `yubeosctl user add --admin` fails (usermod would replace the group list and drop that membership); repair /etc/group with the original group, or remove the membership by hand with `usermod -G <groups> <account>`%s", strings.Join(badGroups, "; "), baseNote))
+		case len(names) == 0:
+			add("ok", "linux.groups", fmt.Sprintf("no Linux account Yubeos knows yet (under %s or mapped in the database): yubeos-userd creates them from Settings → Access%s", *linuxHome, baseNote))
+		default:
+			add("ok", "linux.groups", fmt.Sprintf("every Linux account Yubeos knows (%d) has resolvable supplementary groups%s", len(names), baseNote))
+		}
+		switch {
+		case mappedErr != nil:
+			add("warn", "linux.role", fmt.Sprintf("cannot read the account mappings from %s (%v): the Linux groups were not compared with the stored roles", daemonDB, mappedErr))
+		case len(badRoles) > 0:
+			add("fail", "linux.role", fmt.Sprintf("%s: the Linux group does not match the role stored in Yubeos (the state a role change whose usermod failed leaves behind), so the terminal and SMB see different permissions from the rest of Yubeos; retry the change from Settings → Access, or align the group with `usermod --groups <groups> <account>`", strings.Join(badRoles, "; ")))
+		case len(mapped) == 0:
+			add("ok", "linux.role", "no account maps a Linux identity yet: there is no Linux group to compare with a role")
+		default:
+			add("ok", "linux.role", fmt.Sprintf("the Linux group of every mapped account (%d) matches its role", len(mapped)))
+		}
+		checks = append(checks, auditChainCheck(context.Background(), daemonDB))
 		checks = append(checks, rootsWritableCheck(cfg.Files.RootPaths(), filepath.Join(*dropinDir, sysdunit.DropInName)))
 		if open := rootsWithoutGroups(cfg.Files); len(open) > 0 {
 			add("warn", "files.isolation", fmt.Sprintf("%s has no groups: every account with a mapped Linux identity can read and write it (accounts that live only in Yubeos need a rule); add groups to files.roots to isolate it", strings.Join(open, ", ")))
@@ -681,6 +721,139 @@ func rootsWithMissingGroups(f config.Files, groupExists func(string) bool) []roo
 		}
 	}
 	return out
+}
+
+// accountsWithUnresolvedGroups names the accounts whose supplementary group ids the passwd database lists but that
+// answer no group name: the state linuxacct.SetRole refuses, because `usermod --groups` replaces the whole list and would
+// drop that membership. Each entry is "name (gid, gid)", so the message says which id to repair.
+func accountsWithUnresolvedGroups(names []string, lookup func(string) (linuxacct.Account, bool)) []string {
+	var out []string
+	for _, n := range names {
+		acct, ok := lookup(n)
+		if !ok || len(acct.UnresolvedGroups) == 0 {
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s (%s)", n, strings.Join(acct.UnresolvedGroups, ", ")))
+	}
+	return out
+}
+
+// linuxMapping is one Linux account the daemon database maps, with the role the row gives it.
+type linuxMapping struct {
+	User  string
+	Admin bool
+}
+
+// mappedLinuxAccounts reads the mappings from the daemon database, so the checks also cover an account created by hand
+// outside the managed base and mapped in Settings → Access. A database that does not exist yet (a fresh installation)
+// maps nothing and is not an error.
+func mappedLinuxAccounts(ctx context.Context, path string) ([]linuxMapping, error) {
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	d, err := db.OpenReadOnly(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	defer d.Close()
+	accts, err := (identity.SQLStore{DB: d.DB}).Accounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]linuxMapping, 0, len(accts))
+	for _, a := range accts {
+		if a.LinuxUser != "" {
+			out = append(out, linuxMapping{User: a.LinuxUser, Admin: a.Role == identity.Admin})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].User < out[j].User })
+	return out, nil
+}
+
+// unionLinuxAccounts names every account exactly once: the directories under the managed base first, then the accounts
+// the database maps, sorted so two runs print the same line.
+func unionLinuxAccounts(listed []string, mapped []linuxMapping) []string {
+	seen := make(map[string]bool, len(listed)+len(mapped))
+	out := make([]string, 0, len(listed)+len(mapped))
+	for _, n := range listed {
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	for _, m := range mapped {
+		if !seen[m.User] {
+			seen[m.User] = true
+			out = append(out, m.User)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// accountsWithUnalignedRole names the mapped accounts whose Linux group does not agree with the role the row stores: the
+// terminal and SMB would grant them what the rest of Yubeos denies, or the other way round. Each entry says both sides,
+// so the administrator knows which one to change.
+func accountsWithUnalignedRole(mapped []linuxMapping, lookup func(string) (linuxacct.Account, bool), adminGroup, userGroup string) []string {
+	var out []string
+	for _, m := range mapped {
+		acct, ok := lookup(m.User)
+		if !ok || linuxacct.RoleAligned(acct, m.Admin, adminGroup, userGroup) {
+			continue
+		}
+		role := "user"
+		if m.Admin {
+			role = "admin"
+		}
+		out = append(out, fmt.Sprintf("%s (Yubeos %s, Linux %s)", m.User, role, linuxYubeosGroups(acct, adminGroup, userGroup)))
+	}
+	return out
+}
+
+// linuxYubeosGroups names the Yubeos groups the account is in, so a mismatch line says what the machine actually has.
+func linuxYubeosGroups(acct linuxacct.Account, adminGroup, userGroup string) string {
+	var out []string
+	for _, want := range []string{adminGroup, userGroup} {
+		if want == "" {
+			continue
+		}
+		in := acct.PrimaryGroup == want
+		for _, g := range acct.Groups {
+			if g == want {
+				in = true
+				break
+			}
+		}
+		if in {
+			out = append(out, want)
+		}
+	}
+	if len(out) == 0 {
+		return "no Yubeos group"
+	}
+	return strings.Join(out, ", ")
+}
+
+// auditChainCheck verifies the hash chain SECURITY.md §7 relies on. A missing database is a warning (there is nothing to
+// verify yet), an unreadable one a warning (this check did not run), and a broken chain a failure: rows were modified,
+// removed or reordered, so the log cannot be trusted until that is explained.
+func auditChainCheck(ctx context.Context, path string) check {
+	d, err := db.OpenReadOnly(ctx, path)
+	if errors.Is(err, os.ErrNotExist) {
+		return check{"warn", "audit", "no daemon database at " + path + " yet: the audit chain was not verified"}
+	}
+	if err != nil {
+		return check{"warn", "audit", fmt.Sprintf("cannot read %s (%v): the audit chain was not verified", path, err)}
+	}
+	defer d.Close()
+	n, err := audit.New(d, nil, nil).Verify(ctx)
+	if err != nil {
+		return check{"fail", "audit", fmt.Sprintf("the audit chain is BROKEN after %d valid entries (%v): rows were modified, removed or reordered, so the log cannot be trusted until this is explained (SECURITY.md §7); keep a copy of %s before repairing anything", n, err, path)}
+	}
+	return check{"ok", "audit", fmt.Sprintf("the audit chain is intact (%d entries verified)", n)}
 }
 
 // linuxGroupExists resolves a group through os/user, i.e. /etc/group (no cgo, no NSS plugins), the same source the

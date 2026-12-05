@@ -8,6 +8,7 @@ import (
 
 	"github.com/serpis172/Yubeos/internal/auth"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/linuxacct"
 	"github.com/serpis172/Yubeos/internal/problem"
 )
 
@@ -27,11 +28,22 @@ func (s *Server) registerUserRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/linux-accounts/{account}", s.require(RoleAdmin, s.linuxAccountsDelete, stepUp()))
 }
 
-// accountView is an account plus the Yubeos groups it is in.
+// accountView is an account plus the Yubeos groups it is in and, for a mapped one, what this machine says about its
+// Linux account: the supplementary group ids it cannot resolve and whether its Yubeos group disagrees with the role.
 type accountView struct {
 	identity.Account
 	Groups []string `json:"groups"`
+	// UnresolvedGroups are supplementary Linux group ids with no name on this machine (a group removed while its
+	// members kept the gid): linuxacct.SetRole refuses to rewrite the list, so a role change fails until it is repaired.
+	UnresolvedGroups []string `json:"unresolvedGroups,omitempty"`
+	// LinuxRoleMismatch is true when the mapped Linux account is not in the Yubeos group the stored role needs: the
+	// state a role change whose `usermod` failed leaves behind, which PATCHing the same role again repairs.
+	LinuxRoleMismatch bool `json:"linuxRoleMismatch,omitempty"`
 }
+
+// lookupLinuxAccount reads a mapped account's Linux groups (the daemon only reads /etc/passwd and /etc/group; the
+// account service is what writes). A variable so a test can describe an account without owning it on the machine.
+var lookupLinuxAccount = linuxacct.LookupAccount
 
 func (s *Server) accountStore(w http.ResponseWriter, r *http.Request) (identity.AccountStore, bool) {
 	if s.opts.Accounts == nil {
@@ -84,10 +96,18 @@ func (s *Server) usersList(w http.ResponseWriter, r *http.Request) {
 		if g == nil {
 			g = []string{}
 		}
-		out = append(out, accountView{Account: a, Groups: g})
+		v := accountView{Account: a, Groups: g}
 		if a.LinuxUser != "" {
 			mapped[a.LinuxUser] = true
+			// One lookup per mapped account: the page shows the Linux state next to the row, so a change that will
+			// fail (or already half-failed) is visible before the administrator submits the form again.
+			if linux, ok := lookupLinuxAccount(a.LinuxUser); ok {
+				v.UnresolvedGroups = linux.UnresolvedGroups
+				v.LinuxRoleMismatch = !linuxacct.RoleAligned(linux, a.Role == identity.Admin,
+					s.opts.Config.Auth.AdminGroup, s.opts.Config.Auth.UserGroup)
+			}
 		}
+		out = append(out, v)
 	}
 	// Accounts Yubeos created that no row maps: an orphaned creation, which the page offers to map or remove instead of
 	// leaving it to a shell.
