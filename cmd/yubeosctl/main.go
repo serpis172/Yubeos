@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/linuxacct"
 	"github.com/serpis172/Yubeos/internal/priv"
 	"github.com/serpis172/Yubeos/internal/privd/credstore"
 	"github.com/serpis172/Yubeos/internal/sysdunit"
@@ -147,11 +147,12 @@ func userCmd(args []string, out, errw io.Writer) int {
 		if *admin {
 			group = cfg.Auth.AdminGroup
 		}
-		if err := createLinuxAccount(name, group); err != nil {
+		acct, err := createLinuxAccount(name, group)
+		if err != nil {
 			fmt.Fprintln(errw, "yubeosctl:", err)
 			return 1
 		}
-		fmt.Fprintf(out, "Created the Linux account %s (home /home/%s, shell /bin/bash, group %s); the setup link below sets its password.\n", name, name, group)
+		fmt.Fprintf(out, "Created the Linux account %s (home %s, shell /bin/bash, group %s); the setup link below sets its password.\n", name, acct.Home, group)
 	} else if *linux {
 		fmt.Fprintf(out, "The Linux account %s already exists; nothing to create.\n", name)
 	}
@@ -293,27 +294,28 @@ func addLinuxToYubeosAccount(ctx context.Context, c *common, dbPath string, acct
 	if admin || acct.Role == identity.Admin {
 		group = cfg.Auth.AdminGroup
 	}
-	if err := createLinuxAccount(acct.Username, group); err != nil {
+	linuxAcct, err := createLinuxAccount(acct.Username, group)
+	if err != nil {
 		fmt.Fprintln(errw, "yubeosctl:", err)
 		return acct, 1
 	}
 	d, err := db.Open(ctx, dbPath, db.Migrations(), nil)
 	if err != nil {
-		fmt.Fprintln(errw, "yubeosctl:", err)
+		fmt.Fprintf(errw, "yubeosctl: the Linux account %s exists but the mapping was not saved (run the same command again to record it): %v\n", acct.Username, err)
 		return acct, 1
 	}
 	defer d.Close()
 	acct.LinuxUser = acct.Username
 	updated, err := (identity.SQLStore{DB: d.DB}).PutAccount(ctx, acct)
 	if err != nil {
-		fmt.Fprintln(errw, "yubeosctl:", err)
+		fmt.Fprintf(errw, "yubeosctl: the Linux account %s exists but the mapping was not saved (run the same command again to record it): %v\n", acct.Username, err)
 		return acct, 1
 	}
 	if err := auditCLI(ctx, d, "user.update", acct.Username, map[string]any{"role": string(updated.Role), "enabled": updated.Enabled, "linuxUser": updated.LinuxUser}); err != nil {
 		fmt.Fprintf(errw, "yubeosctl: the Linux account %s exists and is mapped, but the audit entry could not be written: %v\n", acct.Username, err)
 		return updated, 1
 	}
-	fmt.Fprintf(out, "Created the Linux account %s (home /home/%s, shell /bin/bash, group %s) and mapped it to %s.\n", acct.Username, acct.Username, group, acct.Username)
+	fmt.Fprintf(out, "Created the Linux account %s (home %s, shell /bin/bash, group %s) and mapped it to %s.\n", acct.Username, linuxAcct.Home, group, acct.Username)
 	fmt.Fprintln(out, "  It signs in here with its Yubeos password; the terminal and SMB now run as this account. Set its SMB password in Sharing.")
 	return updated, 0
 }
@@ -321,20 +323,19 @@ func addLinuxToYubeosAccount(ctx context.Context, c *common, dbPath string, acct
 // createLinuxAccount adds the ordinary Linux account the terminal and Samba need: a home directory, a login shell and
 // the group that decides the role. It runs here, as root and outside the helper's sandbox (which cannot write
 // /etc/passwd), and leaves the password locked: a setup link sets it through yubeos-priv, and Samba gets its own
-// password from the Sharing page.
-func createLinuxAccount(name, group string) error {
+// password from the Sharing page. The account itself is created by internal/linuxacct, the same code yubeos-userd runs
+// for Settings → Access, so both entry points produce the same account, in the same home.
+func createLinuxAccount(name, group string) (linuxacct.Account, error) {
 	if _, err := user.LookupGroup(group); err != nil {
-		return fmt.Errorf("the group %q does not exist: install the Yubeos groups first (the package ships them in sysusers.d), or create the account by hand with `sudo adduser %s` and map it in Settings → Access", group, name)
+		return linuxacct.Account{}, fmt.Errorf("the group %q does not exist: install the Yubeos groups first (the package ships them in sysusers.d), or create the account by hand with `sudo adduser %s` and map it in Settings → Access", group, name)
 	}
-	cmd := exec.Command("useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--groups", group, name)
-	if msg, err := cmd.CombinedOutput(); err != nil {
-		reason := strings.TrimSpace(string(msg))
-		if len(reason) > 300 {
-			reason = reason[:300]
-		}
-		return fmt.Errorf("useradd failed: %s", reason)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	acct, err := linuxacct.Create(ctx, name, linuxacct.Options{Groups: []string{group}})
+	if errors.Is(err, linuxacct.ErrExists) {
+		return linuxacct.Account{}, fmt.Errorf("the Linux account %s already exists with a home directory Yubeos does not manage: map it in Settings → Access instead of creating it, so the terminal and SMB use its own home", name)
 	}
-	return nil
+	return acct, err
 }
 
 // auditCLI records a change made from the machine's console in the same hash-chained log the Access page writes to:

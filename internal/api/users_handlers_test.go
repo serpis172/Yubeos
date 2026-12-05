@@ -10,21 +10,39 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
 )
 
-// fakeLinuxUsers stands in for yubeos-userd: it records the names the page asked for and answers with a fixed error.
+// fakeLinuxUsers stands in for yubeos-userd: it records what the page asked for and answers with a fixed error.
 type fakeLinuxUsers struct {
 	calls []string
+	admin []bool
 	err   error
 }
 
-func (f *fakeLinuxUsers) Create(_ context.Context, user string) error {
+func (f *fakeLinuxUsers) Create(_ context.Context, user string, admin bool) error {
 	f.calls = append(f.calls, user)
+	f.admin = append(f.admin, admin)
 	return f.err
+}
+
+// failingStore fails the next PutAccount, to reach the one state that spans two writes: the Linux account exists and
+// the Yubeos row does not.
+type failingStore struct {
+	identity.AccountStore
+	fail int
+}
+
+func (f *failingStore) PutAccount(ctx context.Context, a identity.Account) (identity.Account, error) {
+	if f.fail > 0 {
+		f.fail--
+		return identity.Account{}, errors.New("disk I/O error")
+	}
+	return f.AccountStore.PutAccount(ctx, a)
 }
 
 // The Access page can create the Linux account the terminal and SMB need, in the same step that creates the Yubeos
@@ -77,8 +95,8 @@ func TestCreateLinuxAccountFromTheAccessPage(t *testing.T) {
 	if created.LinuxUser != "mario" {
 		t.Fatalf("created = %+v, want linuxUser mario", created)
 	}
-	if len(linux.calls) != 1 || linux.calls[0] != "mario" {
-		t.Fatalf("account service calls = %v", linux.calls)
+	if len(linux.calls) != 1 || linux.calls[0] != "mario" || linux.admin[0] {
+		t.Fatalf("account service calls = %v admin=%v", linux.calls, linux.admin)
 	}
 
 	// A Yubeos name with a dot cannot be a Linux account name: refused before the service is asked.
@@ -95,6 +113,14 @@ func TestCreateLinuxAccountFromTheAccessPage(t *testing.T) {
 		t.Fatalf("both: %d %s", w.Code, w.Body)
 	}
 
+	// The role travels with the request: an administrator's Linux account joins the administrator group.
+	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "toad", "role": "admin", "password": "toad-long-password", "createLinux": true}, ""); w.Code != http.StatusCreated {
+		t.Fatalf("admin: %d %s", w.Code, w.Body)
+	}
+	if last := len(linux.admin) - 1; last < 0 || !linux.admin[last] {
+		t.Fatalf("an administrator's account was not created as one: %v", linux.admin)
+	}
+
 	// An account that exists only in Yubeos gets one later; asking again is a conflict, not a second creation.
 	if _, err := store.PutAccount(ctx, identity.Account{Username: "peach", Role: identity.User, Enabled: true, Source: identity.SourceYubeos}); err != nil {
 		t.Fatal(err)
@@ -107,6 +133,25 @@ func TestCreateLinuxAccountFromTheAccessPage(t *testing.T) {
 	}
 	if w := call(http.MethodPatch, "/api/v1/users/peach", map[string]any{"createLinux": true}, "peach"); w.Code != http.StatusConflict {
 		t.Fatalf("second patch: %d %s", w.Code, w.Body)
+	}
+
+	// The Linux account is created but the row cannot be stored. The answer says exactly that instead of a bare 500,
+	// nothing is stored, and submitting the form again stores the row: the account service reuses the account it
+	// created, so the state is recoverable without a shell.
+	s.opts.Accounts = &failingStore{AccountStore: store, fail: 1}
+	w = call(http.MethodPost, "/api/v1/users", map[string]any{"username": "yoshi", "password": "yoshi-long-password", "createLinux": true}, "")
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), "linux-account-orphaned") {
+		t.Fatalf("save failure: %d %s", w.Code, w.Body)
+	}
+	if _, ok, _ := store.Account(ctx, "yoshi"); ok {
+		t.Fatal("a failed save left a Yubeos account behind")
+	}
+	s.opts.Accounts = store
+	if w := call(http.MethodPost, "/api/v1/users", map[string]any{"username": "yoshi", "password": "yoshi-long-password", "createLinux": true}, ""); w.Code != http.StatusCreated {
+		t.Fatalf("retry after the failed save: %d %s", w.Code, w.Body)
+	}
+	if acct, ok, _ := store.Account(ctx, "yoshi"); !ok || acct.LinuxUser != "yoshi" {
+		t.Fatalf("after the retry = %+v ok=%v", acct, ok)
 	}
 
 	// The service's refusal (a name useradd will not take, an account that already exists) is a form error and nothing

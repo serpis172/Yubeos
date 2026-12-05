@@ -141,20 +141,25 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
 			"use PATCH to change it, or pick another name")
 		return
 	}
-	if req.CreateLinux {
-		if !s.createLinuxAccount(w, r, req.Username) {
-			return
-		}
-		req.LinuxUser = req.Username
-	}
+	// Hashing first keeps the window between creating the Linux account and storing the row as small as it can be.
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		s.writeAccountError(w, r, err)
 		return
 	}
+	if req.CreateLinux {
+		if !s.createLinuxAccount(w, r, req.Username, role == identity.Admin) {
+			return
+		}
+		req.LinuxUser = req.Username
+	}
 	acct, err := st.PutAccount(r.Context(), identity.Account{Username: req.Username, Role: role, Enabled: true,
 		Source: identity.SourceYubeos, LinuxUser: req.LinuxUser, PasswordHash: hash})
 	if err != nil {
+		if req.CreateLinux {
+			s.linuxAccountOrphaned(w, r, req.Username, err)
+			return
+		}
 		s.writeAccountError(w, r, err)
 		return
 	}
@@ -225,10 +230,6 @@ func (s *Server) usersUpdate(w http.ResponseWriter, r *http.Request) {
 				"clear the field to create an account named like the Yubeos one")
 			return
 		}
-		if !s.createLinuxAccount(w, r, target) {
-			return
-		}
-		next.LinuxUser = target
 	}
 	// Nobody may lock themselves out, and the installation always keeps one enabled administrator.
 	if target == p.Username && (!next.Enabled || next.Role != identity.Admin) {
@@ -249,8 +250,20 @@ func (s *Server) usersUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Only once every refusal is behind us: an account that is not going to be stored must not be created on the
+	// machine either.
+	if req.CreateLinux {
+		if !s.createLinuxAccount(w, r, target, next.Role == identity.Admin) {
+			return
+		}
+		next.LinuxUser = target
+	}
 	updated, err := st.PutAccount(r.Context(), next)
 	if err != nil {
+		if req.CreateLinux {
+			s.linuxAccountOrphaned(w, r, target, err)
+			return
+		}
 		s.writeAccountError(w, r, err)
 		return
 	}
@@ -356,8 +369,9 @@ func (s *Server) usersDelete(w http.ResponseWriter, r *http.Request) {
 
 // createLinuxAccount asks yubeos-userd for the Linux account behind a Yubeos account (docs/modules/access.md §6).
 // Nothing is stored when it fails: the form answers with the helper's reason, because it is something the administrator
-// can act on (the name is taken, the service is not running, useradd refuses the name).
-func (s *Server) createLinuxAccount(w http.ResponseWriter, r *http.Request, name string) bool {
+// can act on (the name is taken, the service is not running, useradd refuses the name). admin picks the Yubeos group the
+// account joins, so its Linux identity has the role the form chose.
+func (s *Server) createLinuxAccount(w http.ResponseWriter, r *http.Request, name string, admin bool) bool {
 	if !identity.ValidLinuxName(name) {
 		problem.Write(w, r, http.StatusUnprocessableEntity, "linux-account-refused", "The Linux account was refused",
 			"a Linux account name is 1..32 characters: lowercase letters, digits, '-' or '_', starting with a letter or '_' (the Yubeos name has no dots here); map an existing account instead")
@@ -368,7 +382,7 @@ func (s *Server) createLinuxAccount(w http.ResponseWriter, r *http.Request, name
 			"Linux accounts cannot be created here", "the daemon has no account service configured")
 		return false
 	}
-	if err := s.opts.LinuxUsers.Create(r.Context(), name); err != nil {
+	if err := s.opts.LinuxUsers.Create(r.Context(), name, admin); err != nil {
 		if errors.Is(err, identity.ErrInvalid) {
 			problem.Write(w, r, http.StatusUnprocessableEntity, "linux-account-refused",
 				"The Linux account was refused", err.Error())
@@ -380,6 +394,17 @@ func (s *Server) createLinuxAccount(w http.ResponseWriter, r *http.Request, name
 		return false
 	}
 	return true
+}
+
+// linuxAccountOrphaned answers the one failure that spans two write paths: the Linux account now exists, the Yubeos
+// row does not. Saying so is what makes the next step the administrator can take obvious — submitting the form again
+// reuses the account (the account service only adopts the accounts it created itself) and stores the row.
+func (s *Server) linuxAccountOrphaned(w http.ResponseWriter, r *http.Request, name string, err error) {
+	s.opts.Log.Error("linux account created but the Yubeos account was not saved", "reqId", RequestID(r.Context()),
+		"user", name, "err", err)
+	problem.Write(w, r, http.StatusInternalServerError, "linux-account-orphaned",
+		"The Linux account was created but the Yubeos account was not saved",
+		"the Linux account "+name+" exists on this machine and no Yubeos account maps it: submit the form again to reuse it, or map it from another account. The error was: "+err.Error())
 }
 
 // otherEnabledAdmins counts the enabled administrators other than skip.

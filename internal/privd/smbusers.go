@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
+	"github.com/serpis172/Yubeos/internal/linuxacct"
 	"github.com/serpis172/Yubeos/internal/priv"
 )
 
@@ -21,8 +21,6 @@ const (
 	minSMBPass  = 8
 	maxSMBPass  = 128
 )
-
-var linuxName = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 
 // lookupSambaAccount is replaced in tests (they cannot create system accounts).
 var lookupSambaAccount = lookupAccount
@@ -38,7 +36,7 @@ type sambaUserInput struct {
 }
 
 func checkSambaUser(name string) *priv.Error {
-	if !linuxName.MatchString(name) {
+	if !linuxacct.ValidName(name) {
 		return priv.Errorf(priv.CodeInvalidParams, "invalid user name")
 	}
 	acct, err := lookupSambaAccount(name)
@@ -96,7 +94,7 @@ func sambaUserStatus(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
-	if !linuxName.MatchString(in.User) {
+	if !linuxacct.ValidName(in.User) {
 		return nil, priv.Errorf(priv.CodeInvalidParams, "invalid user name")
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)

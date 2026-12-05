@@ -33,6 +33,8 @@ func run(args []string) int {
 		daemonUser = fs.String("daemon-user", "yubeos", "Linux user the yubeosd daemon runs as (allowed peer)")
 		extraUIDs  = fs.String("allow-uid", "", "additional peer uids, comma-separated (tests/development only)")
 		group      = fs.String("socket-group", "", "group that owns the socket (default: the daemon user's primary group)")
+		adminGroup = fs.String("admin-group", "yubeos-admin", "Yubeos group an administrator's Linux account joins")
+		userGroup  = fs.String("user-group", "yubeos-user", "Yubeos group an ordinary Linux account joins")
 		logLevel   = fs.String("log-level", "info", "debug|info|warn|error")
 		showVer    = fs.Bool("version", false, "print version and exit")
 	)
@@ -81,7 +83,9 @@ func run(args []string) int {
 
 	syscall.Umask(0o077)
 	srv := privd.NewServer(log, allowed...)
-	privd.RegisterUsers(srv)  // users.create: the whole point of this service
+	// users.create: the whole point of this service. The Yubeos group comes from these flags rather than the caller, so
+	// the page cannot ask for a group of its choosing.
+	privd.RegisterUsers(srv, privd.UserOptions{AdminGroup: *adminGroup, UserGroup: *userGroup})
 	privd.RegisterSystem(srv) // system.ping: `yubeosctl doctor` checks that the service is up
 
 	if err := os.MkdirAll(dirOf(*socket), 0o755); err != nil {
@@ -94,7 +98,7 @@ func run(args []string) int {
 		return 1
 	}
 	log.Info("yubeos-userd started", "version", version.Version, "socket", *socket, "allowedUIDs", allowed,
-		"methods", len(srv.Methods()))
+		"adminGroup", *adminGroup, "userGroup", *userGroup, "methods", len(srv.Methods()))
 	if err := srv.Serve(ctx, ln); err != nil {
 		log.Error("serve", "err", err)
 		return 1
