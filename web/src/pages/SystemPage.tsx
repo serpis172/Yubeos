@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSystemInfo } from "../lib/api";
+import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
 import styles from "./Page.module.css";
 
@@ -8,6 +9,7 @@ import styles from "./Page.module.css";
 export function SystemPage() {
   const t = useT();
   useEffect(() => { document.title = `${t("system.title")} · Yubeos`; }, [t]);
+  const me = useMe();
   const q = useQuery({
     queryKey: ["system-info"],
     queryFn: ({ signal }) => getSystemInfo(signal),
@@ -42,6 +44,16 @@ export function SystemPage() {
           </table>
         )}
       </section>
+
+      {me.data?.role === "admin" && (
+        <section className={styles.card} aria-label={t("system.backup")}>
+          <h2>{t("system.backup")}</h2>
+          <p className={styles.hint}>{t("system.backupHint")}</p>
+          <div className={styles.row}>
+            <a className={styles.button} href="/api/v1/system/export" download>{t("system.backupDownload")}</a>
+          </div>
+        </section>
+      )}
 
       {q.data && (
         <section className={styles.card} aria-label={t("system.capabilities")}>

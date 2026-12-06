@@ -94,6 +94,6 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
 - Session recording (`terminal.recordSessions`) is not implemented.
 - `auth.mode: pam` is not implemented (TD-021 was scoped to API tokens only).
 - Repo star growth comes from Yubeos' own snapshots, so the first days of a fresh install show "estimated" (TD-008).
-- Datasets and snapshots, SMTP/webhook alerts and the kernel-enforced per-user file worker are designed in ROADMAP Items 5, 6 and 7 (stage 2) but not shipped in 1.0. Backup/restore ships as `yubeosctl backup|restore` only (no HTTP endpoints or Settings page yet).
+- Datasets and snapshots, SMTP/webhook alerts and the kernel-enforced per-user file worker are designed in ROADMAP Items 5, 6 and 7 (stage 2) but not shipped in 1.0. Backup ships as `yubeosctl backup` and a Settings → System download; restore is `yubeosctl restore` only (no `POST /system/restore` yet).
 - The audit viewer shows the hash-chained log; unit logs (`journalctl`) stay in the shell.
 - The release `.deb` is unsigned and there is no apt repository yet (ROADMAP Item 13).

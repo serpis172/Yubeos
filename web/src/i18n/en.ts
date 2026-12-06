@@ -649,6 +649,9 @@ const en = {
   "system.missing": "not installed",
   "system.loading": "Loading host information…",
   "system.failed": "Could not read the host information.",
+  "system.backup": "Backup",
+  "system.backupHint": "Downloads the daemon database and the configuration as a checksummed archive with a manifest. Credentials, file data and add-on volumes are not included. Restore from a shell with `yubeosctl restore` while the daemon is stopped.",
+  "system.backupDownload": "Download backup",
 } as const;
 
 export default en;

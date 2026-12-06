@@ -278,7 +278,16 @@ func run(args []string, environ []string) int {
 		linuxUsers = identity.PrivLinuxUsers{Caller: priv.NewClient(*usersSock)}
 	}
 
+	// The browser export archives the same files `yubeosctl backup` does; the package path is used when no
+	// --config was given.
+	configForBackup := *cfgPath
+	if configForBackup == "" {
+		if _, err := os.Stat("/etc/yubeos/config.yaml"); err == nil {
+			configForBackup = "/etc/yubeos/config.yaml"
+		}
+	}
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
+		DB: database, ConfigPath: configForBackup,
 		LinuxUsers: linuxUsers,
 		Metrics:    store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,

@@ -15,6 +15,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/auth"
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
+	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/identity"
 	"github.com/serpis172/Yubeos/internal/metrics"
@@ -78,6 +79,10 @@ type Options struct {
 	LockdownFile string
 	// HostFacts overrides host probing (tests). Default: real probing, cached for factsTTL.
 	HostFacts func() hostFacts
+	// DB is the daemon database, used by GET /system/export (nil: the export answers 503).
+	DB *db.DB
+	// ConfigPath is the configuration file the export archives ("" : only the database).
+	ConfigPath string
 }
 
 // Server holds shared state for handlers.
@@ -136,6 +141,7 @@ func New(o Options) http.Handler {
 	s.registerTerminalRoutes(mux)
 	s.registerVMRoutes(mux)
 	s.registerAuditRoutes(mux)
+	s.registerBackupRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.

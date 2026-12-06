@@ -650,6 +650,9 @@ const it: Dict = {
   "system.missing": "non installato",
   "system.loading": "Lettura delle informazioni sulla macchina…",
   "system.failed": "Impossibile leggere le informazioni sulla macchina.",
+  "system.backup": "Backup",
+  "system.backupHint": "Scarica il database del daemon e la configurazione come archivio con checksum e manifest. Credenziali, dati dei file e volumi degli add-on non sono inclusi. Il ripristino si fa da shell con `yubeosctl restore` a servizio fermo.",
+  "system.backupDownload": "Scarica il backup",
 };
 
 export default it;
