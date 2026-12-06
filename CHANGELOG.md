@@ -2,6 +2,37 @@
 
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/), versioning: [SemVer](https://semver.org/).
 
+## [1.0.0] — unreleased
+
+The first release of the complete phase list: dashboard, terminal, File Explorer with the Yubeos access model, Disk Manager (ZFS), Sharing (SMB/NFS), add-ons, Repo-Papers and virtual machines, on top of the authentication and privilege-separation spine. The gate in [docs/RELEASE.md](docs/RELEASE.md) is **not fully ticked yet** — VM-lab acceptance, the independent security review and the apt repository are still open — so this section is the release note to finish when `v1.0.0` is tagged, not a claim that the tag exists.
+
+### Added
+- **Audit log viewer:** Settings → Audit log shows the hash-chained log to administrators, with `actor`, `action`, `from` and `to` filters, cursor paging, the chain recomputed over the rows on screen (a broken link shows a warning instead of a clean list) and NDJSON/CSV export of the same page; every export is itself an audit event (`audit.export`). `GET /api/v1/audit` is in the OpenAPI contract. Read-only by design: no route edits or deletes a row.
+- **Settings → System:** the page behind the sidebar entry now shows the build version, host name, uptime, OS and kernel and the detected capabilities (`zpool`, `smartctl`, `smbd`, `exportfs`, `docker`, `nvidia-smi`, `systemd-run`), so an installation can be checked without a shell.
+- **Backup and restore (`yubeosctl backup|restore`):** a versioned, checksummed tar.gz of the daemon database (`VACUUM INTO`) and `config.yaml` with a manifest (format, app version, schema version, sha256 per member). Restore validates the whole archive in a staging directory — allow-listed members only, checksums, `PRAGMA integrity_check`, schema not newer than the binary — refuses while `yubeosd` is running, and always keeps the database it replaces as `yubeos.db.pre-restore-<timestamp>.bak`. Credentials deliberately stay out (the helper store is not exported), and the archived configuration is not applied unless `--restore-config` is given.
+- **Release pipeline:** `.github/workflows/release.yml` runs the tests and the generated-client check, builds the `.deb`, writes a CycloneDX SBOM from `go.mod` and `web/package-lock.json` (`scripts/sbom.py`, no network, no scanner download), adds `SHA256SUMS` and ships `scripts/install.sh`, which verifies the checksum before `apt-get install`. A `v*` tag publishes all four as GitHub release assets.
+- Feature set: see the sections below for what each phase added (accounts in Yubeos, access groups and rules, per-user file roots, pool write paths through the helper, SMB passwords, virtual machines with a serial console, Repo-Papers library, API tokens, 2FA and passkeys).
+
+### Breaking changes
+- `auth.require2faForAdmins` was replaced by `auth.require2fa: none|admins|all`.
+- A mutating request authenticated with an API token needs `admin` or the route's own scope (`files` for `/files/*`); a `read` token can no longer write.
+- `files.roots` entries may be objects (`{path, label, groups, mode}`); the historical string form is still accepted and keeps the root visible to every signed-in user, which `yubeosctl doctor` reports as `files.isolation`.
+- In a packaged install, the file roots are writable only through the generated systemd drop-in (`yubeosctl dropin --reload`, run by `postinst`). A manual install must run it, or uploads/renames/deletes answer `409 read-only`.
+- Add-on UIs never share the Yubeos origin: they open on an isolated subdomain or a direct link on another host.
+- `/audit` is now served (admin only). `/jobs*` is still not served and is absent from the contract.
+
+### Migrations
+- Migrations `0001`–`0012` (SQLite) apply automatically on start, in order, each with a consistent `<state-dir>/yubeos.db.pre-migrate-<schema>.bak` written before the first change. They are forward-only: downgrading means restoring that backup with the previous package (documented steps in [docs/RELEASE.md](docs/RELEASE.md) §1).
+- New installs need no manual step; existing pre-1.0 state keeps its accounts (`users_meta`), shares, aliases and preferences.
+
+### Known limitations
+- The privilege-separation units, AppArmor profiles, `useradd` path, ZFS/Samba/Docker write paths and the terminal sandbox have not run on a real systemd/AppArmor/ZFS host from this build environment (TD-022, TD-038, TD-040); the VM-lab checklist in [docs/RELEASE.md](docs/RELEASE.md) §2–§4 is what closes them.
+- Terminal sessions use the ADR-0014 fork+Credential spawner: no `loginctl` session and no `sudo`/`$HOME` in the packaged sandbox (TD-033).
+- File operations still run as the daemon account; the application-level filter is shipped, the kernel-enforced per-user worker (Item 7 stage 2) is not (TD-039).
+- No catalogue signature enforcement, no image-digest pinning, no isolated add-on subdomain proxy (TD-006).
+- No datasets/snapshots CRUD, alerts, apt repository or cosign signature yet (ROADMAP Items 5, 6, 13). Backup/restore is CLI-only: the HTTP endpoints and the Settings page are still open (Item 8).
+- `terminal.recordSessions` and `auth.mode: pam` are not implemented.
+
 ## [Unreleased]
 
 ### Added (SMB identities from Yubeos)

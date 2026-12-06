@@ -10,7 +10,7 @@
 | Unit (UI) | Vitest + Testing Library | hooks, components, theme engine, formatters | every PR |
 | Component visual | 🟦 planned (Storybook + Playwright screenshots, TD-011) | components & key pages in `--demo` | every PR (planned) |
 | E2E | 🟦 planned Playwright suite (TD-011); Go HTTP-flow tests cover the auth/API paths today | login, dashboard live data, file ops, disk alias, add-on install, theme change | every PR (planned) |
-| Integration (real) | VM lab (QEMU); `make vm-test` is a placeholder that exits with "not implemented yet" | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (no fsworker, no ACME — neither exists) | nightly + before release |
+| Integration (real) | VM lab (QEMU); `make vm-test` runs the `-tags vmlab` libvirt/QEMU smoke (create, start, console, stop, delete) on a real host | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (no fsworker, no ACME — neither exists) | nightly + before release |
 | Security | `govulncheck`, CodeQL (workflow present), `gitleaks` (CI), `npm audit`, `gosec` (planned), ZAP baseline vs demo, hostile-input suites, fuzzing (`go test -fuzz`) on parsers/path/manifest | | PR (static) / nightly (dynamic) |
 | Performance | `k6` (API), soak script (metrics/ws), Lighthouse CI | budgets from ARCHITECTURE §1 & UI-DESIGN §6 | nightly |
 | Accessibility | axe-core in Playwright | each page × 2 themes | every PR |
@@ -34,7 +34,7 @@ Fixtures are sanitised (serial numbers, WWNs, hostnames, IPs, MACs replaced) by 
 
 ## 5. Quality gates
 
-Coverage is a signal, not a goal: ≥ 80 % on `internal/{auth,privd,files,storage,addons,repopapers}`, ≥ 70 % overall; **no merge** with failing required checks, new `// TODO` without issue link, or new debt without a TECH-DEBT entry. Flaky test policy: quarantined within 24 h, fixed within a week or deleted.
+Coverage is a signal, not a goal: ≥ 80 % on `internal/{auth,privd,files,storage,addons,repopapers}`, ≥ 70 % overall. These are targets measured with `make test`/`-cover`, not a CI gate yet. **No merge** with failing required checks, new `// TODO` without issue link, or new debt without a TECH-DEBT entry. Flaky test policy: quarantined within 24 h, fixed within a week or deleted.
 
 ## 6. Release checklist (excerpt)
 

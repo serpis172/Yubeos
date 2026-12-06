@@ -94,6 +94,65 @@ func indexOf(s, sub string) int {
 	return -1
 }
 
+func TestListFiltersCursorAndTimeWindow(t *testing.T) {
+	l, _ := newLog(t)
+	ctx := context.Background()
+	fc := clock.NewFake(time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC))
+	l.clk = fc
+	for _, a := range []string{"a.one", "a.two", "a.two", "a.three"} {
+		if err := l.Append(ctx, Entry{Actor: "alice", Action: a, Result: OK}); err != nil {
+			t.Fatal(err)
+		}
+		fc.Advance(time.Minute)
+	}
+
+	all, err := l.List(ctx, Filter{})
+	if err != nil || len(all) != 4 {
+		t.Fatalf("unfiltered list: n=%d err=%v", len(all), err)
+	}
+	twos, err := l.List(ctx, Filter{Action: "a.two"})
+	if err != nil || len(twos) != 2 {
+		t.Fatalf("action filter: n=%d err=%v", len(twos), err)
+	}
+	page, err := l.List(ctx, Filter{AfterID: twos[0].ID, Limit: 1})
+	if err != nil || len(page) != 1 || page[0].ID != twos[1].ID {
+		t.Fatalf("cursor page: %+v err=%v", page, err)
+	}
+	// Rows are written 10:00, 10:01, 10:02, 10:03; from 10:02 inclusive keeps the last two.
+	cut := time.Date(2026, 12, 6, 10, 2, 0, 0, time.UTC).UnixMilli()
+	recent, err := l.List(ctx, Filter{From: cut})
+	if err != nil || len(recent) != 2 || recent[0].Action != "a.two" {
+		t.Fatalf("from filter: %+v err=%v", recent, err)
+	}
+	if _, err := l.List(ctx, Filter{Limit: 10_000}); err != nil {
+		t.Fatalf("oversized limit must be capped, not fail: %v", err)
+	}
+
+	checked, err := l.VerifyRange(ctx, twos[0].ID, twos[1].ID)
+	if err != nil || checked != 2 {
+		t.Fatalf("verify range: n=%d err=%v", checked, err)
+	}
+}
+
+func TestVerifyRangeDetectsATamperedRow(t *testing.T) {
+	l, d := newLog(t)
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		_ = l.Append(ctx, Entry{Actor: "a", Action: "x", Result: OK})
+	}
+	if _, err := d.Exec(`UPDATE audit_log SET actor='mallory' WHERE id=2`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.VerifyRange(ctx, 2, 3); !errors.Is(err, ErrChainBroken) {
+		t.Fatalf("an edited row inside the page must be reported: %v", err)
+	}
+	// A page that starts after the edit cannot see it: the check covers the returned rows, not the whole table
+	// (`yubeosctl audit verify` does that, and `function TestVerifyDetectsTamperingAndDeletion` covers it).
+	if _, err := l.VerifyRange(ctx, 3, 3); err != nil {
+		t.Fatalf("a later page still links correctly: %v", err)
+	}
+}
+
 func TestInvalidEntriesRejected(t *testing.T) {
 	l, _ := newLog(t)
 	if l.Append(context.Background(), Entry{Action: "", Result: OK}) == nil || l.Append(context.Background(), Entry{Action: "x", Result: "maybe"}) == nil {

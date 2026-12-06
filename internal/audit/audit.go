@@ -145,6 +145,142 @@ func nullable(s string) any {
 // ErrChainBroken is returned by Verify when a row was modified, removed or reordered.
 var ErrChainBroken = errors.New("audit: hash chain broken")
 
+// Row is one stored entry as read back by the viewer (docs/SECURITY.md §7). Params are already redacted when stored.
+type Row struct {
+	ID     int64           `json:"id"`
+	TS     int64           `json:"ts"` // Unix milliseconds
+	Actor  string          `json:"actor,omitempty"`
+	Role   string          `json:"role,omitempty"`
+	IP     string          `json:"ip,omitempty"`
+	ReqID  string          `json:"reqId,omitempty"`
+	Action string          `json:"action"`
+	Target string          `json:"target,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
+	Result string          `json:"result"`
+	JobID  string          `json:"jobId,omitempty"`
+}
+
+// Filter selects audit rows for the viewer. Zero values mean "no bound"; AfterID is the pagination cursor
+// (rows are ordered by id, oldest first, exactly like the chain).
+type Filter struct {
+	Actor   string
+	Action  string
+	From    int64 // inclusive, Unix milliseconds
+	To      int64 // inclusive, Unix milliseconds
+	AfterID int64
+	Limit   int
+}
+
+// MaxFilterLimit caps one page so a request can never read the whole table into memory.
+const MaxFilterLimit = 200
+
+// List returns at most Filter.Limit rows (default 50, capped at MaxFilterLimit).
+func (l *Log) List(ctx context.Context, f Filter) ([]Row, error) {
+	var q strings.Builder
+	q.WriteString(`SELECT id, ts, actor, role, ip, req_id, action, target, params, result, job_id FROM audit_log WHERE 1=1`)
+	var args []any
+	if f.Actor != "" {
+		q.WriteString(` AND actor = ?`)
+		args = append(args, f.Actor)
+	}
+	if f.Action != "" {
+		q.WriteString(` AND action = ?`)
+		args = append(args, f.Action)
+	}
+	if f.From > 0 {
+		q.WriteString(` AND ts >= ?`)
+		args = append(args, f.From)
+	}
+	if f.To > 0 {
+		q.WriteString(` AND ts <= ?`)
+		args = append(args, f.To)
+	}
+	if f.AfterID > 0 {
+		q.WriteString(` AND id > ?`)
+		args = append(args, f.AfterID)
+	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > MaxFilterLimit {
+		limit = MaxFilterLimit
+	}
+	q.WriteString(` ORDER BY id LIMIT ?`)
+	args = append(args, limit)
+
+	rows, err := l.db.QueryContext(ctx, q.String(), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Row, 0, limit)
+	for rows.Next() {
+		var (
+			r                      Row
+			actor, role, ip, reqID sql.NullString
+			target, params, jobID  sql.NullString
+		)
+		if err := rows.Scan(&r.ID, &r.TS, &actor, &role, &ip, &reqID, &r.Action, &target, &params, &r.Result, &jobID); err != nil {
+			return nil, err
+		}
+		r.Actor, r.Role, r.IP, r.ReqID, r.Target, r.JobID = actor.String, role.String, ip.String, reqID.String, target.String, jobID.String
+		if params.Valid && json.Valid([]byte(params.String)) {
+			r.Params = json.RawMessage(params.String)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// VerifyRange recomputes the chain over rows fromID..toID (0 = open end) and returns how many rows it checked.
+// The first row is seeded with the stored hash of its predecessor, so a page whose predecessor was modified is
+// reported too; a verify failure names the row and what is wrong with it.
+func (l *Log) VerifyRange(ctx context.Context, fromID, toID int64) (int, error) {
+	var prev []byte
+	if fromID > 1 {
+		if err := l.db.QueryRowContext(ctx, `SELECT hash FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT 1`, fromID).Scan(&prev); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+	}
+	q := `SELECT id, ts, actor, role, ip, req_id, action, target, params, result, job_id, prev_hash, hash FROM audit_log WHERE id >= ?`
+	args := []any{fromID}
+	if toID > 0 {
+		q += ` AND id <= ?`
+		args = append(args, toID)
+	}
+	q += ` ORDER BY id`
+	rows, err := l.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var (
+			id, ts                                 int64
+			actor, role, ip, reqID, target, params sql.NullString
+			jobID                                  sql.NullString
+			action, result                         string
+			storedPrev, hash                       []byte
+		)
+		if err := rows.Scan(&id, &ts, &actor, &role, &ip, &reqID, &action, &target, &params, &result, &jobID, &storedPrev, &hash); err != nil {
+			return n, err
+		}
+		if !bytes.Equal(storedPrev, prev) {
+			return n, fmt.Errorf("%w: row %d does not link to its predecessor", ErrChainBroken, id)
+		}
+		e := Entry{Actor: actor.String, Role: role.String, IP: ip.String, ReqID: reqID.String, Action: action, Target: target.String, Result: result, JobID: jobID.String}
+		want := entryHash(prev, ts, e, params.String)
+		if !bytes.Equal(want[:], hash) {
+			return n, fmt.Errorf("%w: row %d content was modified", ErrChainBroken, id)
+		}
+		prev = hash
+		n++
+	}
+	return n, rows.Err()
+}
+
 // Verify recomputes the chain and returns the number of verified rows.
 func (l *Log) Verify(ctx context.Context) (int, error) {
 	rows, err := l.db.QueryContext(ctx,

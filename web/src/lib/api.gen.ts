@@ -84,6 +84,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the hash-chained audit log (admin); format=ndjson|csv exports the same page */
+        get: {
+            parameters: {
+                query?: {
+                    actor?: string;
+                    action?: string;
+                    /** @description Inclusive lower bound, RFC 3339 or Unix milliseconds */
+                    from?: string;
+                    /** @description Inclusive upper bound, RFC 3339 or Unix milliseconds */
+                    to?: string;
+                    /** @description Return entries with an id greater than this one */
+                    cursor?: string;
+                    limit?: number;
+                    format?: "json" | "ndjson" | "csv";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page (oldest first) with the hash-chain check for those rows, or the export in the requested format */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuditPage"];
+                        "application/x-ndjson": string;
+                        "text/csv": string;
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -2282,6 +2334,33 @@ export interface components {
             };
             capabilities: {
                 [key: string]: boolean;
+            };
+        };
+        AuditEntry: {
+            id: number;
+            /** @description Unix milliseconds */
+            ts: number;
+            actor?: string;
+            role?: string;
+            ip?: string;
+            reqId?: string;
+            action: string;
+            target?: string;
+            /** @description Already redacted when the entry was written */
+            params?: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            result: "ok" | "fail" | "denied";
+            jobId?: string;
+        };
+        AuditPage: {
+            items: components["schemas"]["AuditEntry"][];
+            nextCursor?: string;
+            chain: {
+                ok: boolean;
+                checked: number;
+                error?: string;
             };
         };
         SecondFactorChallenge: {

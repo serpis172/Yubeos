@@ -51,11 +51,11 @@ sudo yubeosctl doctor
 
 ## 3. Install, first run, upgrade, rollback
 
-**Not available yet:** there is no `install.sh` and no apt repository; use the manual steps in §2 until the packaging work in ROADMAP P9 is finished. The commands below are the target.
+`install.sh` is published with every tagged release and verifies the `.deb` against the release's `SHA256SUMS` before handing it to `apt`. There is **no apt repository yet** (ROADMAP Item 13), so `apt upgrade` does not see Yubeos: install the next release the same way, or with `dpkg -i`.
 
 ```bash
-curl -fsSL https://github.com/serpis172/Yubeos/releases/latest/download/install.sh | sudo bash   # verifies checksum + cosign signature
-# or: add apt repo (key pinned), apt install yubeos
+curl -fsSL https://github.com/serpis172/Yubeos/releases/latest/download/install.sh | sudo bash   # verifies SHA256SUMS
+# or, once the apt repository exists: apt install yubeos
 sudo yubeosctl doctor
 sudo groupadd -f yubeos-admin && sudo usermod -aG yubeos-admin <your-user>
 sudo yubeosctl user add <your-user> --admin       # prints the one-time setup link
@@ -79,11 +79,12 @@ Exposure guidance: the recommended way to reach Yubeos from outside is a private
 ## 5. Operations
 
 - **Logs:** journald (`yubeosd`, `yubeos-priv`, `yubeos-audit`).
-- **Backup:** config + DB are small; `yubeosctl export-config` is **not implemented** yet, so copy `/etc/yubeos/config.yaml` and the SQLite databases (`/var/lib/yubeos/yubeos.db`, `/var/lib/yubeos-priv/credentials.db`, with the service stopped). ZFS data is protected by snapshots/replication, not by Yubeos.
+- **Backup:** `sudo yubeosctl backup --out /root/yubeos-$(date -u +%F).tar.gz` exports the daemon database (`VACUUM INTO`, safe while the daemon runs) and `/etc/yubeos/config.yaml`, with a `manifest.json` holding the format, app and schema version and one sha256 per member. It deliberately does **not** contain the credential store (`/var/lib/yubeos-priv`), file data or add-on volumes: copy those separately, or keep the helper state on the backup disk. ZFS data is protected by snapshots/replication, not by Yubeos.
+- **Restore:** `sudo systemctl stop yubeosd`, then `sudo yubeosctl restore /root/yubeos-2026-12-06.tar.gz`. The archive is validated in a staging directory (format, allow-list, checksums, `PRAGMA integrity_check`, schema not newer than the binary) before anything is replaced, and the current database is always kept as `yubeos.db.pre-restore-<timestamp>.bak`. The archived configuration is written next to the live one (`config.yaml.from-backup-<timestamp>`) unless `--restore-config` is passed. Start the daemon afterwards. The HTTP endpoints and the Settings page for this are still open (ROADMAP Item 8).
 - **Monitoring:** `/healthz` is the only health endpoint; there is no Prometheus `/metrics` endpoint (the `/api/v1/metrics/*` routes are the dashboard's JSON API).
 - **Certificates:** the daemon re-checks every 6 h and on `SIGHUP`: self-signed certificates are regenerated 30 days before expiry, replaced `files` certificates are picked up without a restart (a failed reload keeps the previous certificate). Built-in ACME is **not implemented** (`tls.mode: acme` is rejected by config validation, TD-013); use `tls.mode: files` with a certificate from certbot/Caddy or a TLS-terminating proxy.
 - **Time:** relies on system NTP; clock jumps invalidate nothing but are logged.
 
 ## 6. Release artifacts
 
-**Planned, not produced yet:** tarballs, apt repository metadata, `install.sh`, `SHA256SUMS`, cosign signatures and a CycloneDX SBOM. Today `make build`/`make deb` produce local artifacts (unsigned) and there is no GitHub release pipeline.
+Every `v*` tag builds a release (`.github/workflows/release.yml`) with the `.deb`, a CycloneDX SBOM (`sbom.cdx.json`), `SHA256SUMS` and `install.sh`. The package is **unsigned**, and there is no apt repository metadata or cosign signature/attestation yet (ROADMAP Item 13): the checksum proves the download matches the release, not who built it. Locally, `make build`/`make deb` produce the same artifacts without publishing them.

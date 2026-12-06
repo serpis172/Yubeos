@@ -19,6 +19,8 @@ export type MetricDevice = components["schemas"]["MetricDevice"];
 export type MetricSeries = components["schemas"]["MetricSeries"];
 export type WebAuthnChallenge = components["schemas"]["WebAuthnChallenge"];
 export type SecondFactorChallenge = components["schemas"]["SecondFactorChallenge"];
+export type AuditEntry = components["schemas"]["AuditEntry"];
+export type AuditPage = components["schemas"]["AuditPage"];
 
 /** Error carrying an RFC 9457 problem document (or a synthesized one for network/timeout failures). */
 export class ApiError extends Error {
@@ -111,6 +113,36 @@ export async function api<T>(path: string, init: ApiOptions = {}): Promise<T> {
 }
 
 export const getSystemInfo = (signal?: AbortSignal) => api<SystemInfo>("/system/info", { signal });
+
+// ---- audit viewer (docs/ROADMAP.md Item 12) ----------------------------------------------------------------------
+export interface AuditFilters {
+  actor?: string;
+  action?: string;
+  /** RFC 3339 timestamp; the API also accepts Unix milliseconds. */
+  from?: string;
+  to?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+function auditQuery(f: AuditFilters, format?: "ndjson" | "csv"): string {
+  const q = new URLSearchParams();
+  for (const key of ["actor", "action", "from", "to", "cursor"] as const) {
+    const v = f[key];
+    if (v) q.set(key, v);
+  }
+  if (f.limit) q.set("limit", String(f.limit));
+  if (format) q.set("format", format);
+  return q.toString();
+}
+
+/** One page of the hash-chained audit log, oldest first, with the chain check for those rows. */
+export const getAudit = (f: AuditFilters, signal?: AbortSignal) =>
+  api<AuditPage>(`/audit?${auditQuery(f)}`, { signal });
+
+/** A download link for the same filtered page as NDJSON or CSV (the session cookie authorises it). */
+export const auditExportUrl = (f: AuditFilters, format: "ndjson" | "csv") =>
+  `/api/v1/audit?${auditQuery(f, format)}`;
 
 export const getMe = (signal?: AbortSignal) => api<Me>("/auth/me", { signal });
 

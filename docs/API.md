@@ -29,8 +29,9 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 |---|---|---|
 | GET | `/healthz` | unauthenticated liveness (`{"ok":true}`) — the only public API endpoint (the compiled SPA bundle is also served unauthenticated, with no data in it) |
 | GET | `/system/info` | authenticated (any role); host, kernel, OS, uptime, tool versions, capabilities, demoMode |
+| GET | `/audit` | admin only; the hash-chained log with `actor`, `action`, `from`, `to`, `cursor`, `limit` and `format=json|ndjson|csv`; the page reports whether the chain of the returned rows still links |
 
-There is no `GET /jobs*` and no `GET /audit` handler today: both answer `404` and are therefore absent from the contract (the `jobs`/`audit_log` tables exist; the audit log is verified with `yubeosctl audit verify`).
+There is no `GET /jobs*` handler today: it answers `404` and is therefore absent from the contract (the `jobs` table exists without a runner).
 
 ### Auth ([AUTHENTICATION](AUTHENTICATION.md))
 | Method | Path | Notes |
@@ -162,7 +163,6 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | Method | Path | Status |
 |---|---|---|
 | GET | `/jobs` · `/jobs/{id}` · POST `/jobs/{id}/cancel` | no registry/runner |
-| GET | `/audit` | no HTTP handler; use `yubeosctl audit verify` |
 | GET | `/storage/disks/{id}` · `/storage/disks/{id}/smart` · POST `…/smart/tests` | SMART is embedded in the inventory; no test job |
 | GET | `/storage/pools/{name}` · POST `:replace` · `:export` | not implemented |
 | GET/POST/PATCH/DELETE | `/storage/datasets[/{path}]` · `/storage/snapshots[/{name}]` · POST `…:rollback` | not implemented (ROADMAP 5e) |

@@ -51,7 +51,9 @@ export function Shell() {
   const allowedModules = me.data?.modules;
   const visibleGroups = navGroups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.module || !allowedModules || allowedModules.includes(item.module)),
+    items: group.items.filter((item) =>
+      (!item.module || !allowedModules || allowedModules.includes(item.module)) &&
+      (!item.admin || me.data?.role === "admin")),
   }));
 
   async function signOut() {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"sort"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/serpis172/Yubeos/internal/audit"
+	"github.com/serpis172/Yubeos/internal/backup"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/identity"
@@ -38,6 +40,8 @@ Usage:
   yubeosctl status                                        one-screen summary: version, exposure, lockdown, helper
   yubeosctl doctor [--remote]                             check helper, configuration, Yubeos groups, file permissions (and remote-access readiness)
   yubeosctl audit verify                                  verify the audit log hash chain
+  yubeosctl backup [--out FILE]                           export the daemon database + configuration (no credentials, no file data)
+  yubeosctl restore <archive> [--restore-config] [--force]  validate and restore a backup (stop yubeosd first)
   yubeosctl dropin [--print|--check|--reload]             make files.roots writable for the service (systemd ReadWritePaths= drop-in)
   yubeosctl version
 
@@ -82,6 +86,10 @@ func run(args []string, out, errw io.Writer) int {
 		return doctorCmd(args[1:], out, errw)
 	case "audit":
 		return auditCmd(args[1:], out, errw)
+	case "backup":
+		return backupCmd(args[1:], out, errw)
+	case "restore":
+		return restoreCmd(args[1:], out, errw)
 	case "dropin":
 		return dropinCmd(args[1:], out, errw)
 	case "lockdown":
@@ -541,6 +549,132 @@ func auditCmd(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	fmt.Fprintf(out, "audit chain intact: %d entries verified\n", n)
+	return 0
+}
+
+// defaultConfigPath returns the configuration the package installs when --config was not given, so a backup
+// includes it without the administrator repeating the path.
+func defaultConfigPath(explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	if _, err := os.Stat("/etc/yubeos/config.yaml"); err == nil {
+		return "/etc/yubeos/config.yaml"
+	}
+	return ""
+}
+
+// daemonActive reports whether the packaged daemon is running: replacing its database underneath it would corrupt
+// the live state, so restore refuses unless --force is given.
+func daemonActive() bool {
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return false
+	}
+	return exec.Command("systemctl", "is-active", "--quiet", "yubeosd").Run() == nil
+}
+
+// backupCmd exports the daemon database and the configuration (not credentials, not file data).
+func backupCmd(args []string, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	var c common
+	c.flags(fs)
+	outPath := fs.String("out", "", "archive path (default yubeos-backup-<UTC timestamp>.tar.gz in the current directory)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *outPath == "" {
+		*outPath = "yubeos-backup-" + time.Now().UTC().Format("20060102-150405") + ".tar.gz"
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(c.stateDir, "yubeos.db"), db.Migrations(), slog.Default())
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl: backup:", err)
+		return 1
+	}
+	defer d.Close()
+	f, err := os.OpenFile(*outPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl: backup:", err)
+		return 1
+	}
+	cfgPath := defaultConfigPath(c.configPath)
+	if err := backup.Export(ctx, d, cfgPath, version.Version, time.Now(), f); err != nil {
+		_ = f.Close()
+		_ = os.Remove(*outPath) // never leave a half-written archive that looks usable
+		fmt.Fprintln(errw, "yubeosctl: backup:", err)
+		return 1
+	}
+	if err := f.Close(); err != nil {
+		fmt.Fprintln(errw, "yubeosctl: backup:", err)
+		return 1
+	}
+	fmt.Fprintf(out, "backup written: %s\n", *outPath)
+	if cfgPath == "" {
+		fmt.Fprintln(out, "configuration: not found (only the database was archived)")
+	} else {
+		fmt.Fprintf(out, "configuration: %s\n", cfgPath)
+	}
+	fmt.Fprintln(out, "not included: credentials (helper store), file data, add-on volumes")
+	return 0
+}
+
+// restoreCmd validates an archive completely and only then replaces the state; it always keeps the database it
+// replaces.
+func restoreCmd(args []string, out, errw io.Writer) int {
+	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	var c common
+	c.flags(fs)
+	restoreConfig := fs.Bool("restore-config", false, "also replace the live configuration with the archived one")
+	force := fs.Bool("force", false, "restore even when yubeosd appears to be running (unsafe)")
+	// The usage line puts the archive first (`restore <archive> [flags]`), while the flag package stops at the first
+	// non-flag argument: take the archive out before parsing so both spellings work.
+	archive := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		archive = args[0]
+		args = args[1:]
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if archive == "" && fs.NArg() == 1 {
+		archive = fs.Arg(0)
+	}
+	if archive == "" || fs.NArg() > 1 {
+		fmt.Fprint(errw, usage)
+		return 2
+	}
+	latest, err := db.LatestMigration(db.Migrations())
+	if err != nil {
+		fmt.Fprintln(errw, "yubeosctl: restore:", err)
+		return 1
+	}
+	res, err := backup.Restore(archive, backup.Options{
+		StateDir: c.stateDir, ConfigPath: defaultConfigPath(c.configPath), RestoreConfig: *restoreConfig, LatestSchema: latest,
+		DaemonRunning: func() bool { return !*force && daemonActive() },
+	})
+	switch {
+	case errors.Is(err, backup.ErrDaemonRunning):
+		fmt.Fprintln(errw, "yubeosctl: restore: yubeosd is running — run `systemctl stop yubeosd` first (or pass --force if you know it is not this host's daemon)")
+		return 1
+	case errors.Is(err, backup.ErrNewerSchema):
+		fmt.Fprintf(errw, "yubeosctl: restore: the archive needs a newer Yubeos: %v\n", err)
+		return 1
+	case err != nil:
+		fmt.Fprintln(errw, "yubeosctl: restore:", err)
+		return 1
+	}
+	fmt.Fprintf(out, "restored: %s (members: %s)\n", filepath.Join(c.stateDir, "yubeos.db"), strings.Join(res.Members, ", "))
+	if res.PreRestoreBackup != "" {
+		fmt.Fprintf(out, "previous database kept as: %s\n", res.PreRestoreBackup)
+	}
+	if res.ConfigRestored != "" {
+		fmt.Fprintf(out, "configuration restored: %s\n", res.ConfigRestored)
+	} else if res.ConfigSavedAs != "" {
+		fmt.Fprintf(out, "configuration from the archive saved as: %s (not applied; use --restore-config)\n", res.ConfigSavedAs)
+	}
+	fmt.Fprintln(out, "next: systemctl start yubeosd")
 	return 0
 }
 

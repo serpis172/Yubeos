@@ -53,7 +53,7 @@ It is a **platform layer**, not a new kernel or distribution. Linux, ZFS, Samba 
 | Containers | Docker Engine + Compose v2 |
 | Browsers | Current Chrome / Edge / Firefox / Safari |
 
-## Quick start (planned, Phase 8)
+## Quick start (release asset)
 
 ```bash
 curl -fsSL https://github.com/serpis172/Yubeos/releases/latest/download/install.sh | sudo bash

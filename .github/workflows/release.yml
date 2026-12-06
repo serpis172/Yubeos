@@ -1,0 +1,82 @@
+# Build, verify and publish a Yubeos release: the .deb, a CycloneDX SBOM, SHA256SUMS and install.sh.
+# Everything is built on the runner from the tag, so a published asset can be traced back to a commit.
+# docs/RELEASE.md §1 and §6, docs/SECURITY.md §9.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to publish (for example v1.0.0)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: package, test and publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # git describe needs the tags
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          go mod download
+          cd web && npm ci --ignore-scripts
+
+      - name: Go tests (race)
+        run: go test -race ./cmd/... ./internal/... ./web
+
+      - name: Web tests and typecheck
+        run: |
+          cd web
+          npm run typecheck
+          npm run lint
+          npm test
+
+      - name: Generated client is up to date
+        run: |
+          make gen
+          git diff --exit-code web/src/lib/api.gen.ts
+
+      - name: Build
+        run: make build
+
+      - name: Package
+        run: make deb
+
+      - name: SBOM, installer and checksums
+        run: |
+          python3 scripts/sbom.py > dist/sbom.cdx.json
+          cp scripts/install.sh dist/install.sh
+          cd dist
+          sha256sum yubeos_*.deb sbom.cdx.json install.sh > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          gh release create "$tag" \
+            dist/yubeos_*.deb dist/sbom.cdx.json dist/SHA256SUMS dist/install.sh \
+            --verify-tag --title "Yubeos $tag" --generate-notes

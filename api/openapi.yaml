@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Yubeos API
-  version: 0.1.0
+  version: 1.0.0
   description: 'Source of truth for the Yubeos HTTP contract. It lists only the operations yubeosd
 
     serves today (checked 2026-11-29); designed-but-unrouted endpoints stay out of the spec so the
@@ -38,6 +38,7 @@ tags:
 - name: vms
 - name: sharing
 - name: repopapers
+- name: audit
 paths:
   /healthz:
     get:
@@ -81,6 +82,70 @@ paths:
           $ref: '#/components/responses/Problem'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /audit:
+    get:
+      tags:
+      - audit
+      summary: Read the hash-chained audit log (admin); format=ndjson|csv exports the same page
+      parameters:
+      - name: actor
+        in: query
+        schema:
+          type: string
+      - name: action
+        in: query
+        schema:
+          type: string
+      - name: from
+        in: query
+        description: Inclusive lower bound, RFC 3339 or Unix milliseconds
+        schema:
+          type: string
+      - name: to
+        in: query
+        description: Inclusive upper bound, RFC 3339 or Unix milliseconds
+        schema:
+          type: string
+      - name: cursor
+        in: query
+        description: Return entries with an id greater than this one
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      - name: format
+        in: query
+        schema:
+          type: string
+          enum:
+          - json
+          - ndjson
+          - csv
+          default: json
+      responses:
+        '200':
+          description: One page (oldest first) with the hash-chain check for those rows, or the export in the requested format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditPage'
+            application/x-ndjson:
+              schema:
+                type: string
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
   /auth/login:
     post:
       tags:
@@ -2731,6 +2796,67 @@ components:
           type: object
           additionalProperties:
             type: boolean
+    AuditEntry:
+      type: object
+      required:
+      - id
+      - ts
+      - action
+      - result
+      properties:
+        id:
+          type: integer
+        ts:
+          type: integer
+          description: Unix milliseconds
+        actor:
+          type: string
+        role:
+          type: string
+        ip:
+          type: string
+        reqId:
+          type: string
+        action:
+          type: string
+        target:
+          type: string
+        params:
+          type: object
+          additionalProperties: true
+          description: Already redacted when the entry was written
+        result:
+          type: string
+          enum:
+          - ok
+          - fail
+          - denied
+        jobId:
+          type: string
+    AuditPage:
+      type: object
+      required:
+      - items
+      - chain
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        nextCursor:
+          type: string
+        chain:
+          type: object
+          required:
+          - ok
+          - checked
+          properties:
+            ok:
+              type: boolean
+            checked:
+              type: integer
+            error:
+              type: string
     SecondFactorChallenge:
       type: object
       required:

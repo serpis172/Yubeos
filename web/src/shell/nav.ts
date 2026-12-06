@@ -8,6 +8,8 @@ export interface NavItem {
   icon: IconName;
   /** Access module that must be enabled for the account (docs/modules/access.md §7); empty = always visible. */
   module?: string;
+  /** Administrator-only entry: the API answers 403 to everyone else, so the sidebar hides it too. */
+  admin?: boolean;
 }
 
 export type IconName =
@@ -44,6 +46,7 @@ export const navGroups: NavGroup[] = [
       { id: "appearance", label: "Appearance", to: "/settings/appearance", phase: 1, icon: "palette" },
       { id: "security", label: "Security", to: "/settings/security", phase: 1, icon: "shield", module: "security" },
       { id: "access", label: "Access", to: "/settings/access", phase: 4, icon: "shield", module: "access" },
+      { id: "audit", label: "Audit log", to: "/audit", phase: 9, icon: "shield", admin: true },
       { id: "system", label: "System", to: "/settings/system", phase: 1, icon: "info" },
     ],
   },

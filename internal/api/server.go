@@ -135,6 +135,7 @@ func New(o Options) http.Handler {
 	s.registerRepoPapersRoutes(mux)
 	s.registerTerminalRoutes(mux)
 	s.registerVMRoutes(mux)
+	s.registerAuditRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.

@@ -181,6 +181,19 @@ func (d *DB) migrate(ctx context.Context, migs fs.FS, log *slog.Logger) error {
 	return nil
 }
 
+// LatestMigration returns the highest migration version in migs (the newest schema this binary can read).
+// A backup created by a newer binary is refused instead of being loaded into an older one.
+func LatestMigration(migs fs.FS) (int, error) {
+	all, err := loadMigrations(migs)
+	if err != nil {
+		return 0, err
+	}
+	if len(all) == 0 {
+		return 0, nil
+	}
+	return all[len(all)-1].version, nil
+}
+
 // Backup writes a consistent copy (VACUUM INTO) with mode 0600. dest must not exist.
 func (d *DB) Backup(ctx context.Context, dest string) error {
 	if _, err := d.ExecContext(ctx, `VACUUM INTO ?`, dest); err != nil {

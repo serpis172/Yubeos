@@ -83,4 +83,4 @@ prerequisites matter in the lab:
 
 ## 8. Repo hygiene
 
-Branch protection on `main`; required checks: `lint`, `test`, `build`, `openapi`, `schemas`, `codeql`; signed tags `vX.Y.Z`; releases created by CI only (artifacts: tarball, `.deb`, SBOM, checksums, cosign signatures).
+Branch protection on `main`; required checks: `lint`, `test`, `build`, `openapi`, `schemas`, `codeql`; signed tags `vX.Y.Z`; releases created by CI only (`.github/workflows/release.yml`: `.deb`, CycloneDX SBOM, `SHA256SUMS`, `install.sh`). The apt repository and cosign signatures/attestations are still open (ROADMAP Item 13).

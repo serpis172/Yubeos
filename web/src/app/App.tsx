@@ -13,6 +13,8 @@ import { SharingPage } from "../shares/SharingPage";
 import { RepoPapersPage } from "../repopapers/RepoPapersPage";
 import { VMsPage } from "../vms/VMsPage";
 import { Placeholder } from "../pages/Placeholder";
+import { SystemPage } from "../pages/SystemPage";
+import { AuditPage } from "../audit/AuditPage";
 import { SecurityPage } from "../pages/SecurityPage";
 import { AccessPage } from "../access/AccessPage";
 import { Shell } from "../shell/Shell";
@@ -38,6 +40,8 @@ export function App() {
                 <Route path="/settings/appearance" element={<AppearancePage />} />
                 <Route path="/settings/security" element={<SecurityPage />} />
                 <Route path="/settings/access" element={<AccessPage />} />
+                <Route path="/settings/system" element={<SystemPage />} />
+                <Route path="/audit" element={<AuditPage />} />
                 <Route path="/addons" element={<AddonsPage />} />
                 <Route path="/files" element={<FilesPage />} />
                 <Route path="/disks" element={<DisksPage />} />
@@ -45,7 +49,7 @@ export function App() {
                 <Route path="/repo-papers" element={<RepoPapersPage />} />
                 <Route path="/terminal" element={<Suspense fallback={null}><TerminalPage /></Suspense>} />
                 <Route path="/vms" element={<VMsPage />} />
-                {allNavItems.filter((i) => !["appearance", "security", "access", "dashboard", "addons", "terminal", "files", "disks", "sharing", "repo-papers", "vms"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
+                {allNavItems.filter((i) => !["appearance", "security", "access", "system", "audit", "dashboard", "addons", "terminal", "files", "disks", "sharing", "repo-papers", "vms"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
                 <Route path="*" element={<Placeholder />} />
               </Route>
             </Route>

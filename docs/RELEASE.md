@@ -14,14 +14,17 @@ make build         # web/dist embedded, dist/yubeosd, dist/yubeos-priv, dist/yub
 make deb           # dist/yubeos_<version>_<arch>.deb via dpkg-deb
 ```
 
+The tagged build runs the same steps in `.github/workflows/release.yml` (tests, `make build`, `make deb`, SBOM and checksums) and publishes the artifacts; the `.deb` is not signed yet, so the checksum in `SHA256SUMS` is the only integrity check until the apt repository and cosign arrive (ROADMAP Item 13).
+
 - [ ] `make lint`, `make test`, `make build` green on the release commit.
 - [ ] `make gen` leaves `web/src/lib/api.gen.ts` unchanged (`git diff --exit-code`).
 - [ ] `dpkg-deb --info` and `--contents` show the three binaries, both units, sysusers, config (conffile),
       AppArmor profile and changelog.
 - [ ] `dpkg -i` on a clean Ubuntu 24.04 and on Debian 13; `apt-get -f install` resolves `Recommends`.
 - [ ] Upgrade from every previous pre-release package with `dpkg -i` + `systemctl status yubeosd`.
-- [ ] Downgrade path: keep the previous `.deb`; database migrations are forward-only, so downgrade restores the
-      pre-migration backup (see [DEPLOYMENT](DEPLOYMENT.md)) — record the manual steps used.
+- [ ] Downgrade path: run `yubeosctl backup --out …` before the upgrade, keep the previous `.deb`; database
+      migrations are forward-only, so downgrade restores the pre-upgrade archive (or the pre-migration backup, see
+      [DEPLOYMENT](DEPLOYMENT.md)) — record the manual steps used.
 - [ ] `apt-get purge` removes units; `/var/lib/yubeos` and `/var/lib/yubeos-priv` are deleted on purge, `/var/lib/yubeos-userd` (home directories of real Linux accounts) is kept on purpose.
 
 ## 2. Service hardening
@@ -78,8 +81,8 @@ SOAK_SECONDS=600 make soak                                # 10 min, 8 workers
 - [ ] [CHANGELOG](../CHANGELOG.md) has the 1.0 section with breaking changes, migrations and known limitations.
 - [ ] [ROADMAP](ROADMAP.md) phase status matches reality; every remaining item links a TD id.
 - [ ] Screenshots refreshed from the release build (dashboard, files, disks, sharing, repo-papers, add-ons).
-- [ ] `install.sh` (release asset) checked against the published `.deb` checksum.
-- [ ] Tag `v1.0.0`; artifacts: `.deb`, `install.sh`, `SHA256SUMS`, `SBOM` (if generated).
+- [ ] `install.sh` (release asset) tested against the published `.deb` and its `SHA256SUMS` line.
+- [ ] Tag `v1.0.0`; artifacts: `.deb`, `install.sh`, `SHA256SUMS`, `sbom.cdx.json` — the release workflow produces all four.
 
 ## Known limitations to state in the 1.0 notes
 
@@ -91,3 +94,6 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
 - Session recording (`terminal.recordSessions`) is not implemented.
 - `auth.mode: pam` is not implemented (TD-021 was scoped to API tokens only).
 - Repo star growth comes from Yubeos' own snapshots, so the first days of a fresh install show "estimated" (TD-008).
+- Datasets and snapshots, SMTP/webhook alerts and the kernel-enforced per-user file worker are designed in ROADMAP Items 5, 6 and 7 (stage 2) but not shipped in 1.0. Backup/restore ships as `yubeosctl backup|restore` only (no HTTP endpoints or Settings page yet).
+- The audit viewer shows the hash-chained log; unit logs (`journalctl`) stay in the shell.
+- The release `.deb` is unsigned and there is no apt repository yet (ROADMAP Item 13).
