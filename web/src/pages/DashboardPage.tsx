@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { AlertsPanel } from "../alerts/AlertsPanel";
 import { CpuCard, DisksCard, GpuCard, NetCard, RamCard, SystemCard } from "../dashboard/cards";
 import { useLiveMetrics, type LiveOptions } from "../dashboard/live";
 import { useStoreVersion } from "../dashboard/store";
@@ -70,6 +71,8 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
       </div>
 
       {problems.map((p) => <p key={p.name} className={styles.notice} role="status">{t("dash.providerDown", { name: p.name, reason: p.reason ?? "" })}</p>)}
+
+      <AlertsPanel />
 
       {catalog.isPending && <div className={styles.skeleton} aria-busy="true" />}
       {catalog.isError && <p className={styles.notice} role="alert">{t("sec.loadFailed")}</p>}

@@ -35,6 +35,7 @@ tags:
 - name: files
 - name: access
 - name: storage
+- name: alerts
 - name: vms
 - name: sharing
 - name: repopapers
@@ -169,6 +170,194 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
+          $ref: '#/components/responses/Problem'
+  /alerts:
+    get:
+      tags:
+      - alerts
+      summary: Health alerts with a live summary (any signed-in user)
+      parameters:
+      - name: state
+        in: query
+        description: open (inbox) or all (history too)
+        schema:
+          type: string
+          enum:
+          - open
+          - all
+          default: open
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+      responses:
+        '200':
+          description: One page of alerts, open and acknowledged first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /alerts/check:
+    post:
+      tags:
+      - alerts
+      summary: Evaluate the rules now (admin) and deliver any new alert
+      responses:
+        '200':
+          description: What this evaluation changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertSync'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /alerts/{id}/ack:
+    post:
+      tags:
+      - alerts
+      summary: Acknowledge an open alert (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: The alert, now acknowledged
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+  /alerts/{id}/silence:
+    post:
+      tags:
+      - alerts
+      summary: Stop delivering one alert for a number of hours (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertSilenceInput'
+      responses:
+        '200':
+          description: The alert with silencedUntil set
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /settings/notifications:
+    get:
+      tags:
+      - alerts
+      summary: Notification channel (admin); never returns the webhook URL
+      responses:
+        '200':
+          description: Whether a channel is configured and its host
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettings'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+      - alerts
+      summary: Configure the webhook channel (admin, step-up)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationSettingsInput'
+      responses:
+        '200':
+          description: The saved channel, in the same view as GET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettings'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /system/logs:
+    get:
+      tags:
+      - system
+      summary: Recent log lines of one Yubeos unit (admin)
+      parameters:
+      - name: unit
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - yubeosd
+          - yubeos-priv
+          - yubeos-userd
+      - name: lines
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2000
+          default: 200
+      responses:
+        '200':
+          description: The requested lines, oldest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnitLogs'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
           $ref: '#/components/responses/Problem'
   /auth/login:
     post:
@@ -2820,6 +3009,141 @@ components:
           type: object
           additionalProperties:
             type: boolean
+    Alert:
+      type: object
+      required:
+      - id
+      - rule
+      - subject
+      - severity
+      - title
+      - state
+      - openedAt
+      - updatedAt
+      properties:
+        id:
+          type: integer
+        rule:
+          type: string
+        subject:
+          type: string
+        severity:
+          type: string
+          enum:
+          - warning
+          - critical
+        title:
+          type: string
+        detail:
+          type: string
+        state:
+          type: string
+          enum:
+          - open
+          - acknowledged
+          - resolved
+        openedAt:
+          type: integer
+          description: Unix milliseconds
+        updatedAt:
+          type: integer
+        acknowledgedAt:
+          type: integer
+        acknowledgedBy:
+          type: string
+        silencedUntil:
+          type: integer
+        notifiedAt:
+          type: integer
+    AlertSummary:
+      type: object
+      required:
+      - open
+      - acknowledged
+      - critical
+      - warning
+      properties:
+        open:
+          type: integer
+        acknowledged:
+          type: integer
+        critical:
+          type: integer
+        warning:
+          type: integer
+    AlertList:
+      type: object
+      required:
+      - items
+      - summary
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alert'
+        summary:
+          $ref: '#/components/schemas/AlertSummary'
+    AlertSync:
+      type: object
+      required:
+      - opened
+      - resolved
+      - notified
+      properties:
+        opened:
+          type: integer
+        resolved:
+          type: integer
+        notified:
+          type: integer
+    AlertSilenceInput:
+      type: object
+      required:
+      - hours
+      properties:
+        hours:
+          type: integer
+          minimum: 1
+          maximum: 168
+    NotificationSettings:
+      type: object
+      required:
+      - configured
+      - minSeverity
+      properties:
+        configured:
+          type: boolean
+        host:
+          type: string
+          description: Host of the webhook only; the URL itself is never returned
+        minSeverity:
+          type: string
+          enum:
+          - warning
+          - critical
+    NotificationSettingsInput:
+      type: object
+      properties:
+        webhookUrl:
+          type: string
+          description: Empty disables delivery; omitted keeps the current value
+        minSeverity:
+          type: string
+          enum:
+          - warning
+          - critical
+    UnitLogs:
+      type: object
+      required:
+      - unit
+      - lines
+      properties:
+        unit:
+          type: string
+        lines:
+          type: array
+          items:
+            type: string
     AuditEntry:
       type: object
       required:

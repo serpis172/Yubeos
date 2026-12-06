@@ -179,7 +179,7 @@ func moduleForPath(p string) string {
 		return "security"
 	case strings.HasPrefix(p, "/api/v1/access"), strings.HasPrefix(p, "/api/v1/users"):
 		return "access"
-	case strings.HasPrefix(p, "/api/v1/metrics"), strings.HasPrefix(p, "/ws/metrics"):
+	case strings.HasPrefix(p, "/api/v1/metrics"), strings.HasPrefix(p, "/ws/metrics"), strings.HasPrefix(p, "/api/v1/alerts"):
 		return "dashboard"
 	}
 	return ""

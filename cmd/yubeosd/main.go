@@ -27,7 +27,9 @@ import (
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/files"
+	"github.com/serpis172/Yubeos/internal/health"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/journal"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/prefs"
@@ -230,6 +232,18 @@ func run(args []string, environ []string) int {
 		}
 	}
 
+	// Health alerts: a poller evaluates the pool/disk state the Disk Manager collects and keeps one row per
+	// (rule, subject) in SQLite; a webhook channel lives in the database settings and is never returned (Item 5).
+	alertSvc := &health.Service{Store: &health.SQLStore{SQL: database.DB}, Settings: health.SQLSettings{SQL: database.DB}, Log: log}
+	alertCollect := func(ctx context.Context) ([]health.Observation, error) { return health.Observe(ctx, storageSvc) }
+	go (&health.Runner{Svc: alertSvc, Collect: alertCollect, Log: log}).Run(ctx)
+
+	// The audit viewer's log tab reads `journalctl -u <unit>` through the helper; --demo answers canned lines.
+	var journalReader journal.Reader = journal.Demo{}
+	if !*demo {
+		journalReader = journal.Priv{Caller: priv.NewClient(*privSocket)}
+	}
+
 	// Virtual Machines: libvirt through the helper's typed vm.* methods; deterministic domains in --demo.
 	var vmSvc *vms.Service
 	if *demo {
@@ -292,6 +306,7 @@ func run(args []string, environ []string) int {
 		Metrics:    store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,
 		VMs: vmSvc, Access: accessPolicy, Accounts: identity.SQLStore{DB: database.DB}, Audit: auditLog,
+		Alerts: alertSvc, AlertsCollect: alertCollect, Logs: journalReader,
 		LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,

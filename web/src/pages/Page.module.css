@@ -35,3 +35,4 @@
 .table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--y-text-muted); padding: 6px 8px; border-bottom: 1px solid var(--y-border); }
 .table td { padding: 7px 8px; border-bottom: 1px solid var(--y-border); vertical-align: middle; }
 .table tr:hover td { background: var(--y-surface-2); }
+.logs { margin: 0; padding: 12px; background: var(--y-surface-2); border: 1px solid var(--y-border); border-radius: var(--y-radius); font-family: var(--y-font-mono); font-size: 12px; line-height: 1.5; overflow-x: auto; max-height: 420px; white-space: pre-wrap; word-break: break-word; }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { auditExportUrl, getAudit, type AuditFilters } from "../lib/api";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { auditExportUrl, getAudit, getUnitLogs, type AuditFilters } from "../lib/api";
 import { getLang, useT } from "../i18n";
 import styles from "../pages/Page.module.css";
 
@@ -129,6 +129,43 @@ export function AuditPage() {
           </div>
         </section>
       )}
+
+      <UnitLogsCard />
     </div>
+  );
+}
+
+const LOG_UNITS = ["yubeosd", "yubeos-priv", "yubeos-userd"] as const;
+
+/**
+ * The second half of Item 12: the recent lines of one Yubeos unit, read through the helper with a fixed journalctl
+ * command. Read-only and capped; the journal itself lives in systemd, so this is a window, not a store.
+ */
+function UnitLogsCard() {
+  const t = useT();
+  const [unit, setUnit] = useState<string>(LOG_UNITS[0]);
+  const load = useMutation({ mutationFn: (u: string) => getUnitLogs(u, 200) });
+
+  return (
+    <section className={styles.card} aria-label={t("audit.logs")}>
+      <h2>{t("audit.logs")}</h2>
+      <p className={styles.hint}>{t("audit.logsHint")}</p>
+      <div className={styles.row}>
+        <div className={styles.field}>
+          <label htmlFor="log-unit">{t("audit.unit")}</label>
+          <select id="log-unit" value={unit} onChange={(e) => setUnit(e.target.value)}>
+            {LOG_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+          </select>
+        </div>
+        <button type="button" className={styles.button} disabled={load.isPending} onClick={() => load.mutate(unit)}>
+          {load.isPending ? t("audit.loading") : t("audit.loadLogs")}
+        </button>
+      </div>
+      {load.isError && <p className={styles.error} role="alert">{t("audit.logFailed")}</p>}
+      {load.data && load.data.lines.length === 0 && <p className={styles.muted}>{t("audit.logEmpty")}</p>}
+      {load.data && load.data.lines.length > 0 && (
+        <pre className={styles.logs}>{load.data.lines.join("\n")}</pre>
+      )}
+    </section>
   );
 }

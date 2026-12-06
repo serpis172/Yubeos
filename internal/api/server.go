@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"log/slog"
@@ -17,7 +18,9 @@ import (
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
 	"github.com/serpis172/Yubeos/internal/files"
+	"github.com/serpis172/Yubeos/internal/health"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/journal"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
 	"github.com/serpis172/Yubeos/internal/prefs"
@@ -83,6 +86,12 @@ type Options struct {
 	DB *db.DB
 	// ConfigPath is the configuration file the export archives ("" : only the database).
 	ConfigPath string
+	// Alerts owns the health inbox (nil: /alerts/* answer 503), docs/ROADMAP.md Item 5.
+	Alerts *health.Service
+	// AlertsCollect reads the current pool/disk state for POST /alerts/check (nil: the check answers 503).
+	AlertsCollect func(context.Context) ([]health.Observation, error)
+	// Logs reads the recent lines of one Yubeos unit (nil: /system/logs answers 503), docs/ROADMAP.md Item 12.
+	Logs journal.Reader
 }
 
 // Server holds shared state for handlers.
@@ -141,6 +150,8 @@ func New(o Options) http.Handler {
 	s.registerTerminalRoutes(mux)
 	s.registerVMRoutes(mux)
 	s.registerAuditRoutes(mux)
+	s.registerAlertRoutes(mux)
+	s.registerLogRoutes(mux)
 	s.registerBackupRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)

@@ -17,6 +17,7 @@ It is a **platform layer**, not a new kernel or distribution. Linux, ZFS, Samba 
 | **Dashboard** | Live CPU (per socket / per core), RAM (+ ZFS ARC), network, GPU, disk widgets | [dashboard](docs/modules/dashboard.md) |
 | **File Explorer** | Tree/table browser, upload, download, basic file operations | [files](docs/modules/files.md) |
 | **Disk Manager** | Disk inventory, SMART health, aliases/tags, ZFS pools, RAID layouts, SMB/NFS sharing | [storage](docs/modules/storage.md) |
+| **Health alerts** | Pool, dataset and disk problems evaluated every five minutes, an inbox with acknowledge/silence, a webhook channel and the unit-log view | [health](docs/modules/health.md) |
 | **Terminal** | Multi-tab PTY shell in the browser, per authenticated Linux user | [terminal](docs/modules/terminal.md) |
 | **Virtual Machines** | QEMU/KVM domains through libvirt: create with the CPU/RAM/GPU/disks you choose, live utilisation, serial console in the browser, start, shut down, force stop, delete | [vms](docs/modules/vms.md) |
 | **Add-ons** | Compose-based app catalogue with lifecycle management and embedded UIs | [addons](docs/modules/addons.md) |

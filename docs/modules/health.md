@@ -1,0 +1,80 @@
+# Health alerts (Item 5)
+
+Turn the state the Disk Manager already collects into alerts with a state machine, an inbox and one delivery
+channel. As-built notes; the design is in [ROADMAP](../ROADMAP.md#item-5--health-alerts-and-notification-channels--internalhealth-new--effort-ml--depends-on-nothing--delivered-2026-12-06).
+
+## 1. Where it runs
+
+| Piece | Owner | File |
+|---|---|---|
+| Rules and evaluation (pure) | `internal/health` | `health.go` |
+| Inbox, states, SQLite store | `internal/health` | `store.go`, migration `0013_alerts.sql` |
+| Webhook channel and its settings | `internal/health` | `notify.go` |
+| Snapshot of pools, datasets and disks | `internal/health` | `collect.go` |
+| Five-minute poller | `yubeosd` | `runner.go`, started in `cmd/yubeosd/main.go` |
+| Routes | `yubeosd` | `internal/api/alerts_handlers.go` |
+
+Nothing here executes a command: the collector reads through `storage.Service`, so the same code evaluates ZFS, the
+plain backend or the demo mock. Delivery happens in `yubeosd` (it owns the network); `yubeos-priv` is not involved.
+
+## 2. Rules
+
+| Rule | Severity | Fires when |
+|---|---|---|
+| `pool.health` | warning for `DEGRADED`/`SUSPENDED`, critical for `FAULTED`/`UNAVAIL`/`REMOVED`/`OFFLINE` or an unknown state | the pool is not `ONLINE` |
+| `pool.capacity` | warning ≥ 90 %, critical ≥ 95 % | the pool is filling up |
+| `pool.errors` | critical | `zpool status` reports anything but `No known data errors` |
+| `dataset.capacity` | warning ≥ 90 %, critical ≥ 95 % | used/quota, or used/(used+avail) without a quota |
+| `disk.smart` | critical | SMART self-assessment failed |
+| `disk.temperature` | warning ≥ 55 °C, critical ≥ 65 °C | the disk runs hot |
+
+Thresholds are constants, not settings: an alert means the same thing on every installation, and a threshold nobody
+remembers cannot drift. An unknown pool state is never treated as healthy.
+
+## 3. State machine and inbox
+
+One row per `(rule, subject)` — a partial unique index over `state <> 'resolved'` makes a flapping disk update its row
+instead of producing a message per poll:
+
+```
+open ──ack──▶ acknowledged
+  │                │
+  └────── resolved ◀┘        (only the evaluator resolves: the problem is gone)
+```
+
+- `POST /alerts/{id}/ack` records the human and the time; the row stays in the inbox.
+- `POST /alerts/{id}/silence` mutes **delivery** for 1–168 hours; the row stays visible.
+- A finding that is no longer produced resolves the row; resolved rows are history and are bounded to the most recent
+  500, so the inbox cannot grow without limit.
+- An escalation (warning → critical) updates severity, title and `updated_at` on the same row and is not re-delivered:
+  the alert is already in the inbox and the poller runs every five minutes.
+
+## 4. Delivery
+
+`GET/PUT /settings/notifications` configures one webhook and a minimum severity (`warning` or `critical`). Only a
+**new** row is delivered, once, as:
+
+```json
+{"event":"alert.opened","alert":{"id":12,"rule":"disk.smart","subject":"ata-WDC…","severity":"critical","title":"…","state":"open","openedAt":1765000000000,"updatedAt":1765000000000}}
+```
+
+Headers: `Content-Type: application/json`, `X-Yubeos-Event: alert.opened`, `User-Agent: yubeos-alerts`. A transport
+error or a non-2xx answer is retried twice (1 s, 4 s) and then logged; the alert stays in the inbox either way. The URL
+is a secret (ntfy, Gotify and Slack-compatible endpoints carry a token in it): it is stored in `notification_settings`,
+never returned by the API — only its host — never written to the audit log and never logged.
+
+## 5. API and UI
+
+- `GET /alerts`, `POST /alerts/check`, `POST /alerts/{id}/ack`, `POST /alerts/{id}/silence`,
+  `GET|PUT /settings/notifications` ([API](../API.md#alerts-roadmap-item-5)).
+- Dashboard card: the live inbox for every signed-in user, with acknowledge/silence/check for an administrator.
+- Settings → System, administrator only: the webhook channel (URL, minimum severity, disable).
+- Audit events: `alerts.ack`, `alerts.silence`, `alerts.check`, `settings.notifications` (never the URL).
+
+## 6. Not implemented
+
+- SMTP channel (the webhook covers ntfy/Gotify/Slack-compatible endpoints).
+- Rules for login brute force, new devices/API tokens, add-on container restarts and scrub/resilver errors: they need
+  event sources (auth counters, the add-on lifecycle, the scrub job) that do not publish state yet.
+- Per-rule silence windows ("until tomorrow" on this rule only) and a global rate limit: one alert is one message and
+  the inbox is bounded, so there is no flood to suppress yet.

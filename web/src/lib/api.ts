@@ -144,6 +144,27 @@ export const getAudit = (f: AuditFilters, signal?: AbortSignal) =>
 export const auditExportUrl = (f: AuditFilters, format: "ndjson" | "csv") =>
   `/api/v1/audit?${auditQuery(f, format)}`;
 
+// ---- health alerts and unit logs (docs/ROADMAP.md Items 5 and 12) ------------------------------------------------
+export type Alert = components["schemas"]["Alert"];
+export type AlertList = components["schemas"]["AlertList"];
+export type AlertSync = components["schemas"]["AlertSync"];
+export type NotificationSettings = components["schemas"]["NotificationSettings"];
+export type UnitLogs = components["schemas"]["UnitLogs"];
+
+/** The inbox (state "open", the default) or the history too. */
+export const getAlerts = (state: "open" | "all" = "open", signal?: AbortSignal) =>
+  api<AlertList>(`/alerts?state=${state}`, { signal });
+export const checkAlerts = () => api<AlertSync>("/alerts/check", { method: "POST" });
+export const acknowledgeAlert = (id: number) => api<Alert>(`/alerts/${id}/ack`, { method: "POST" });
+export const silenceAlert = (id: number, hours: number) => api<Alert>(`/alerts/${id}/silence`, json({ hours }));
+export const getNotificationSettings = (signal?: AbortSignal) =>
+  api<NotificationSettings>("/settings/notifications", { signal });
+/** An omitted `webhookUrl` keeps the current one; "" disables delivery. */
+export const setNotificationSettings = (input: { webhookUrl?: string; minSeverity?: "warning" | "critical" }) =>
+  api<NotificationSettings>("/settings/notifications", { ...json(input), method: "PUT" });
+export const getUnitLogs = (unit: string, lines: number, signal?: AbortSignal) =>
+  api<UnitLogs>(`/system/logs?unit=${encodeURIComponent(unit)}&lines=${lines}`, { signal });
+
 export const getMe = (signal?: AbortSignal) => api<Me>("/auth/me", { signal });
 
 const json = (body: unknown): Pick<RequestInit, "method" | "body" | "headers"> => ({

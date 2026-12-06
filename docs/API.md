@@ -30,6 +30,17 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 | GET | `/healthz` | unauthenticated liveness (`{"ok":true}`) — the only public API endpoint (the compiled SPA bundle is also served unauthenticated, with no data in it) |
 | GET | `/system/info` | authenticated (any role); host, kernel, OS, uptime, tool versions, capabilities, demoMode |
 | GET | `/audit` | admin only; the hash-chained log with `actor`, `action`, `from`, `to`, `cursor`, `limit` and `format=json|ndjson|csv`; the page reports whether the chain of the returned rows still links |
+| GET | `/system/logs` | admin only; `unit=yubeosd|yubeos-priv|yubeos-userd`, `lines` 1–2000 (default 200); read through the helper with a fixed `journalctl` argv |
+
+### Alerts (ROADMAP Item 5)
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/alerts` | any role; `state=open|all`, `limit` ≤ 200; the summary always describes the live inbox |
+| POST | `/alerts/check` | admin; evaluate the rules now instead of waiting for the five-minute poll |
+| POST | `/alerts/{id}/ack` | admin; `open → acknowledged`, audited as `alerts.ack` |
+| POST | `/alerts/{id}/silence` | admin; `{hours}` 1–168 stops delivery only, audited as `alerts.silence` |
+| GET | `/settings/notifications` | admin; `{configured, host, minSeverity}` — the URL itself is never returned |
+| PUT | `/settings/notifications` | admin + step-up; `{webhookUrl?, minSeverity?}`, `""` disables delivery |
 
 There is no `GET /jobs*` handler today: it answers `404` and is therefore absent from the contract (the `jobs` table exists without a runner).
 
