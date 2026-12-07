@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"runtime/debug"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/serpis172/Yubeos/internal/priv"
@@ -226,29 +225,6 @@ func (s *Server) handle(ctx context.Context, conn net.Conn) {
 			s.log.Warn("priv: cannot send file descriptor", "method", req.Method, "reqId", req.Meta.ReqID, "err", err)
 		}
 	}
-}
-
-// peerUID reads SO_PEERCRED of a Unix connection.
-func peerUID(conn net.Conn) (uint32, error) {
-	uc, ok := conn.(*net.UnixConn)
-	if !ok {
-		return 0, errors.New("not a unix connection")
-	}
-	raw, err := uc.SyscallConn()
-	if err != nil {
-		return 0, err
-	}
-	var cred *syscall.Ucred
-	var serr error
-	if err := raw.Control(func(fd uintptr) {
-		cred, serr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-	}); err != nil {
-		return 0, err
-	}
-	if serr != nil {
-		return 0, serr
-	}
-	return cred.Uid, nil
 }
 
 // Direct is an in-process priv.Caller used by demo mode and tests. It still marshals through JSON so behaviour

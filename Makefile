@@ -6,7 +6,7 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/serpis172/Yubeos/internal/version.Version=$(VERSION) -X github.com/serpis172/Yubeos/internal/version.Commit=$(COMMIT)
 DEMO_ADDR ?= 127.0.0.1:8443
 
-.PHONY: help deps gen web build test lint fmt demo dev dev-web check-schemas docs deb e2e vm-test clean
+.PHONY: help deps gen web build test lint cross-build fmt demo dev dev-web check-schemas docs deb e2e vm-test clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -29,10 +29,16 @@ test: ## Go (race) + web unit tests
 	$(GO) test -race ./cmd/... ./internal/... ./web
 	cd web && npm test
 
-lint: check-schemas ## vet, gofmt, tsc, eslint, no-raw-colors
+lint: check-schemas cross-build ## vet, gofmt, tsc, eslint, no-raw-colors
 	@test -z "$$(gofmt -l cmd internal web)" || (gofmt -l cmd internal web; echo "gofmt needed"; exit 1)
 	$(GO) vet ./cmd/... ./internal/... ./web
 	cd web && npm run typecheck && npm run lint
+
+# The helper ships for Linux only, but parts of the package are compiled everywhere (pty_other.go, fd_other.go,
+# peercred_other.go, snapshot_restore_other.go). Building the whole package for a non-Linux OS type-checks those stubs
+# against their call sites, so one cannot rot into code that no target ever compiles.
+cross-build: ## build the helper package for darwin, so every non-Linux stub is type-checked
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o /dev/null ./internal/privd
 
 check-schemas: ## validate JSON Schemas and the OpenAPI document
 	python3 scripts/validate-schemas.py

@@ -39,6 +39,11 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/yubeosd
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/yubeosd
+      # The helper ships for Linux, but the package keeps non-Linux stubs (pty, fd passing, peer credentials, snapshot
+      # restore). Building it for darwin type-checks those stubs against their call sites instead of leaving them
+      # uncompiled. Same command as `make cross-build`.
+      - name: cross-build the helper package (darwin) so its non-Linux stubs compile
+        run: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o /dev/null ./internal/privd
 
   e2e:
     runs-on: ubuntu-24.04
