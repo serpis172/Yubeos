@@ -24,6 +24,9 @@ func (s *Server) registerDatasetRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/storage/snapshots", s.require(RoleAdmin, s.storageSnapshotCreate))
 	mux.Handle("POST /api/v1/storage/snapshots/destroy", s.require(RoleAdmin, s.storageSnapshotDestroy, stepUp()))
 	mux.Handle("POST /api/v1/storage/snapshots/rollback", s.require(RoleAdmin, s.storageSnapshotRollback, stepUp()))
+	// Browsing a snapshot and restoring one file out of it: a diff lists every path, so it is admin-only too.
+	mux.Handle("GET /api/v1/storage/snapshots/diff", s.require(RoleAdmin, s.storageSnapshotDiff))
+	mux.Handle("POST /api/v1/storage/snapshots/restore-file", s.require(RoleAdmin, s.storageSnapshotRestoreFile, stepUp()))
 	mux.Handle("GET /api/v1/storage/policies", s.require(RoleUser, s.storagePolicies))
 	mux.Handle("PUT /api/v1/storage/policies", s.require(RoleAdmin, s.storagePolicyPut, stepUp()))
 	mux.Handle("DELETE /api/v1/storage/policies", s.require(RoleAdmin, s.storagePolicyDelete, stepUp()))
@@ -181,6 +184,46 @@ func (s *Server) storageSnapshotRollback(w http.ResponseWriter, r *http.Request)
 	}
 	s.auditAccess(r, "storage.snapshot.rollback", in.Dataset+"@"+in.Name, nil)
 	writeJSON(w, http.StatusOK, map[string]string{"dataset": in.Dataset, "snapshot": in.Name})
+}
+
+func (s *Server) storageSnapshotDiff(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.storageSvc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	items, err := svc.DiffSnapshot(r.Context(), q.Get("dataset"), q.Get("snapshot"))
+	if err != nil {
+		s.writeStorageError(w, r, err)
+		return
+	}
+	if items == nil {
+		items = []storage.SnapshotChange{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) storageSnapshotRestoreFile(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.storageSvc(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Dataset  string `json:"dataset"`
+		Snapshot string `json:"snapshot"`
+		Path     string `json:"path"`
+		Typed    string `json:"typed"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	res, err := svc.RestoreSnapshotFile(r.Context(), in.Dataset, in.Snapshot, in.Path, in.Typed)
+	if err != nil {
+		s.writeStorageError(w, r, err)
+		return
+	}
+	s.auditAccess(r, "storage.snapshot.restore", in.Dataset+"@"+in.Snapshot, map[string]any{"path": res.Path})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) storagePolicies(w http.ResponseWriter, r *http.Request) {

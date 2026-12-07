@@ -460,6 +460,8 @@ export const revokeApiToken = (id: string) => api<void>(`/auth/tokens/${encodeUR
 export type DatasetInfo = components["schemas"]["Dataset"];
 export type StorageSnapshot = components["schemas"]["StorageSnapshot"];
 export type SnapshotPolicy = components["schemas"]["SnapshotPolicy"];
+export type SnapshotChange = components["schemas"]["SnapshotChange"];
+export type SnapshotFileRestore = components["schemas"]["SnapshotFileRestore"];
 
 export const createDataset = (input: { pool: string; name: string; quotaBytes?: number; compression?: string }) =>
   api<DatasetInfo>("/storage/datasets", json(input));
@@ -478,6 +480,10 @@ export const destroySnapshot = (dataset: string, name: string, typed: string) =>
   api<void>("/storage/snapshots/destroy", json({ dataset, name, typed }));
 export const rollbackSnapshot = (dataset: string, name: string, typed: string) =>
   api<{ dataset: string; snapshot: string }>("/storage/snapshots/rollback", json({ dataset, name, typed }));
+export const diffSnapshot = (dataset: string, snapshot: string, signal?: AbortSignal) =>
+  api<{ items: SnapshotChange[] }>(`/storage/snapshots/diff?dataset=${encodeURIComponent(dataset)}&snapshot=${encodeURIComponent(snapshot)}`, { signal });
+export const restoreSnapshotFile = (dataset: string, snapshot: string, path: string, typed: string) =>
+  api<SnapshotFileRestore>("/storage/snapshots/restore-file", json({ dataset, snapshot, path, typed }));
 export const listPolicies = (signal?: AbortSignal) => api<{ items: SnapshotPolicy[] }>("/storage/policies", { signal });
 export const setPolicy = (p: SnapshotPolicy) => api<SnapshotPolicy>("/storage/policies", { ...json(p), method: "PUT" });
 export const deletePolicy = (dataset: string) =>

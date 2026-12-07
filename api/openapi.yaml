@@ -1885,6 +1885,83 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Problem'
+  /storage/snapshots/diff:
+    get:
+      tags:
+      - storage
+      summary: Paths that differ between a snapshot and the live dataset (admin)
+      parameters:
+      - name: dataset
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: snapshot
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Changed paths, at most 500
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SnapshotChange'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /storage/snapshots/restore-file:
+    post:
+      tags:
+      - storage
+      summary: Restore one file from a snapshot after dataset@snapshot (admin, step-up)
+      description: The live file is overwritten; a directory is restored by rolling back the dataset instead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dataset, snapshot, path, typed]
+              properties:
+                dataset:
+                  type: string
+                snapshot:
+                  type: string
+                path:
+                  type: string
+                  description: Path inside the dataset, no `..` and never inside .zfs
+                typed:
+                  type: string
+                  description: Must equal dataset@snapshot
+      responses:
+        '200':
+          description: The restored file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotFileRestore'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
   /storage/policies/apply:
     post:
       tags:
@@ -4998,6 +5075,41 @@ components:
           type: integer
           minimum: 0
           maximum: 168
+    SnapshotChange:
+      type: object
+      required:
+      - kind
+      - path
+      properties:
+        kind:
+          type: string
+          enum:
+          - added
+          - modified
+          - removed
+          - renamed
+        path:
+          type: string
+          description: Path in the snapshot, without a leading slash
+        to:
+          type: string
+          description: For a renamed file, its current path
+    SnapshotFileRestore:
+      type: object
+      required:
+      - dataset
+      - snapshot
+      - path
+      - sizeBytes
+      properties:
+        dataset:
+          type: string
+        snapshot:
+          type: string
+        path:
+          type: string
+        sizeBytes:
+          type: integer
     Dataset:
       type: object
       required:

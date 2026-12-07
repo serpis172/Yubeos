@@ -99,6 +99,8 @@ Long-running work is registered in `internal/jobs` and visible through `GET /job
 | POST | `/storage/snapshots` | admin; `{dataset, name}`; an empty name becomes `manual-<timestamp>` |
 | POST | `/storage/snapshots/destroy` | destructive: `dataset@snapshot` typed back + step-up |
 | POST | `/storage/snapshots/rollback` | destructive: `dataset@snapshot` typed back + step-up; no `-r` |
+| GET | `/storage/snapshots/diff?dataset=&snapshot=` | admin; `{kind, path, to?}` per changed path (`added`, `modified`, `removed`, `renamed`), at most 500 |
+| POST | `/storage/snapshots/restore-file` | admin + step-up; `{dataset, snapshot, path, typed}` copies one file back from the snapshot; directories need a rollback |
 | GET | `/storage/policies` | automatic snapshot retention per dataset |
 | PUT | `/storage/policies` | admin + step-up; `{dataset, hourly, daily, weekly}` (0–168 each) |
 | DELETE | `/storage/policies?dataset=` | admin + step-up; the snapshots stay |

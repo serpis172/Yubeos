@@ -2442,6 +2442,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/snapshots/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paths that differ between a snapshot and the live dataset (admin) */
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    snapshot: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Changed paths, at most 500 */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["SnapshotChange"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/snapshots/restore-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore one file from a snapshot after dataset@snapshot (admin, step-up)
+         * @description The live file is overwritten; a directory is restored by rolling back the dataset instead.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        dataset: string;
+                        snapshot: string;
+                        /** @description Path inside the dataset, no `..` and never inside .zfs */
+                        path: string;
+                        /** @description Must equal dataset@snapshot */
+                        typed: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The restored file */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SnapshotFileRestore"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/policies/apply": {
         parameters: {
             query?: never;
@@ -3893,6 +3992,20 @@ export interface components {
             hourly: number;
             daily: number;
             weekly: number;
+        };
+        SnapshotChange: {
+            /** @enum {string} */
+            kind: "added" | "modified" | "removed" | "renamed";
+            /** @description Path in the snapshot, without a leading slash */
+            path: string;
+            /** @description For a renamed file, its current path */
+            to?: string;
+        };
+        SnapshotFileRestore: {
+            dataset: string;
+            snapshot: string;
+            path: string;
+            sizeBytes: number;
         };
         Dataset: {
             name: string;

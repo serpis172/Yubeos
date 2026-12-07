@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"sort"
@@ -91,6 +92,14 @@ func (m *Mock) RenameDataset(_ context.Context, from, to string) error {
 	}
 	m.snaps[to] = append(m.snaps[to], m.snaps[from]...)
 	delete(m.snaps, from)
+	if files, ok := m.files[from]; ok {
+		m.files[to] = files
+		delete(m.files, from)
+	}
+	if versions, ok := m.snapFiles[from]; ok {
+		m.snapFiles[to] = versions
+		delete(m.snapFiles, from)
+	}
 	return nil
 }
 
@@ -121,6 +130,8 @@ func (m *Mock) DestroyDataset(_ context.Context, name string, recursive bool) er
 	for ds := range m.snaps {
 		if ds == name || strings.HasPrefix(ds, name+"/") {
 			delete(m.snaps, ds)
+			delete(m.files, ds)
+			delete(m.snapFiles, ds)
 		}
 	}
 	return nil
@@ -145,6 +156,13 @@ func (m *Mock) CreateSnapshot(_ context.Context, dataset, short string) error {
 	}
 	m.snaps[dataset] = append(m.snaps[dataset], Snapshot{Name: dataset + "@" + short, Dataset: dataset,
 		Short: short, Creation: m.snapClock})
+	if m.snapFiles == nil {
+		m.snapFiles = map[string]map[string]map[string][]byte{}
+	}
+	if m.snapFiles[dataset] == nil {
+		m.snapFiles[dataset] = map[string]map[string][]byte{}
+	}
+	m.snapFiles[dataset][short] = copyMockFiles(m.files[dataset])
 	return nil
 }
 
@@ -167,6 +185,7 @@ func (m *Mock) DestroySnapshot(_ context.Context, dataset, short string) error {
 		return fmt.Errorf("%w: snapshot %q", ErrNotFound, dataset+"@"+short)
 	}
 	m.snaps[dataset] = kept
+	delete(m.snapFiles[dataset], short)
 	return nil
 }
 
@@ -194,4 +213,86 @@ func (m *Mock) Snapshots(_ context.Context, dataset string) ([]Snapshot, error) 
 	out := append([]Snapshot(nil), m.snaps[dataset]...)
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Creation > out[j].Creation })
 	return out, nil
+}
+
+// WriteFile puts a file in the demo dataset (tests and --demo). It is not an API: the mock has no live file tree of its
+// own, so a test that wants to prove a restore happened writes the file, snapshots it and edits it again.
+func (m *Mock) WriteFile(dataset, path string, content []byte) error {
+	p, err := NormalizeSnapshotPath(path)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.files == nil {
+		m.files = map[string]map[string][]byte{}
+	}
+	if m.files[dataset] == nil {
+		m.files[dataset] = map[string][]byte{}
+	}
+	m.files[dataset][p] = append([]byte(nil), content...)
+	return nil
+}
+
+// FileContent reads a file from the demo dataset (tests).
+func (m *Mock) FileContent(dataset, path string) ([]byte, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	content, ok := m.files[dataset][path]
+	return append([]byte(nil), content...), ok
+}
+
+// DiffSnapshot compares the demo file tree with the copy taken by CreateSnapshot. The mock cannot see renames, so a
+// renamed file shows up as one removed and one added path, which is still a correct restore offer.
+func (m *Mock) DiffSnapshot(_ context.Context, dataset, short string) ([]SnapshotChange, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old, ok := m.snapFiles[dataset][short]
+	if !ok {
+		return nil, fmt.Errorf("%w: snapshot %q", ErrNotFound, dataset+"@"+short)
+	}
+	live := m.files[dataset]
+	out := []SnapshotChange{}
+	for p, content := range live {
+		before, had := old[p]
+		switch {
+		case !had:
+			out = append(out, SnapshotChange{Kind: SnapshotAdded, Path: p})
+		case !bytes.Equal(before, content):
+			out = append(out, SnapshotChange{Kind: SnapshotModified, Path: p})
+		}
+	}
+	for p := range old {
+		if _, exists := live[p]; !exists {
+			out = append(out, SnapshotChange{Kind: SnapshotRemoved, Path: p})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, nil
+}
+
+// RestoreSnapshotFile copies one file from the demo snapshot copy over the live one.
+func (m *Mock) RestoreSnapshotFile(_ context.Context, dataset, short, path string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	content, ok := m.snapFiles[dataset][short][path]
+	if !ok {
+		return 0, fmt.Errorf("%w: %q is not in %s@%s", ErrNotFound, path, dataset, short)
+	}
+	if m.files == nil {
+		m.files = map[string]map[string][]byte{}
+	}
+	if m.files[dataset] == nil {
+		m.files[dataset] = map[string][]byte{}
+	}
+	m.files[dataset][path] = append([]byte(nil), content...)
+	return int64(len(content)), nil
+}
+
+func copyMockFiles(files map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(files))
+	for p, content := range files {
+		out[p] = append([]byte(nil), content...)
+	}
+	return out
 }

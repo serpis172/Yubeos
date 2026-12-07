@@ -17,6 +17,10 @@ type Mock struct {
 	datasets  map[string][]Dataset // written lazily on the first mutation (mock_datasets.go)
 	snaps     map[string][]Snapshot
 	snapClock int64
+	// files and snapFiles hold the demo file tree per dataset and the copy taken with each snapshot, so the diff and
+	// single-file restore can be exercised without ZFS (snapshot_files.go).
+	files     map[string]map[string][]byte
+	snapFiles map[string]map[string]map[string][]byte
 }
 
 // NewMock returns the demo backend.

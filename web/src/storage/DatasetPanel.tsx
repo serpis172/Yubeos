@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  applyPolicies, createSnapshot, deletePolicy, destroySnapshot, getJob, listPolicies, listSnapshots, rollbackSnapshot, setPolicy,
-  type SnapshotPolicy,
+  applyPolicies, createSnapshot, deletePolicy, destroySnapshot, diffSnapshot, getJob, listPolicies, listSnapshots, restoreSnapshotFile,
+  rollbackSnapshot, setPolicy, type SnapshotPolicy,
 } from "../lib/api";
 import { getLang, useT } from "../i18n";
 import styles from "../pages/Page.module.css";
@@ -27,6 +27,8 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
   const [daily, setDaily] = useState(0);
   const [weekly, setWeekly] = useState(0);
   const [jobId, setJobId] = useState("");
+  const [browse, setBrowse] = useState("");
+  const [restored, setRestored] = useState("");
 
   const snaps = useQuery({ queryKey: ["snapshots", dataset], queryFn: ({ signal }) => listSnapshots(dataset, signal) });
   const policies = useQuery({ queryKey: ["policies"], queryFn: ({ signal }) => listPolicies(signal) });
@@ -51,6 +53,21 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
   const drop = useMutation({
     mutationFn: (v: { name: string; typed: string }) => destroySnapshot(dataset, v.name, v.typed), onSuccess: refresh, onError: fail,
   });
+  const diff = useQuery({
+    queryKey: ["snapshotDiff", dataset, browse],
+    queryFn: ({ signal }) => diffSnapshot(dataset, browse, signal),
+    enabled: browse !== "",
+  });
+  const restore = useMutation({
+    mutationFn: (v: { name: string; path: string; typed: string }) => restoreSnapshotFile(dataset, v.name, v.path, v.typed),
+    onSuccess: (r) => {
+      setError("");
+      setRestored(r.path);
+      void qc.invalidateQueries({ queryKey: ["snapshotDiff", dataset, r.snapshot] });
+      refresh();
+    },
+    onError: fail,
+  });
   const save = useMutation({ mutationFn: (p: SnapshotPolicy) => setPolicy(p), onSuccess: refresh, onError: fail });
   const remove = useMutation({ mutationFn: () => deletePolicy(dataset), onSuccess: refresh, onError: fail });
   const applyNow = useMutation({
@@ -62,7 +79,23 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
     queryKey: ["job", jobId], queryFn: ({ signal }) => getJob(jobId, signal), enabled: jobId !== "",
     refetchInterval: (q) => (q.state.data && q.state.data.state !== "queued" && q.state.data.state !== "running" ? false : 2000),
   });
-  const busy = take.isPending || roll.isPending || drop.isPending || save.isPending || remove.isPending;
+  const busy = take.isPending || roll.isPending || drop.isPending || save.isPending || remove.isPending || restore.isPending;
+
+  const changeKind = (kind: string): string => {
+    switch (kind) {
+      case "added": return t("disks.changeAdded");
+      case "removed": return t("disks.changeRemoved");
+      case "renamed": return t("disks.changeRenamed");
+      default: return t("disks.changeModified");
+    }
+  };
+  const restoreFile = (name: string, path: string) => {
+    const typed = window.prompt(t("disks.typeSnapshot", { name: `${dataset}@${name}` }), "");
+    if (typed === null) return;
+    setError("");
+    setRestored("");
+    restore.mutate({ name, path, typed });
+  };
 
   const newSnapshot = () => {
     const name = window.prompt(t("disks.snapshotName"), "");
@@ -101,6 +134,10 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
               </div>
               {admin && (
                 <>
+                  <button type="button" className={styles.secondary} disabled={busy}
+                    onClick={() => { setError(""); setRestored(""); setBrowse(browse === s.snapshot ? "" : s.snapshot); }}>
+                    {t("disks.snapshotFiles")}
+                  </button>
                   <button type="button" className={styles.secondary} disabled={busy} onClick={() => confirmed("rollback", s.snapshot)}>
                     {t("disks.snapshotRollback")}
                   </button>
@@ -112,6 +149,36 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
             </li>
           ))}
         </ul>
+      )}
+
+      {admin && browse !== "" && (
+        <div className={styles.panel}>
+          <div className={styles.row}>
+            <b className={styles.grow}>{t("disks.snapshotFilesTitle", { name: browse })}</b>
+            <button type="button" className={styles.secondary} onClick={() => setBrowse("")}>{t("disks.snapshotFilesClose")}</button>
+          </div>
+          <p className={styles.muted}>{t("disks.snapshotFilesHint")}</p>
+          {diff.isError && <p className={styles.error} role="alert">{t("disks.actionFailed")}</p>}
+          {diff.data && diff.data.items.length === 0 && <p className={styles.muted}>{t("disks.snapshotFilesEmpty")}</p>}
+          {diff.data && diff.data.items.length > 0 && (
+            <ul className={styles.list}>
+              {diff.data.items.map((c) => (
+                <li key={`${c.kind}:${c.path}`} className={styles.item}>
+                  <div className={styles.grow}>
+                    <span className={styles.muted}>{changeKind(c.kind)} </span>
+                    <b>{c.path}</b>
+                    {c.to ? <span className={styles.muted}> → {c.to}</span> : null}
+                  </div>
+                  <button type="button" className={styles.secondary} disabled={busy || c.kind === "added"}
+                    onClick={() => restoreFile(browse, c.path)}>
+                    {t("disks.snapshotRestoreFile")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {restored && <p className={styles.muted} role="status">{t("disks.snapshotRestoreDone", { path: restored })}</p>}
+        </div>
       )}
 
       {admin && (
