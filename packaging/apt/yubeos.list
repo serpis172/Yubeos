@@ -1,0 +1,3 @@
+# Yubeos apt repository: replace <host> with the published repository origin.
+# Key: https://<host>/yubeos-archive-keyring.gpg
+deb [signed-by=/usr/share/keyrings/yubeos-archive-keyring.gpg] https://<host> stable main

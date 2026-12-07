@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
-import { getStorageCapabilities, listDatasets, listDisks, listPools, scrubPool, setDiskMeta } from "../lib/api";
+import {
+  createDataset, destroyDataset, getStorageCapabilities, listDatasets, listDisks, listPools, renameDataset,
+  scrubPool, setDataset, setDiskMeta,
+} from "../lib/api";
+import { DatasetPanel } from "./DatasetPanel";
 import styles from "../pages/Page.module.css";
 
 const fmt = (n: number): string => {
@@ -11,20 +16,34 @@ const fmt = (n: number): string => {
   return `${v < 10 && i > 0 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 };
 
-/** Disk Manager (docs/modules/storage.md): inventory with aliases/tags, pool health and datasets. */
+const GiB = 1024 ** 3;
+
+/** Disk Manager (docs/modules/storage.md): inventory, pool health, datasets, snapshots and their retention. */
 export function DisksPage() {
   const t = useT();
   const qc = useQueryClient();
+  const me = useMe();
+  const admin = me.data?.role === "admin";
   const caps = useQuery({ queryKey: ["storage-caps"], queryFn: ({ signal }) => getStorageCapabilities(signal) });
   const disks = useQuery({ queryKey: ["disks"], queryFn: ({ signal }) => listDisks(signal) });
   const pools = useQuery({ queryKey: ["pools"], queryFn: ({ signal }) => listPools(signal) });
   const [openPool, setOpenPool] = useState("");
+  const [openDataset, setOpenDataset] = useState("");
   const datasets = useQuery({
     queryKey: ["datasets", openPool], queryFn: ({ signal }) => listDatasets(openPool, signal), enabled: !!openPool,
   });
   const [error, setError] = useState("");
 
   useEffect(() => { document.title = `${t("disks.title")} · Yubeos`; }, [t]);
+
+  const refreshDatasets = () => {
+    void qc.invalidateQueries({ queryKey: ["datasets", openPool] });
+    void qc.invalidateQueries({ queryKey: ["pools"] });
+  };
+  const act = async (fn: () => Promise<unknown>) => {
+    setError("");
+    try { await fn(); refreshDatasets(); } catch (e) { setError((e as Error).message); }
+  };
 
   const rename = async (id: string, current: string, tags: string[]) => {
     const alias = window.prompt(t("disks.aliasPrompt"), current);
@@ -33,6 +52,37 @@ export function DisksPage() {
       await setDiskMeta(id, { alias, tags: tags.filter((x) => !["MAIN OS", "UNUSED", "FAILED"].includes(x) && !x.startsWith("POOL:")) });
       void qc.invalidateQueries({ queryKey: ["disks"] });
     } catch { setError(t("disks.loadFailed")); }
+  };
+
+  const addDataset = () => {
+    const name = window.prompt(t("disks.datasetName"), "");
+    if (name === null || name.trim() === "") return;
+    const quota = window.prompt(t("disks.quotaGiB"), "0");
+    if (quota === null) return;
+    const gib = Number(quota) || 0;
+    void act(() => createDataset({ pool: openPool, name: name.trim(), quotaBytes: gib > 0 ? gib * GiB : 0 }));
+  };
+
+  const editQuota = (dataset: string, current: number) => {
+    const quota = window.prompt(t("disks.quotaGiB"), String(Math.round(current / GiB)));
+    if (quota === null) return;
+    const gib = Number(quota) || 0;
+    void act(() => setDataset({ dataset, quotaBytes: gib > 0 ? gib * GiB : 0 }));
+  };
+
+  const renameDatasetTo = (dataset: string) => {
+    const to = window.prompt(t("disks.renameTo"), dataset);
+    if (to === null || to.trim() === "" || to.trim() === dataset) return;
+    const typed = window.prompt(t("disks.typeDataset", { name: dataset }), "");
+    if (typed === null) return;
+    void act(() => renameDataset(dataset, to.trim(), typed));
+  };
+
+  const removeDataset = (dataset: string) => {
+    const typed = window.prompt(t("disks.typeDataset", { name: dataset }), "");
+    if (typed === null) return;
+    const recursive = window.confirm(t("disks.recursive"));
+    void act(() => destroyDataset(dataset, typed, recursive));
   };
 
   return (
@@ -76,7 +126,7 @@ export function DisksPage() {
               </span>
             </div>
             <span className={`${styles.pill} ${p.health === "ONLINE" ? styles.ok : styles.warn}`}>{p.health}</span>
-            <button className={styles.secondary} onClick={() => setOpenPool(openPool === p.name ? "" : p.name)}>
+            <button className={styles.secondary} onClick={() => { setOpenPool(openPool === p.name ? "" : p.name); setOpenDataset(""); }}>
               {t("disks.datasets")}
             </button>
             <button
@@ -92,7 +142,10 @@ export function DisksPage() {
 
       {openPool && datasets.data && (
         <div className={styles.card}>
-          <h3>{openPool}</h3>
+          <div className={styles.row}>
+            <h3 style={{ flex: 1 }}>{openPool}</h3>
+            {admin && <button className={styles.secondary} onClick={addDataset}>{t("disks.newDataset")}</button>}
+          </div>
           <ul className={styles.list}>
             {datasets.data.items.map((ds) => (
               <li key={ds.name} className={styles.item}>
@@ -104,6 +157,21 @@ export function DisksPage() {
                     {ds.compression ? ` · ${ds.compression}` : ""}
                   </span>
                 </div>
+                <button className={styles.secondary} onClick={() => setOpenDataset(openDataset === ds.name ? "" : ds.name)}>
+                  {t("disks.snapshots")}
+                </button>
+                {admin && (
+                  <>
+                    <button className={styles.secondary} onClick={() => editQuota(ds.name, Number(ds.quotaBytes))}>{t("disks.setQuota")}</button>
+                    <button className={styles.secondary} onClick={() => renameDatasetTo(ds.name)}>{t("disks.renameDataset")}</button>
+                    <button className={styles.danger} onClick={() => removeDataset(ds.name)}>{t("disks.destroyDataset")}</button>
+                  </>
+                )}
+                {openDataset === ds.name && (
+                  <div style={{ flexBasis: "100%" }}>
+                    <DatasetPanel dataset={ds.name} admin={admin} onChanged={refreshDatasets} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

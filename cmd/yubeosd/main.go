@@ -23,6 +23,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/api"
 	"github.com/serpis172/Yubeos/internal/audit"
 	"github.com/serpis172/Yubeos/internal/auth"
+	"github.com/serpis172/Yubeos/internal/backup"
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
@@ -130,6 +131,19 @@ func run(args []string, environ []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	latestSchema, err := db.LatestMigration(db.Migrations())
+	if err != nil {
+		log.Error("schema version", "err", err)
+		return 1
+	}
+	// A restore queued from Settings → System is applied here, before SQLite is opened: the archive replaces the
+	// database the daemon is about to use, and doing that under a running process would race every request.
+	if res, applied, err := backup.ApplyPending(state, "", latestSchema, time.Now()); err != nil {
+		log.Error("the queued restore failed; the current database was kept", "err", err)
+	} else if applied {
+		log.Warn("queued restore applied", "members", len(res.Members), "preRestoreBackup", res.PreRestoreBackup)
+	}
+
 	database, err := db.Open(ctx, filepath.Join(state, "yubeos.db"), db.Migrations(), log)
 	if err != nil {
 		log.Error("database", "err", err)
@@ -220,17 +234,22 @@ func run(args []string, environ []string) int {
 	// Disk Manager: ZFS through the shell in production, deterministic fixtures in --demo.
 	var storageSvc *storage.Service
 	if *demo {
-		storageSvc = &storage.Service{B: storage.NewMock(), Meta: &storage.MetaMem{}, Plans: storage.NewPlans()}
+		storageSvc = &storage.Service{B: storage.NewMock(), Meta: &storage.MetaMem{}, Plans: storage.NewPlans(),
+			Policies: storage.PolicyDB{SQL: database.DB}}
 	} else {
 		runner := storage.ExecRunner{}
 		sysfs := storage.SysFS{SMART: runner}
 		storageSvc = &storage.Service{
-			B:      storage.ZFS{Run: runner, DisksFn: sysfs.Disks},
-			Writes: &storage.PrivilegedZFS{Caller: priv.NewClient(*privSocket)}, // zpool needs root: /dev/zfs
-			Meta:   storage.MetaDB{SQL: database.DB},
-			Plans:  storage.NewPlans(),
+			B: storage.ZFS{Run: runner, DisksFn: sysfs.Disks},
+			// zpool and zfs writes need root: /dev/zfs. The helper rebuilds both argv from the validated intent.
+			Writes:   storage.NewPrivilegedWrites(priv.NewClient(*privSocket)),
+			Meta:     storage.MetaDB{SQL: database.DB},
+			Plans:    storage.NewPlans(),
+			Policies: storage.PolicyDB{SQL: database.DB},
 		}
 	}
+	// Automatic snapshots: the policies the page stores are applied on an hourly timer (Item 6).
+	go (&storage.PolicyRunner{Svc: storageSvc, Log: log}).Run(ctx)
 
 	// Health alerts: a poller evaluates the pool/disk state the Disk Manager collects and keeps one row per
 	// (rule, subject) in SQLite; a webhook channel lives in the database settings and is never returned (Item 5).
@@ -301,7 +320,7 @@ func run(args []string, environ []string) int {
 		}
 	}
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
-		DB: database, ConfigPath: configForBackup,
+		DB: database, ConfigPath: configForBackup, StateDir: state, LatestSchema: latestSchema,
 		LinuxUsers: linuxUsers,
 		Metrics:    store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,

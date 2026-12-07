@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getNotificationSettings, getSystemInfo, setNotificationSettings } from "../lib/api";
+import { getNotificationSettings, getSystemInfo, setNotificationSettings, uploadRestore } from "../lib/api";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
@@ -63,6 +63,7 @@ function SystemBody() {
               <a className={styles.button} href="/api/v1/system/export" download>{t("system.backupDownload")}</a>
             </div>
           </section>
+          <RestoreCard />
           <NotificationsCard />
         </>
       )}
@@ -88,6 +89,53 @@ function SystemBody() {
 }
 
 const isCancelled = (e: unknown) => e instanceof Error && e.message === "cancelled";
+
+/**
+ * Restore from an uploaded archive (docs/ROADMAP.md Item 8). The archive is verified and queued; yubeosd applies it
+ * before opening the database on its next start, so the page asks for the restart instead of pretending it is live.
+ */
+function RestoreCard() {
+  const t = useT();
+  const stepUp = useStepUp();
+  const [file, setFile] = useState<File | null>(null);
+  const [typed, setTyped] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const send = useMutation({
+    mutationFn: (f: File) => stepUp(() => uploadRestore(f, typed)),
+    onSuccess: (res) => {
+      setFile(null);
+      setTyped("");
+      setError("");
+      setNotice(t("system.restoreQueued", { version: res.appVersion || String(res.schemaVersion) }));
+    },
+    onError: (e) => { if (!isCancelled(e)) { setNotice(""); setError(String((e as Error).message)); } },
+  });
+
+  return (
+    <section className={styles.card} aria-label={t("system.restore")}>
+      <h2>{t("system.restore")}</h2>
+      <p className={styles.hint}>{t("system.restoreHint")}</p>
+      <div className={styles.field}>
+        <label htmlFor="restore-file">{t("system.restoreFile")}</label>
+        <input id="restore-file" type="file" accept=".tar.gz,.tgz,application/gzip"
+          onChange={(e) => { setNotice(""); setError(""); setFile(e.target.files?.[0] ?? null); }} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="restore-typed">{t("system.restoreTyped")}</label>
+        <input id="restore-typed" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+      </div>
+      <div className={styles.row}>
+        <button type="button" className={styles.danger} disabled={!file || typed !== "restore" || send.isPending}
+          onClick={() => { if (file) send.mutate(file); }}>
+          {send.isPending ? t("system.restoreSending") : t("system.restoreButton")}
+        </button>
+      </div>
+      {notice && <p className={styles.muted} role="status">{notice}</p>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+    </section>
+  );
+}
 
 /**
  * The alert webhook (docs/ROADMAP.md Item 5). The URL is a secret — ntfy, Gotify and Slack-compatible endpoints carry

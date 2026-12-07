@@ -35,6 +35,8 @@ const (
 	DatabaseName = "yubeos.db"
 	// ConfigName is the optional configuration member.
 	ConfigName = "config.yaml"
+	// PendingName is the upload that `yubeosd` applies on its next start (Settings → System, Item 8).
+	PendingName = "pending-restore.tar.gz"
 
 	// maxArchiveBytes bounds one archive so a hostile file cannot exhaust memory or disk.
 	maxArchiveBytes = 512 << 20
@@ -189,32 +191,9 @@ func Restore(archivePath string, opts Options) (Result, error) {
 	}
 	defer os.RemoveAll(staging)
 
-	manifest, err := extract(archivePath, staging)
+	manifest, err := validateInto(archivePath, staging, opts.LatestSchema)
 	if err != nil {
 		return Result{}, err
-	}
-	if manifest.SchemaVersion > opts.LatestSchema {
-		return Result{}, fmt.Errorf("%w: archive schema %d, this binary supports %d", ErrNewerSchema, manifest.SchemaVersion, opts.LatestSchema)
-	}
-
-	// The staged database must open, pass integrity_check, and carry the schema version the manifest claims.
-	probe, err := db.OpenReadOnly(context.Background(), filepath.Join(staging, DatabaseName))
-	if err != nil {
-		return Result{}, fmt.Errorf("%w: cannot open the archived database: %v", ErrInvalidArchive, err)
-	}
-	var integrity string
-	if err := probe.QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
-		probe.Close()
-		return Result{}, fmt.Errorf("%w: integrity_check = %q (%v)", ErrInvalidArchive, integrity, err)
-	}
-	var stagedVersion sql.NullInt64
-	if err := probe.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&stagedVersion); err != nil {
-		probe.Close()
-		return Result{}, fmt.Errorf("%w: no schema_migrations table: %v", ErrInvalidArchive, err)
-	}
-	probe.Close()
-	if int(stagedVersion.Int64) != manifest.SchemaVersion {
-		return Result{}, fmt.Errorf("%w: manifest says schema %d, database has %d", ErrInvalidArchive, manifest.SchemaVersion, stagedVersion.Int64)
 	}
 
 	if err := os.MkdirAll(opts.StateDir, 0o750); err != nil {
@@ -268,6 +247,107 @@ func Restore(archivePath string, opts Options) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// validateInto extracts the archive into staging and checks it completely: format, allow-list, checksums, a database
+// that opens with integrity_check "ok", and the schema version the manifest claims. Nothing outside staging is touched.
+func validateInto(archivePath, staging string, latestSchema int) (Manifest, error) {
+	manifest, err := extract(archivePath, staging)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if manifest.SchemaVersion > latestSchema {
+		return Manifest{}, fmt.Errorf("%w: archive schema %d, this binary supports %d", ErrNewerSchema, manifest.SchemaVersion, latestSchema)
+	}
+	probe, err := db.OpenReadOnly(context.Background(), filepath.Join(staging, DatabaseName))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("%w: cannot open the archived database: %v", ErrInvalidArchive, err)
+	}
+	defer probe.Close()
+	var integrity string
+	if err := probe.QueryRow(`PRAGMA integrity_check`).Scan(&integrity); err != nil || integrity != "ok" {
+		return Manifest{}, fmt.Errorf("%w: integrity_check = %q (%v)", ErrInvalidArchive, integrity, err)
+	}
+	var stagedVersion sql.NullInt64
+	if err := probe.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&stagedVersion); err != nil {
+		return Manifest{}, fmt.Errorf("%w: no schema_migrations table: %v", ErrInvalidArchive, err)
+	}
+	if int(stagedVersion.Int64) != manifest.SchemaVersion {
+		return Manifest{}, fmt.Errorf("%w: manifest says schema %d, database has %d", ErrInvalidArchive, manifest.SchemaVersion, stagedVersion.Int64)
+	}
+	return manifest, nil
+}
+
+// Validate checks an archive without replacing anything (the HTTP upload uses it before anything is queued).
+func Validate(archivePath string, latestSchema int) (Manifest, error) {
+	staging, err := os.MkdirTemp("", "yubeos-backup-validate-")
+	if err != nil {
+		return Manifest{}, err
+	}
+	defer os.RemoveAll(staging)
+	return validateInto(archivePath, staging, latestSchema)
+}
+
+// Stage verifies the bytes of an uploaded archive and writes them to <stateDir>/pending-restore.tar.gz (0600, atomic
+// rename). The daemon keeps running on its current database: the restore happens on the next start, before SQLite is
+// opened, which is the only moment a replacement cannot race a request.
+func Stage(data []byte, stateDir string, latestSchema int) (Manifest, error) {
+	if len(data) == 0 {
+		return Manifest{}, fmt.Errorf("%w: the upload is empty", ErrInvalidArchive)
+	}
+	if len(data) > maxArchiveBytes {
+		return Manifest{}, fmt.Errorf("%w: the archive is larger than %d bytes", ErrInvalidArchive, maxArchiveBytes)
+	}
+	if stateDir == "" {
+		return Manifest{}, fmt.Errorf("%w: no state directory", ErrInvalidArchive)
+	}
+	if err := os.MkdirAll(stateDir, 0o750); err != nil {
+		return Manifest{}, err
+	}
+	tmp, err := os.CreateTemp(stateDir, "pending-restore-*.tmp")
+	if err != nil {
+		return Manifest{}, err
+	}
+	name := tmp.Name()
+	defer os.Remove(name) // no-op after a successful rename
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return Manifest{}, err
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return Manifest{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		return Manifest{}, err
+	}
+	manifest, err := Validate(name, latestSchema)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if err := os.Rename(name, filepath.Join(stateDir, PendingName)); err != nil {
+		return Manifest{}, err
+	}
+	return manifest, nil
+}
+
+// ApplyPending restores <stateDir>/pending-restore.tar.gz when one is queued and returns whether it did. It is called
+// by yubeosd before opening the database; the archive is kept next to the result as `.applied-<timestamp>`.
+func ApplyPending(stateDir, configPath string, latestSchema int, now time.Time) (Result, bool, error) {
+	pending := filepath.Join(stateDir, PendingName)
+	if _, err := os.Stat(pending); err != nil {
+		return Result{}, false, nil
+	}
+	res, err := Restore(pending, Options{StateDir: stateDir, ConfigPath: configPath, LatestSchema: latestSchema,
+		Now: func() time.Time { return now }})
+	if err != nil {
+		// Keep the archive for inspection but out of the way: leaving it as `pending` would fail on every start.
+		_ = os.Rename(pending, fmt.Sprintf("%s.failed-%s", pending, now.UTC().Format("20060102-150405")))
+		return Result{}, false, err
+	}
+	applied := fmt.Sprintf("%s.applied-%s", pending, now.UTC().Format("20060102-150405"))
+	_ = os.Rename(pending, applied)
+	return res, true, nil
 }
 
 // extract reads the archive into dir, allowing only the manifest and the known members (no paths, no symlinks,

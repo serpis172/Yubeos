@@ -16,6 +16,17 @@ type PoolWriter interface {
 	Destroy(ctx context.Context, pool string) error
 }
 
+// PrivilegedWrites is the writer the packaged daemon installs: pool and dataset methods over the same helper socket.
+type PrivilegedWrites struct {
+	*PrivilegedZFS
+	*PrivilegedDatasets
+}
+
+// NewPrivilegedWrites wires both clients to one socket.
+func NewPrivilegedWrites(caller priv.Caller) *PrivilegedWrites {
+	return &PrivilegedWrites{PrivilegedZFS: &PrivilegedZFS{Caller: caller}, PrivilegedDatasets: &PrivilegedDatasets{Caller: caller}}
+}
+
 // PrivilegedZFS is the yubeos-priv client for storage.pool.* (docs/modules/storage.md §8).
 type PrivilegedZFS struct{ Caller priv.Caller }
 

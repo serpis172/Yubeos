@@ -415,6 +415,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/system/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a backup archive; yubeosd applies it before opening the database on its next start (admin, step-up) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "multipart/form-data": {
+                        /** Format: binary */
+                        archive: string;
+                        /** @description The word restore */
+                        typed: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The archive was verified and queued */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            queued: boolean;
+                            schemaVersion: number;
+                            appVersion?: string;
+                            restart: string;
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                409: components["responses"]["Problem"];
+                413: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+                503: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/system/logs": {
         parameters: {
             query?: never;
@@ -1957,6 +2013,397 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/storage/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a dataset in a pool (admin) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DatasetCreateInput"];
+                };
+            };
+            responses: {
+                /** @description The dataset */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Dataset"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        /** Destroy a dataset after a typed name (admin, step-up) */
+        delete: {
+            parameters: {
+                query: {
+                    dataset: string;
+                    /** @description Must equal dataset */
+                    typed: string;
+                    /** @description Also destroy every child dataset and snapshot */
+                    recursive?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Destroyed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        options?: never;
+        head?: never;
+        /** Change a dataset's quota or compression (admin) */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DatasetSetInput"];
+                };
+            };
+            responses: {
+                /** @description The dataset with the new properties */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Dataset"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["Problem"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        trace?: never;
+    };
+    "/storage/datasets/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rename a dataset after a typed name (admin, step-up) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        from: string;
+                        to: string;
+                        /** @description Must equal from */
+                        typed: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Renamed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Snapshots of one dataset, newest first */
+        get: {
+            parameters: {
+                query: {
+                    dataset: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Snapshots */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["StorageSnapshot"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        /** Take a snapshot (admin); an empty name becomes manual-<timestamp> */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        dataset: string;
+                        name?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description The snapshot */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StorageSnapshot"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/snapshots/destroy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Destroy one snapshot after dataset@snapshot (admin, step-up) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SnapshotConfirmation"];
+                };
+            };
+            responses: {
+                /** @description Destroyed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/snapshots/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Roll a dataset back to a snapshot after dataset@snapshot (admin, step-up) */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SnapshotConfirmation"];
+                };
+            };
+            responses: {
+                /** @description Rolled back */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/storage/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Automatic snapshot policies */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Policies */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["SnapshotPolicy"][];
+                        };
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        /** Set the snapshot retention of a dataset (admin, step-up) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SnapshotPolicy"];
+                };
+            };
+            responses: {
+                /** @description The saved policy */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SnapshotPolicy"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        /** Remove a snapshot policy (admin, step-up); the snapshots stay */
+        delete: {
+            parameters: {
+                query: {
+                    dataset: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                404: components["responses"]["Problem"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/storage/pools/{name}/datasets": {
         parameters: {
             query?: never;
@@ -3221,6 +3668,41 @@ export interface components {
             scan?: string;
             errors?: string;
             vdevs?: components["schemas"]["VDev"][];
+        };
+        DatasetCreateInput: {
+            pool: string;
+            /** @description The part after the pool, e.g. media or media/films */
+            name: string;
+            quotaBytes?: number;
+            /** @enum {string} */
+            compression?: "lz4" | "zstd" | "gzip" | "off";
+        };
+        DatasetSetInput: {
+            dataset: string;
+            quotaBytes?: number;
+            /** @enum {string} */
+            compression?: "lz4" | "zstd" | "gzip" | "off";
+        };
+        StorageSnapshot: {
+            /** @description dataset@snapshot */
+            name: string;
+            dataset: string;
+            snapshot: string;
+            usedBytes: number;
+            /** @description Unix seconds */
+            creation: number;
+        };
+        SnapshotConfirmation: {
+            dataset: string;
+            name: string;
+            /** @description Must equal dataset@snapshot */
+            typed: string;
+        };
+        SnapshotPolicy: {
+            dataset: string;
+            hourly: number;
+            daily: number;
+            weekly: number;
         };
         Dataset: {
             name: string;

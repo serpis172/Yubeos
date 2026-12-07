@@ -165,6 +165,15 @@ export const setNotificationSettings = (input: { webhookUrl?: string; minSeverit
 export const getUnitLogs = (unit: string, lines: number, signal?: AbortSignal) =>
   api<UnitLogs>(`/system/logs?unit=${encodeURIComponent(unit)}&lines=${lines}`, { signal });
 
+/** Queues a backup archive for the next start (docs/ROADMAP.md Item 8). It is verified before it is accepted. */
+export type RestoreQueued = { queued: boolean; schemaVersion: number; appVersion: string; restart: string };
+export const uploadRestore = (file: File, typed: string) => {
+  const body = new FormData();
+  body.set("archive", file);
+  body.set("typed", typed);
+  return api<RestoreQueued>("/system/restore", { method: "POST", body, timeoutMs: 120_000 });
+};
+
 export const getMe = (signal?: AbortSignal) => api<Me>("/auth/me", { signal });
 
 const json = (body: unknown): Pick<RequestInit, "method" | "body" | "headers"> => ({
@@ -439,3 +448,30 @@ export const deleteLibraryItem = (id: number) => api<void>(`/repopapers/library/
 export const createApiToken = (name: string, scopes: string[], expiresInDays: number) =>
   api<ApiTokenCreated>("/auth/tokens", json({ name, scopes, expiresInDays }));
 export const revokeApiToken = (id: string) => api<void>(`/auth/tokens/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+// ---- datasets, snapshots and retention (docs/ROADMAP.md Item 6) ---------------------------------------------------
+export type DatasetInfo = components["schemas"]["Dataset"];
+export type StorageSnapshot = components["schemas"]["StorageSnapshot"];
+export type SnapshotPolicy = components["schemas"]["SnapshotPolicy"];
+
+export const createDataset = (input: { pool: string; name: string; quotaBytes?: number; compression?: string }) =>
+  api<DatasetInfo>("/storage/datasets", json(input));
+export const setDataset = (input: { dataset: string; quotaBytes?: number; compression?: string }) =>
+  api<DatasetInfo>("/storage/datasets", { ...json(input), method: "PATCH" });
+export const renameDataset = (from: string, to: string, typed: string) =>
+  api<{ dataset: string }>("/storage/datasets/rename", json({ from, to, typed }));
+export const destroyDataset = (dataset: string, typed: string, recursive: boolean) =>
+  api<void>(`/storage/datasets?dataset=${encodeURIComponent(dataset)}&typed=${encodeURIComponent(typed)}&recursive=${recursive}`,
+    { method: "DELETE" });
+export const listSnapshots = (dataset: string, signal?: AbortSignal) =>
+  api<{ items: StorageSnapshot[] }>(`/storage/snapshots?dataset=${encodeURIComponent(dataset)}`, { signal });
+export const createSnapshot = (dataset: string, name: string) =>
+  api<StorageSnapshot>("/storage/snapshots", json({ dataset, name }));
+export const destroySnapshot = (dataset: string, name: string, typed: string) =>
+  api<void>("/storage/snapshots/destroy", json({ dataset, name, typed }));
+export const rollbackSnapshot = (dataset: string, name: string, typed: string) =>
+  api<{ dataset: string; snapshot: string }>("/storage/snapshots/rollback", json({ dataset, name, typed }));
+export const listPolicies = (signal?: AbortSignal) => api<{ items: SnapshotPolicy[] }>("/storage/policies", { signal });
+export const setPolicy = (p: SnapshotPolicy) => api<SnapshotPolicy>("/storage/policies", { ...json(p), method: "PUT" });
+export const deletePolicy = (dataset: string) =>
+  api<void>(`/storage/policies?dataset=${encodeURIComponent(dataset)}`, { method: "DELETE" });

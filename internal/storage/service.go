@@ -16,8 +16,10 @@ type Service struct {
 	Meta  MetaStore
 	Plans *Plans
 	// Writes is the privileged executor for the mutating pool commands. When nil (demo, tests) the backend runs
-	// them itself; the packaged daemon sets it because it cannot open /dev/zfs.
+	// them itself; the packaged daemon sets it because it cannot open /dev/zfs. It may also implement DatasetWriter.
 	Writes PoolWriter
+	// Policies stores the automatic snapshot retention (nil: no policies configured).
+	Policies PolicyStore
 }
 
 // Capabilities reports what the backend supports.

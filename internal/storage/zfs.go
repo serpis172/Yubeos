@@ -253,6 +253,41 @@ func (z ZFS) Datasets(ctx context.Context, pool string) ([]Dataset, error) {
 	return ParseDatasets(string(out)), nil
 }
 
+// Snapshots lists the direct snapshots of one dataset (`-d 1`: its own, not the children's), oldest first.
+func (z ZFS) Snapshots(ctx context.Context, dataset string) ([]Snapshot, error) {
+	name, err := NormalizeDatasetName(dataset)
+	if err != nil {
+		return nil, err
+	}
+	out, err := z.Run.Run(ctx, "zfs", "list", "-H", "-p", "-t", "snapshot", "-d", "1", "-o", "name,used,creation", "-s", "creation", name)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSnapshots(string(out)), nil
+}
+
+// ParseSnapshots parses `zfs list -H -p -t snapshot -o name,used,creation`: tab-separated, sizes in bytes and creation
+// in Unix seconds thanks to -p.
+func ParseSnapshots(text string) []Snapshot {
+	out := []Snapshot{}
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) < 3 {
+			continue
+		}
+		dataset, short, ok := strings.Cut(f[0], "@")
+		if !ok {
+			continue
+		}
+		out = append(out, Snapshot{Name: f[0], Dataset: dataset, Short: short,
+			UsedBytes: parseInt64(f[1]), Creation: parseInt64(f[2])})
+	}
+	return out
+}
+
 // ParseDatasets parses `zfs list -H -p` output with the column order used by Datasets().
 func ParseDatasets(text string) []Dataset {
 	out := []Dataset{}

@@ -79,6 +79,34 @@ func TestEvaluateIgnoresAHealthyMachine(t *testing.T) {
 	}
 }
 
+func TestEvaluateReadsTheScanLine(t *testing.T) {
+	pool := func(scan string) Observation {
+		return Observation{Kind: "pool", Subject: "tank", Health: "ONLINE", Errors: "No known data errors", Scan: scan}
+	}
+	for _, scan := range []string{
+		"scrub repaired 0B in 00:12:34 with 0 errors on Sun Dec  6 01:02:03 2026",
+		"scrub in progress since Sun Dec  6 01:00:00 2026",
+		"",
+	} {
+		if got := Evaluate([]Observation{pool(scan)}); len(got) != 0 {
+			t.Fatalf("clean scan %q produced findings: %+v", scan, got)
+		}
+	}
+	for _, scan := range []string{
+		"scrub repaired 4K in 00:12:34 with 0 errors on Sun Dec  6 01:02:03 2026",
+		"resilvered 1.20M in 00:03:00 with 0 errors on Sun Dec  6 01:02:03 2026",
+		"scrub repaired 0B in 00:12:34 with 2 errors on Sun Dec  6 01:02:03 2026",
+	} {
+		got := Evaluate([]Observation{pool(scan)})
+		if len(got) != 1 || got[0].Rule != RulePoolScan || got[0].Severity != Critical {
+			t.Fatalf("scan %q = %+v", scan, got)
+		}
+		if !strings.Contains(got[0].Detail, "scrub") && !strings.Contains(got[0].Detail, "resilvered") {
+			t.Fatalf("the finding should quote the scan line: %+v", got[0])
+		}
+	}
+}
+
 func TestSyncOpensOnceAndResolves(t *testing.T) {
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	store := &MemStore{}

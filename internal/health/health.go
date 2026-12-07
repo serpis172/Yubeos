@@ -7,7 +7,9 @@ package health
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -34,6 +36,7 @@ const (
 	RulePoolCapacity    = "pool.capacity"
 	RuleDatasetCapacity = "dataset.capacity"
 	RulePoolErrors      = "pool.errors"
+	RulePoolScan        = "pool.scan"
 	RuleDiskSMART       = "disk.smart"
 	RuleDiskTemperature = "disk.temperature"
 )
@@ -85,6 +88,29 @@ func poolSeverity(state string) (Severity, bool) {
 	}
 }
 
+var (
+	// "scrub repaired 4K in 00:12:34 with 0 errors on Sun Dec 6" is what `zpool status` prints after a scan.
+	// zpool prints "repaired 4K" but "repaired 0B": the trailing B is optional.
+	scanRepaired = regexp.MustCompile(`(?:repaired|resilvered) ([0-9.]+[kmgtp]?b?)`)
+	scanErrors   = regexp.MustCompile(`with ([0-9]+) (?:data )?errors`)
+)
+
+// scanSeverity reads the scan line of a pool. A finished scrub or resilver that repaired bytes, or that counted
+// errors, means the pool found damage: that is critical even when its state is still ONLINE. A clean scan is silent,
+// and a scan in progress is not an alert (it would page on every routine scrub).
+func scanSeverity(scan string) (Severity, bool) {
+	s := strings.ToLower(scan)
+	if m := scanRepaired.FindStringSubmatch(s); m != nil {
+		if f, err := strconv.ParseFloat(strings.TrimRight(m[1], "bkmgtp"), 64); err == nil && f > 0 {
+			return Critical, true
+		}
+	}
+	if m := scanErrors.FindStringSubmatch(s); m != nil && m[1] != "0" {
+		return Critical, true
+	}
+	return "", false
+}
+
 func hasDataErrors(errors string) bool {
 	e := strings.TrimSpace(errors)
 	return e != "" && !strings.EqualFold(e, "No known data errors")
@@ -125,6 +151,11 @@ func Evaluate(obs []Observation) []Finding {
 				out = append(out, Finding{Rule: RulePoolErrors, Subject: o.Subject, Severity: Critical,
 					Title:  fmt.Sprintf("Pool %s reports data errors", label),
 					Detail: o.Errors + " Run a scrub and check the disks before trusting the pool."})
+			}
+			if sev, ok := scanSeverity(o.Scan); ok {
+				out = append(out, Finding{Rule: RulePoolScan, Subject: o.Subject, Severity: sev,
+					Title:  fmt.Sprintf("Pool %s repaired data during its last scan", label),
+					Detail: o.Scan + " A scan that repaired or counted errors means damage reached the pool; check the disks."})
 			}
 		case "dataset":
 			switch {

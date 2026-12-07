@@ -86,6 +86,10 @@ type Options struct {
 	DB *db.DB
 	// ConfigPath is the configuration file the export archives ("" : only the database).
 	ConfigPath string
+	// StateDir is where a queued restore is written (POST /system/restore; "" disables the route).
+	StateDir string
+	// LatestSchema is the newest migration this binary knows, used to refuse a newer archive (0 disables the route).
+	LatestSchema int
 	// Alerts owns the health inbox (nil: /alerts/* answer 503), docs/ROADMAP.md Item 5.
 	Alerts *health.Service
 	// AlertsCollect reads the current pool/disk state for POST /alerts/check (nil: the check answers 503).
@@ -145,6 +149,7 @@ func New(o Options) http.Handler {
 	s.registerFileRoutes(mux)
 	s.registerAccessRoutes(mux)
 	s.registerStorageRoutes(mux)
+	s.registerDatasetRoutes(mux)
 	s.registerShareRoutes(mux)
 	s.registerRepoPapersRoutes(mux)
 	s.registerTerminalRoutes(mux)
@@ -153,6 +158,7 @@ func New(o Options) http.Handler {
 	s.registerAlertRoutes(mux)
 	s.registerLogRoutes(mux)
 	s.registerBackupRoutes(mux)
+	s.registerRestoreRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.

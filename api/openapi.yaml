@@ -322,6 +322,59 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Problem'
+  /system/restore:
+    post:
+      tags:
+      - system
+      summary: Queue a backup archive; yubeosd applies it before opening the database on its next start (admin, step-up)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - archive
+              - typed
+              properties:
+                archive:
+                  type: string
+                  format: binary
+                typed:
+                  type: string
+                  description: The word restore
+      responses:
+        '202':
+          description: The archive was verified and queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - queued
+                - schemaVersion
+                - restart
+                properties:
+                  queued:
+                    type: boolean
+                  schemaVersion:
+                    type: integer
+                  appVersion:
+                    type: string
+                  restart:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '413':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
   /system/logs:
     get:
       tags:
@@ -1529,6 +1582,284 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /storage/datasets:
+    post:
+      tags:
+      - storage
+      summary: Create a dataset in a pool (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatasetCreateInput'
+      responses:
+        '201':
+          description: The dataset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+    patch:
+      tags:
+      - storage
+      summary: Change a dataset's quota or compression (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatasetSetInput'
+      responses:
+        '200':
+          description: The dataset with the new properties
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dataset'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags:
+      - storage
+      summary: Destroy a dataset after a typed name (admin, step-up)
+      parameters:
+      - name: dataset
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: typed
+        in: query
+        required: true
+        description: Must equal dataset
+        schema:
+          type: string
+      - name: recursive
+        in: query
+        description: Also destroy every child dataset and snapshot
+        schema:
+          type: boolean
+          default: false
+      responses:
+        '204':
+          description: Destroyed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /storage/datasets/rename:
+    post:
+      tags:
+      - storage
+      summary: Rename a dataset after a typed name (admin, step-up)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, typed]
+              properties:
+                from:
+                  type: string
+                to:
+                  type: string
+                typed:
+                  type: string
+                  description: Must equal from
+      responses:
+        '200':
+          description: Renamed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /storage/snapshots:
+    get:
+      tags:
+      - storage
+      summary: Snapshots of one dataset, newest first
+      parameters:
+      - name: dataset
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Snapshots
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StorageSnapshot'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+    post:
+      tags:
+      - storage
+      summary: Take a snapshot (admin); an empty name becomes manual-<timestamp>
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dataset]
+              properties:
+                dataset:
+                  type: string
+                name:
+                  type: string
+      responses:
+        '201':
+          description: The snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageSnapshot'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /storage/snapshots/destroy:
+    post:
+      tags:
+      - storage
+      summary: Destroy one snapshot after dataset@snapshot (admin, step-up)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnapshotConfirmation'
+      responses:
+        '204':
+          description: Destroyed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /storage/snapshots/rollback:
+    post:
+      tags:
+      - storage
+      summary: Roll a dataset back to a snapshot after dataset@snapshot (admin, step-up)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnapshotConfirmation'
+      responses:
+        '200':
+          description: Rolled back
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+  /storage/policies:
+    get:
+      tags:
+      - storage
+      summary: Automatic snapshot policies
+      responses:
+        '200':
+          description: Policies
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SnapshotPolicy'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags:
+      - storage
+      summary: Set the snapshot retention of a dataset (admin, step-up)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnapshotPolicy'
+      responses:
+        '200':
+          description: The saved policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotPolicy'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags:
+      - storage
+      summary: Remove a snapshot policy (admin, step-up); the snapshots stay
+      parameters:
+      - name: dataset
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
   /storage/pools/{name}/datasets:
     get:
       operationId: listDatasets
@@ -4418,6 +4749,101 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VDev'
+    DatasetCreateInput:
+      type: object
+      required:
+      - pool
+      - name
+      properties:
+        pool:
+          type: string
+        name:
+          type: string
+          description: The part after the pool, e.g. media or media/films
+        quotaBytes:
+          type: integer
+          minimum: 0
+        compression:
+          type: string
+          enum:
+          - lz4
+          - zstd
+          - gzip
+          - off
+    DatasetSetInput:
+      type: object
+      required:
+      - dataset
+      properties:
+        dataset:
+          type: string
+        quotaBytes:
+          type: integer
+          minimum: 0
+        compression:
+          type: string
+          enum:
+          - lz4
+          - zstd
+          - gzip
+          - off
+    StorageSnapshot:
+      type: object
+      required:
+      - name
+      - dataset
+      - snapshot
+      - usedBytes
+      - creation
+      properties:
+        name:
+          type: string
+          description: dataset@snapshot
+        dataset:
+          type: string
+        snapshot:
+          type: string
+        usedBytes:
+          type: integer
+        creation:
+          type: integer
+          description: Unix seconds
+    SnapshotConfirmation:
+      type: object
+      required:
+      - dataset
+      - name
+      - typed
+      properties:
+        dataset:
+          type: string
+        name:
+          type: string
+        typed:
+          type: string
+          description: Must equal dataset@snapshot
+    SnapshotPolicy:
+      type: object
+      required:
+      - dataset
+      - hourly
+      - daily
+      - weekly
+      properties:
+        dataset:
+          type: string
+        hourly:
+          type: integer
+          minimum: 0
+          maximum: 168
+        daily:
+          type: integer
+          minimum: 0
+          maximum: 168
+        weekly:
+          type: integer
+          minimum: 0
+          maximum: 168
     Dataset:
       type: object
       required:

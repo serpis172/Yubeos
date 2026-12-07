@@ -10,10 +10,13 @@ import (
 // Mock is the deterministic backend used by --demo and tests (docs/modules/storage.md §4): one healthy mirror,
 // one degraded pool, a spare disk and a failing disk.
 type Mock struct {
-	mu      sync.Mutex
-	pools   []Pool
-	created []string
-	scrubs  []string
+	mu        sync.Mutex
+	pools     []Pool
+	created   []string
+	scrubs    []string
+	datasets  map[string][]Dataset // written lazily on the first mutation (mock_datasets.go)
+	snaps     map[string][]Snapshot
+	snapClock int64
 }
 
 // NewMock returns the demo backend.
@@ -82,6 +85,16 @@ func (m *Mock) Pools(context.Context) ([]Pool, error) {
 }
 
 func (m *Mock) Datasets(_ context.Context, pool string) ([]Dataset, error) {
+	m.mu.Lock()
+	rows, ok := m.datasets[pool]
+	m.mu.Unlock()
+	if ok {
+		return append([]Dataset(nil), rows...), nil
+	}
+	return seedDatasets(pool)
+}
+
+func seedDatasets(pool string) ([]Dataset, error) {
 	switch pool {
 	case "tank":
 		return []Dataset{

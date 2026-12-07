@@ -31,6 +31,8 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 | GET | `/system/info` | authenticated (any role); host, kernel, OS, uptime, tool versions, capabilities, demoMode |
 | GET | `/audit` | admin only; the hash-chained log with `actor`, `action`, `from`, `to`, `cursor`, `limit` and `format=json|ndjson|csv`; the page reports whether the chain of the returned rows still links |
 | GET | `/system/logs` | admin only; `unit=yubeosd|yubeos-priv|yubeos-userd`, `lines` 1–2000 (default 200); read through the helper with a fixed `journalctl` argv |
+| GET | `/system/export` | admin; streams the same archive `yubeosctl backup` writes (`application/gzip` download) |
+| POST | `/system/restore` | admin + step-up; multipart `archive` + `typed=restore`; the archive is verified and **queued**, `202`, and applied by the next `yubeosd` start before the database is opened (`409` if it needs a newer schema) |
 
 ### Alerts (ROADMAP Item 5)
 | Method | Path | Notes |
@@ -86,6 +88,17 @@ There is no `GET /jobs*` handler today: it answers `404` and is therefore absent
 | POST | `/storage/pools` | `{planId, name}` (name typed back) + step-up → creates the pool synchronously |
 | POST | `/storage/pools/{name}/scrub` | `{op: start|stop}`; returns `202` without a job id |
 | DELETE | `/storage/pools/{name}?name=<pool>` | destructive: typed name + step-up |
+| POST | `/storage/datasets` | admin; `{pool, name, quotaBytes?, compression?}` creates one dataset |
+| PATCH | `/storage/datasets` | admin; `{dataset, quotaBytes?, compression?}` |
+| DELETE | `/storage/datasets?dataset=&typed=&recursive=` | destructive: the typed dataset name + step-up |
+| POST | `/storage/datasets/rename` | admin + step-up; `{from, to, typed}` |
+| GET | `/storage/snapshots?dataset=` | newest first; `{name, dataset, snapshot, usedBytes, creation}` |
+| POST | `/storage/snapshots` | admin; `{dataset, name}`; an empty name becomes `manual-<timestamp>` |
+| POST | `/storage/snapshots/destroy` | destructive: `dataset@snapshot` typed back + step-up |
+| POST | `/storage/snapshots/rollback` | destructive: `dataset@snapshot` typed back + step-up; no `-r` |
+| GET | `/storage/policies` | automatic snapshot retention per dataset |
+| PUT | `/storage/policies` | admin + step-up; `{dataset, hourly, daily, weekly}` (0–168 each) |
+| DELETE | `/storage/policies?dataset=` | admin + step-up; the snapshots stay |
 | GET/POST/PUT/DELETE | `/shares[/{id}]` | SMB/NFS definitions; `GET /shares` also returns per-protocol `drift`; updates use `PUT` |
 | POST | `/shares/apply` | render, validate (`testparm`/`exportfs`) and reload; returns the new drift |
 
