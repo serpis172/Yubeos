@@ -3,7 +3,10 @@ package health
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -166,6 +169,11 @@ func (s *Service) post(ctx context.Context, target string, body []byte) error {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "yubeos-alerts")
 	req.Header.Set("X-Yubeos-Event", "alert.opened")
+	// The channel URL is the shared secret the receiver already knows (ntfy/Slack put a token in it): signing the body
+	// with it lets a receiver refuse a forged alert without Yubeos storing and showing a second secret.
+	mac := hmac.New(sha256.New, []byte(target))
+	mac.Write(body)
+	req.Header.Set("X-Yubeos-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	client := s.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}

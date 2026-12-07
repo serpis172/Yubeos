@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getNotificationSettings, getSystemInfo, setNotificationSettings, uploadRestore } from "../lib/api";
+import { cancelJob, getNotificationSettings, getSystemInfo, listJobs, setNotificationSettings, uploadRestore } from "../lib/api";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
@@ -64,6 +64,7 @@ function SystemBody() {
             </div>
           </section>
           <RestoreCard />
+          <JobsCard />
           <NotificationsCard />
         </>
       )}
@@ -141,6 +142,52 @@ function RestoreCard() {
  * The alert webhook (docs/ROADMAP.md Item 5). The URL is a secret — ntfy, Gotify and Slack-compatible endpoints carry
  * a token in it — so the page shows only the host it is configured for and asks for the full URL again to change it.
  */
+const JOB_PILL: Record<string, string | undefined> = {
+  succeeded: styles.ok, running: styles.ok, queued: styles.warn, failed: styles.fail, cancelled: styles.warn,
+};
+
+/** The job registry (docs/API.md §2): state, progress and a cancel button for work that outlives one request. */
+function JobsCard() {
+  const t = useT();
+  const qc = useQueryClient();
+  const jobs = useQuery({
+    queryKey: ["jobs"], queryFn: ({ signal }) => listJobs("", 10, signal), refetchInterval: 4000,
+  });
+  const cancel = useMutation({ mutationFn: (id: string) => cancelJob(id), onSuccess: () => void qc.invalidateQueries({ queryKey: ["jobs"] }) });
+
+  return (
+    <section className={styles.card} aria-label={t("system.jobs")}>
+      <h2>{t("system.jobs")}</h2>
+      <p className={styles.hint}>{t("system.jobsHint")}</p>
+      {jobs.isError && <p className={styles.error} role="alert">{t("system.jobsFailed")}</p>}
+      {jobs.data && jobs.data.items.length === 0 && <p className={styles.muted}>{t("system.jobsEmpty")}</p>}
+      <ul className={styles.list}>
+        {(jobs.data?.items ?? []).map((j) => (
+          <li key={j.id} className={styles.item}>
+            <div className={styles.grow}>
+              <b>{j.kind}</b>
+              <span className={styles.muted}>
+                {new Date(j.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })} · {j.actor}
+                {j.message ? ` · ${j.message}` : ""}
+              </span>
+              {j.state === "running" && (
+                <span className={styles.muted}>{t("system.jobsProgress", { pct: Math.round(j.progress * 100) })}</span>
+              )}
+              {j.error && <span className={styles.muted}>{j.error}</span>}
+            </div>
+            <span className={`${styles.pill} ${JOB_PILL[j.state] ?? styles.warn}`}>{j.state}</span>
+            {(j.state === "queued" || j.state === "running") && (
+              <button type="button" className={styles.secondary} disabled={cancel.isPending} onClick={() => cancel.mutate(j.id)}>
+                {t("system.jobsCancel")}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function NotificationsCard() {
   const t = useT();
   const stepUp = useStepUp();

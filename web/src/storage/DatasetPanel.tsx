@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  createSnapshot, deletePolicy, destroySnapshot, listPolicies, listSnapshots, rollbackSnapshot, setPolicy,
+  applyPolicies, createSnapshot, deletePolicy, destroySnapshot, getJob, listPolicies, listSnapshots, rollbackSnapshot, setPolicy,
   type SnapshotPolicy,
 } from "../lib/api";
 import { getLang, useT } from "../i18n";
@@ -26,6 +26,7 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
   const [hourly, setHourly] = useState(0);
   const [daily, setDaily] = useState(0);
   const [weekly, setWeekly] = useState(0);
+  const [jobId, setJobId] = useState("");
 
   const snaps = useQuery({ queryKey: ["snapshots", dataset], queryFn: ({ signal }) => listSnapshots(dataset, signal) });
   const policies = useQuery({ queryKey: ["policies"], queryFn: ({ signal }) => listPolicies(signal) });
@@ -52,6 +53,15 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
   });
   const save = useMutation({ mutationFn: (p: SnapshotPolicy) => setPolicy(p), onSuccess: refresh, onError: fail });
   const remove = useMutation({ mutationFn: () => deletePolicy(dataset), onSuccess: refresh, onError: fail });
+  const applyNow = useMutation({
+    mutationFn: () => applyPolicies(),
+    onSuccess: (r) => { setError(""); setJobId(r.jobId); },
+    onError: fail,
+  });
+  const activeJob = useQuery({
+    queryKey: ["job", jobId], queryFn: ({ signal }) => getJob(jobId, signal), enabled: jobId !== "",
+    refetchInterval: (q) => (q.state.data && q.state.data.state !== "queued" && q.state.data.state !== "running" ? false : 2000),
+  });
   const busy = take.isPending || roll.isPending || drop.isPending || save.isPending || remove.isPending;
 
   const newSnapshot = () => {
@@ -134,10 +144,21 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
               {t("disks.policyRemove")}
             </button>
           )}
+          {policy && (
+            <button type="button" className={styles.secondary} disabled={busy || applyNow.isPending}
+              onClick={() => applyNow.mutate()}>
+              {applyNow.isPending ? t("disks.policyApplying") : t("disks.policyApply")}
+            </button>
+          )}
           <span className={styles.muted}>{t("disks.policyHint")}</span>
         </div>
       )}
       {save.isSuccess && <p className={styles.muted} role="status">{t("disks.policySaved")}</p>}
+      {activeJob.data && (
+        <p className={styles.muted} role="status">
+          {t("disks.policyJob", { state: activeJob.data.state, message: activeJob.data.message || activeJob.data.error || "" })}
+        </p>
+      )}
     </div>
   );
 }

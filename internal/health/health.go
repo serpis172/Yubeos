@@ -39,6 +39,7 @@ const (
 	RulePoolScan        = "pool.scan"
 	RuleDiskSMART       = "disk.smart"
 	RuleDiskTemperature = "disk.temperature"
+	RuleAuthBruteForce  = "auth.bruteforce"
 )
 
 // Thresholds. They are constants on purpose: an operator who needs different ones changes them in code, so the
@@ -48,6 +49,10 @@ const (
 	CapacityCriticalPct = 95
 	TempWarningC        = 55
 	TempCriticalC       = 65
+	// Brute-force thresholds per address inside the collector's 10-minute window. Twenty is the IP ban threshold
+	// (docs/AUTHENTICATION.md §8), so a critical alert and a ban are the same event.
+	BruteForceWarning  = 10
+	BruteForceCritical = 20
 )
 
 // Observation is one subject as the collector saw it. Kind is "pool" or "disk"; Subject is the stable name the
@@ -62,6 +67,8 @@ type Observation struct {
 	Scan         string
 	SMARTFailed  bool
 	TemperatureC *int
+	// Failures is the failed-login count of an `auth` observation (the address is Subject, with the `ip:` prefix).
+	Failures int
 }
 
 // Finding is an active problem. Evaluate is pure: same observations, same findings.
@@ -167,6 +174,18 @@ func Evaluate(obs []Observation) []Finding {
 				out = append(out, Finding{Rule: RuleDatasetCapacity, Subject: o.Subject, Severity: Warning,
 					Title:  fmt.Sprintf("Dataset %s is %d%% full", label, o.CapacityPct),
 					Detail: "Plan to free space or raise the quota before it reaches 100%."})
+			}
+		case "auth":
+			switch {
+			case o.Failures >= BruteForceCritical:
+				out = append(out, Finding{Rule: RuleAuthBruteForce, Subject: o.Subject, Severity: Critical,
+					Title: fmt.Sprintf("Repeated failed logins from %s", label),
+					Detail: fmt.Sprintf("%d failed sign-ins in the last ten minutes: the address is banned (or about to be). "+
+						"Check the router's port forwarding before assuming the password leak came from inside.", o.Failures)})
+			case o.Failures >= BruteForceWarning:
+				out = append(out, Finding{Rule: RuleAuthBruteForce, Subject: o.Subject, Severity: Warning,
+					Title:  fmt.Sprintf("Failed logins from %s", label),
+					Detail: fmt.Sprintf("%d failed sign-ins in the last ten minutes: someone is guessing, or a client keeps the old password.", o.Failures)})
 			}
 		case "disk":
 			if o.SMARTFailed {

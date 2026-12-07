@@ -32,6 +32,9 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 | GET | `/audit` | admin only; the hash-chained log with `actor`, `action`, `from`, `to`, `cursor`, `limit` and `format=json|ndjson|csv`; the page reports whether the chain of the returned rows still links |
 | GET | `/system/logs` | admin only; `unit=yubeosd|yubeos-priv|yubeos-userd`, `lines` 1–2000 (default 200); read through the helper with a fixed `journalctl` argv |
 | GET | `/system/export` | admin; streams the same archive `yubeosctl backup` writes (`application/gzip` download) |
+| GET | `/jobs` | admin; `state=queued|running|succeeded|failed|cancelled`, `limit` ≤ 200, newest first |
+| GET | `/jobs/{id}` | admin; one job with progress, message and error |
+| POST | `/jobs/{id}/cancel` | admin; cancels a queued or running job, `409` once it finished |
 | POST | `/system/restore` | admin + step-up; multipart `archive` + `typed=restore`; the archive is verified and **queued**, `202`, and applied by the next `yubeosd` start before the database is opened (`409` if it needs a newer schema) |
 
 ### Alerts (ROADMAP Item 5)
@@ -44,7 +47,7 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 | GET | `/settings/notifications` | admin; `{configured, host, minSeverity}` — the URL itself is never returned |
 | PUT | `/settings/notifications` | admin + step-up; `{webhookUrl?, minSeverity?}`, `""` disables delivery |
 
-There is no `GET /jobs*` handler today: it answers `404` and is therefore absent from the contract (the `jobs` table exists without a runner).
+Long-running work is registered in `internal/jobs` and visible through `GET /jobs` (§2, System): the registry writes the existing `jobs` table, so a reloaded page follows the same run.
 
 ### Auth ([AUTHENTICATION](AUTHENTICATION.md))
 | Method | Path | Notes |
@@ -99,6 +102,7 @@ There is no `GET /jobs*` handler today: it answers `404` and is therefore absent
 | GET | `/storage/policies` | automatic snapshot retention per dataset |
 | PUT | `/storage/policies` | admin + step-up; `{dataset, hourly, daily, weekly}` (0–168 each) |
 | DELETE | `/storage/policies?dataset=` | admin + step-up; the snapshots stay |
+| POST | `/storage/policies/apply` | admin + step-up; applies every policy now as a job, `202 {jobId, kind}` |
 | GET/POST/PUT/DELETE | `/shares[/{id}]` | SMB/NFS definitions; `GET /shares` also returns per-protocol `drift`; updates use `PUT` |
 | POST | `/shares/apply` | render, validate (`testparm`/`exportfs`) and reload; returns the new drift |
 
@@ -186,7 +190,6 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 
 | Method | Path | Status |
 |---|---|---|
-| GET | `/jobs` · `/jobs/{id}` · POST `/jobs/{id}/cancel` | no registry/runner |
 | GET | `/storage/disks/{id}` · `/storage/disks/{id}/smart` · POST `…/smart/tests` | SMART is embedded in the inventory; no test job |
 | GET | `/storage/pools/{name}` · POST `:replace` · `:export` | not implemented |
 | GET/POST/PATCH/DELETE | `/storage/datasets[/{path}]` · `/storage/snapshots[/{name}]` · POST `…:rollback` | not implemented (ROADMAP 5e) |

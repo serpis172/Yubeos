@@ -167,6 +167,13 @@ export const getUnitLogs = (unit: string, lines: number, signal?: AbortSignal) =
 
 /** Queues a backup archive for the next start (docs/ROADMAP.md Item 8). It is verified before it is accepted. */
 export type RestoreQueued = { queued: boolean; schemaVersion: number; appVersion: string; restart: string };
+export type Job = components["schemas"]["Job"];
+export const listJobs = (state: string, limit: number, signal?: AbortSignal) =>
+  api<{ items: Job[] }>(`/jobs?state=${encodeURIComponent(state)}&limit=${limit}`, { signal });
+export const getJob = (id: string, signal?: AbortSignal) => api<Job>(`/jobs/${encodeURIComponent(id)}`, { signal });
+export const cancelJob = (id: string) => api<Job>(`/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+export const applyPolicies = () => api<{ jobId: string; kind: string }>("/storage/policies/apply", { method: "POST" });
+
 export const uploadRestore = (file: File, typed: string) => {
   const body = new FormData();
   body.set("archive", file);

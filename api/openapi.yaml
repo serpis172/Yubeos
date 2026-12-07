@@ -322,6 +322,96 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Problem'
+  /jobs:
+    get:
+      tags:
+      - system
+      summary: Recent background jobs, newest first (admin)
+      parameters:
+      - name: state
+        in: query
+        schema:
+          type: string
+          enum: [queued, running, succeeded, failed, cancelled]
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: Jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Job'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /jobs/{id}:
+    get:
+      tags:
+      - system
+      summary: One background job (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+  /jobs/{id}/cancel:
+    post:
+      tags:
+      - system
+      summary: Cancel a queued or running job (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The job after the request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
   /system/restore:
     post:
       tags:
@@ -1794,6 +1884,30 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '422':
+          $ref: '#/components/responses/Problem'
+  /storage/policies/apply:
+    post:
+      tags:
+      - storage
+      summary: Apply every snapshot policy now as a background job (admin, step-up)
+      responses:
+        '202':
+          description: The job that runs the policies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId, kind]
+                properties:
+                  jobId:
+                    type: string
+                  kind:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
           $ref: '#/components/responses/Problem'
   /storage/policies:
     get:
@@ -4749,6 +4863,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VDev'
+    Job:
+      type: object
+      required:
+      - id
+      - kind
+      - actor
+      - state
+      - progress
+      - createdAt
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          description: For example storage.snapshot.policy
+        actor:
+          type: string
+        state:
+          type: string
+          enum: [queued, running, succeeded, failed, cancelled]
+        params:
+          type: object
+          additionalProperties: true
+        progress:
+          type: number
+          minimum: 0
+          maximum: 1
+        message:
+          type: string
+        error:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
     DatasetCreateInput:
       type: object
       required:

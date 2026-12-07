@@ -30,6 +30,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/health"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/jobs"
 	"github.com/serpis172/Yubeos/internal/journal"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
@@ -254,8 +255,40 @@ func run(args []string, environ []string) int {
 	// Health alerts: a poller evaluates the pool/disk state the Disk Manager collects and keeps one row per
 	// (rule, subject) in SQLite; a webhook channel lives in the database settings and is never returned (Item 5).
 	alertSvc := &health.Service{Store: &health.SQLStore{SQL: database.DB}, Settings: health.SQLSettings{SQL: database.DB}, Log: log}
-	alertCollect := func(ctx context.Context) ([]health.Observation, error) { return health.Observe(ctx, storageSvc) }
+	alertCollect := func(ctx context.Context) ([]health.Observation, error) {
+		obs, err := health.Observe(ctx, storageSvc)
+		// Failed sign-ins are the one security signal the daemon already records; the rule reads the throttle's
+		// per-address counts and never a username.
+		if authSvc != nil {
+			fails, ferr := authSvc.RecentAuthFailures(ctx, 10*time.Minute)
+			if ferr != nil {
+				log.Warn("auth failure counter failed", "err", ferr)
+			}
+			for _, f := range fails {
+				obs = append(obs, health.Observation{Kind: "auth", Subject: "ip:" + f.IP, Label: f.IP, Failures: f.Count})
+			}
+		}
+		return obs, err
+	}
 	go (&health.Runner{Svc: alertSvc, Collect: alertCollect, Log: log}).Run(ctx)
+
+	// Long-running work gets a row in `jobs` (GET /jobs): the snapshot policy can be applied on demand and the page
+	// follows it instead of a spinner. The registry keeps seven days of finished jobs.
+	jobSvc := &jobs.Service{DB: database.DB, Log: log}
+	go func() {
+		t := time.NewTicker(6 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if n, err := jobSvc.Prune(ctx, 7*24*time.Hour); err == nil && n > 0 {
+					log.Info("old jobs pruned", "count", n)
+				}
+			}
+		}
+	}()
 
 	// The audit viewer's log tab reads `journalctl -u <unit>` through the helper; --demo answers canned lines.
 	var journalReader journal.Reader = journal.Demo{}
@@ -325,7 +358,7 @@ func run(args []string, environ []string) int {
 		Metrics:    store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,
 		VMs: vmSvc, Access: accessPolicy, Accounts: identity.SQLStore{DB: database.DB}, Audit: auditLog,
-		Alerts: alertSvc, AlertsCollect: alertCollect, Logs: journalReader,
+		Alerts: alertSvc, AlertsCollect: alertCollect, Logs: journalReader, Jobs: jobSvc,
 		LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,

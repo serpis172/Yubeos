@@ -178,6 +178,39 @@ func (t *Throttle) GlobalCoolDown(ctx context.Context) (bool, error) {
 	return n >= t.cfg.GlobalMaxFailures, nil
 }
 
+// AuthFailures is one address's failed password logins inside a window, as the alert rule reads them.
+type AuthFailures struct {
+	IP    string
+	Count int
+	Last  time.Time
+}
+
+// RecentFailures groups the failed password logins of the last window by address, busiest first. Successful logins
+// (`ok` rows) are not failures, and an empty address (a local request without a peer) is not grouped.
+func (t *Throttle) RecentFailures(ctx context.Context, window time.Duration) ([]AuthFailures, error) {
+	if window <= 0 {
+		window = 10 * time.Minute
+	}
+	rows, err := t.db.QueryContext(ctx, `SELECT ip, COUNT(*), MAX(ts) FROM login_failures
+		WHERE reason<>? AND ts>? AND ip<>'' GROUP BY ip ORDER BY 2 DESC, 3 DESC LIMIT 50`,
+		okMarker, t.clk.Now().Add(-window).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AuthFailures
+	for rows.Next() {
+		var f AuthFailures
+		var last int64
+		if err := rows.Scan(&f.IP, &f.Count, &last); err != nil {
+			return nil, err
+		}
+		f.Last = time.UnixMilli(last)
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
 // Success marks a successful authentication, which resets the account's failure streak.
 func (t *Throttle) Success(ctx context.Context, username, ip string) error {
 	_, err := t.db.ExecContext(ctx, `INSERT INTO login_failures(ts, username, ip, reason) VALUES(?,?,?,?)`, t.clk.Now().UnixMilli(), normUser(username), ip, okMarker)

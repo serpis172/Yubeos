@@ -27,6 +27,8 @@ plain backend or the demo mock. Delivery happens in `yubeosd` (it owns the netwo
 | `dataset.capacity` | warning ≥ 90 %, critical ≥ 95 % | used/quota, or used/(used+avail) without a quota |
 | `disk.smart` | critical | SMART self-assessment failed |
 | `disk.temperature` | warning ≥ 55 °C, critical ≥ 65 °C | the disk runs hot |
+| `pool.scan` | critical | a finished scrub or resilver repaired bytes or counted errors (a clean scan and one in progress are silent) |
+| `auth.bruteforce` | warning ≥ 10 failures, critical ≥ 20 (per address, 10-minute window) | someone is guessing passwords: 20 is also the IP-ban threshold |
 
 Thresholds are constants, not settings: an alert means the same thing on every installation, and a threshold nobody
 remembers cannot drift. An unknown pool state is never treated as healthy.
@@ -58,7 +60,10 @@ open ──ack──▶ acknowledged
 {"event":"alert.opened","alert":{"id":12,"rule":"disk.smart","subject":"ata-WDC…","severity":"critical","title":"…","state":"open","openedAt":1765000000000,"updatedAt":1765000000000}}
 ```
 
-Headers: `Content-Type: application/json`, `X-Yubeos-Event: alert.opened`, `User-Agent: yubeos-alerts`. A transport
+Headers: `Content-Type: application/json`, `X-Yubeos-Event: alert.opened`, `User-Agent: yubeos-alerts`,
+`X-Yubeos-Signature: sha256=<hex>`. The signature is `HMAC-SHA256(channel URL, body)`: the URL already is the
+shared secret between Yubeos and the receiver, so a receiver can refuse a forged alert with the secret it knows and
+Yubeos never stores or displays a second one. A transport
 error or a non-2xx answer is retried twice (1 s, 4 s) and then logged; the alert stays in the inbox either way. The URL
 is a secret (ntfy, Gotify and Slack-compatible endpoints carry a token in it): it is stored in `notification_settings`,
 never returned by the API — only its host — never written to the audit log and never logged.
@@ -74,7 +79,8 @@ never returned by the API — only its host — never written to the audit log a
 ## 6. Not implemented
 
 - SMTP channel (the webhook covers ntfy/Gotify/Slack-compatible endpoints).
-- Rules for login brute force, new devices/API tokens, add-on container restarts and scrub/resilver errors: they need
-  event sources (auth counters, the add-on lifecycle, the scrub job) that do not publish state yet.
+- Rules for new devices/API tokens: the trusted-device table has no per-device history the collector can read yet, and
+  a token's `lastUsedAt` alone cannot tell a new client from an old one. Add-on restarts wait for the lifecycle to
+  publish container state.
 - Per-rule silence windows ("until tomorrow" on this rule only) and a global rate limit: one alert is one message and
   the inbox is bounded, so there is no flood to suppress yet.

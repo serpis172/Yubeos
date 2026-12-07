@@ -2,6 +2,9 @@ package health
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -104,6 +107,46 @@ func TestEvaluateReadsTheScanLine(t *testing.T) {
 		if !strings.Contains(got[0].Detail, "scrub") && !strings.Contains(got[0].Detail, "resilvered") {
 			t.Fatalf("the finding should quote the scan line: %+v", got[0])
 		}
+	}
+}
+
+func TestEvaluateFlagsBruteForce(t *testing.T) {
+	obs := func(n int) []Observation {
+		return []Observation{{Kind: "auth", Subject: "ip:203.0.113.7", Label: "203.0.113.7", Failures: n}}
+	}
+	if got := Evaluate(obs(4)); len(got) != 0 {
+		t.Fatalf("four failures = %+v", got)
+	}
+	if got := Evaluate(obs(BruteForceWarning)); len(got) != 1 || got[0].Rule != RuleAuthBruteForce || got[0].Severity != Warning {
+		t.Fatalf("warning = %+v", got)
+	}
+	if got := Evaluate(obs(BruteForceCritical)); len(got) != 1 || got[0].Severity != Critical {
+		t.Fatalf("critical = %+v", got)
+	}
+	if !strings.Contains(Evaluate(obs(25))[0].Detail, "25") {
+		t.Fatal("the detail should name the count")
+	}
+}
+
+func TestWebhookIsSignedWithTheChannelURL(t *testing.T) {
+	var got string
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		got = r.Header.Get("X-Yubeos-Signature")
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	settings := &memSettings{cfg: NotificationSettings{WebhookURL: srv.URL}}
+	svc := &Service{Store: &MemStore{}, Settings: settings, HTTP: srv.Client(), Backoff: []time.Duration{},
+		Now: fakeClock(time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)), Log: quiet()}
+	if _, err := svc.Sync(context.Background(), []Observation{{Kind: "disk", Subject: "ata-X", SMARTFailed: true}}); err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha256.New, []byte(srv.URL))
+	mac.Write(body)
+	if want := "sha256=" + hex.EncodeToString(mac.Sum(nil)); got != want {
+		t.Fatalf("signature = %q, want %q", got, want)
 	}
 }
 

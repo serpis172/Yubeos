@@ -20,6 +20,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/health"
 	"github.com/serpis172/Yubeos/internal/identity"
+	"github.com/serpis172/Yubeos/internal/jobs"
 	"github.com/serpis172/Yubeos/internal/journal"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
@@ -90,6 +91,8 @@ type Options struct {
 	StateDir string
 	// LatestSchema is the newest migration this binary knows, used to refuse a newer archive (0 disables the route).
 	LatestSchema int
+	// Jobs is the registry of long-running work (/jobs, snapshot policy apply); nil answers 503.
+	Jobs *jobs.Service
 	// Alerts owns the health inbox (nil: /alerts/* answer 503), docs/ROADMAP.md Item 5.
 	Alerts *health.Service
 	// AlertsCollect reads the current pool/disk state for POST /alerts/check (nil: the check answers 503).
@@ -159,6 +162,7 @@ func New(o Options) http.Handler {
 	s.registerLogRoutes(mux)
 	s.registerBackupRoutes(mux)
 	s.registerRestoreRoutes(mux)
+	s.registerJobRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.

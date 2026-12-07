@@ -1,10 +1,14 @@
 package api
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/serpis172/Yubeos/internal/jobs"
+	"github.com/serpis172/Yubeos/internal/problem"
 	"github.com/serpis172/Yubeos/internal/storage"
 )
 
@@ -23,6 +27,8 @@ func (s *Server) registerDatasetRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/storage/policies", s.require(RoleUser, s.storagePolicies))
 	mux.Handle("PUT /api/v1/storage/policies", s.require(RoleAdmin, s.storagePolicyPut, stepUp()))
 	mux.Handle("DELETE /api/v1/storage/policies", s.require(RoleAdmin, s.storagePolicyDelete, stepUp()))
+	// Applying every policy can create and prune many snapshots: it runs as a job so the page can follow it and cancel it.
+	mux.Handle("POST /api/v1/storage/policies/apply", s.require(RoleAdmin, s.storagePoliciesApply, stepUp()))
 }
 
 func (s *Server) storageDatasetCreate(w http.ResponseWriter, r *http.Request) {
@@ -209,6 +215,50 @@ func (s *Server) storagePolicyPut(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditAccess(r, "storage.policy.set", pol.Dataset, map[string]any{"hourly": pol.Hourly, "daily": pol.Daily, "weekly": pol.Weekly})
 	writeJSON(w, http.StatusOK, pol)
+}
+
+// storagePoliciesApply runs every policy now instead of waiting for the hourly runner. One job covers all datasets:
+// its message names the dataset it is on and its error names the one that failed, while the runner keeps the others.
+func (s *Server) storagePoliciesApply(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.storageSvc(w, r)
+	if !ok {
+		return
+	}
+	if s.opts.Jobs == nil {
+		problem.Write(w, r, http.StatusServiceUnavailable, "jobs-unavailable", "The job registry is not available", "")
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	job, err := s.opts.Jobs.Start(r.Context(), "storage.snapshot.policy", p.Username, nil,
+		func(ctx context.Context, report jobs.Reporter) error {
+			policies, err := svc.SnapshotPolicies(ctx)
+			if err != nil {
+				return err
+			}
+			if len(policies) == 0 {
+				report(1, "no policy to apply")
+				return nil
+			}
+			created, pruned := 0, 0
+			for i, pol := range policies {
+				report(float64(i)/float64(len(policies)), "dataset "+pol.Dataset)
+				c, pr, err := svc.ApplyPolicy(ctx, pol, s.now())
+				if err != nil {
+					return fmt.Errorf("%s: %w", pol.Dataset, err)
+				}
+				created += c
+				pruned += pr
+			}
+			report(1, fmt.Sprintf("%d snapshots created, %d pruned", created, pruned))
+			return nil
+		})
+	if err != nil {
+		s.opts.Log.Error("policy apply failed to start", "reqId", RequestID(r.Context()), "err", err)
+		problem.Internal(w, r)
+		return
+	}
+	s.auditAccess(r, "storage.policy.apply", "", map[string]any{"jobId": job.ID})
+	writeJSON(w, http.StatusAccepted, map[string]any{"jobId": job.ID, "kind": job.Kind})
 }
 
 func (s *Server) storagePolicyDelete(w http.ResponseWriter, r *http.Request) {

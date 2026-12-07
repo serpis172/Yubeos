@@ -448,6 +448,11 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	permCheck("credential store", filepath.Join(*credDir, "credentials.db"), 0o600)
 	permCheck("pepper key", filepath.Join(*credDir, "pepper.key"), 0o600)
 	permCheck("daemon database", filepath.Join(c.stateDir, "yubeos.db"), 0o600)
+	if latest, err := db.LatestMigration(db.Migrations()); err != nil {
+		add("warn", "schema", "cannot read the migration list: "+err.Error())
+	} else {
+		checks = append(checks, schemaCheck(context.Background(), filepath.Join(c.stateDir, "yubeos.db"), latest))
+	}
 
 	if err == nil {
 		// yubeos-userd reads the same auth.adminGroup/userGroup from this configuration: if either group is missing on
@@ -974,6 +979,31 @@ func linuxYubeosGroups(acct linuxacct.Account, adminGroup, userGroup string) str
 // auditChainCheck verifies the hash chain SECURITY.md §7 relies on. A missing database is a warning (there is nothing to
 // verify yet), an unreadable one a warning (this check did not run), and a broken chain a failure: rows were modified,
 // removed or reordered, so the log cannot be trusted until that is explained.
+// schemaCheck compares the database's applied migration with the binary's newest one. A database ahead of the binary
+// means an older package was installed over a newer one; migrations are forward-only, so that must be fixed before
+// the daemon starts (docs/RELEASE.md §1: roll back the package, or restore the pre-migrate backup).
+func schemaCheck(ctx context.Context, path string, latest int) check {
+	if _, err := os.Stat(path); err != nil {
+		return check{"warn", "schema", fmt.Sprintf("%s: %v", path, err)}
+	}
+	d, err := db.OpenReadOnly(ctx, path)
+	if err != nil {
+		return check{"fail", "schema", fmt.Sprintf("cannot open %s: %v", path, err)}
+	}
+	defer d.Close()
+	var applied int
+	if err := d.QueryRowContext(ctx, `SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&applied); err != nil {
+		return check{"fail", "schema", fmt.Sprintf("cannot read schema_migrations: %v", err)}
+	}
+	switch {
+	case applied > latest:
+		return check{"fail", "schema", fmt.Sprintf("the database is at schema %d but this binary knows %d: reinstall the newer package (a pre-migrate backup is next to the database)", applied, latest)}
+	case applied < latest:
+		return check{"warn", "schema", fmt.Sprintf("the database is at schema %d and this binary migrates it to %d on start (a pre-migrate backup is written first)", applied, latest)}
+	}
+	return check{"ok", "schema", fmt.Sprintf("database schema %d matches this binary", applied)}
+}
+
 func auditChainCheck(ctx context.Context, path string) check {
 	d, err := db.OpenReadOnly(ctx, path)
 	if errors.Is(err, os.ErrNotExist) {

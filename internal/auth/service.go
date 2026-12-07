@@ -332,6 +332,15 @@ func (s *Service) Logout(ctx context.Context, a *Authenticated, token string, c 
 	s.auditEv(ctx, c, a.Session.Username, a.Role, "auth.logout", "", audit.OK, nil)
 }
 
+// RecentAuthFailures is the per-address failure count the health rules read (docs/modules/health.md). It never
+// returns a username: brute-force triage needs the address, not the guessed accounts.
+func (s *Service) RecentAuthFailures(ctx context.Context, window time.Duration) ([]AuthFailures, error) {
+	if s.throttle == nil {
+		return nil, nil
+	}
+	return s.throttle.RecentFailures(ctx, window)
+}
+
 // Setup consumes a one-time setup link (local origin only) and sets the first password.
 func (s *Service) Setup(ctx context.Context, token, newPassword string, c Client) error {
 	if c.Origin != netx.Local {
