@@ -34,11 +34,12 @@ lint: check-schemas cross-build ## vet, gofmt, tsc, eslint, no-raw-colors
 	$(GO) vet ./cmd/... ./internal/... ./web
 	cd web && npm run typecheck && npm run lint
 
-# The helper ships for Linux only, but parts of the package are compiled everywhere (pty_other.go, fd_other.go,
-# peercred_other.go, snapshot_restore_other.go). Building the whole package for a non-Linux OS type-checks those stubs
-# against their call sites, so one cannot rot into code that no target ever compiles.
-cross-build: ## build the helper package for darwin, so every non-Linux stub is type-checked
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -o /dev/null ./internal/privd
+# Linux-only packages keep non-Linux stubs (internal/pty/pty_other.go, internal/terminal/spawn_other.go, internal/privd's
+# pty_other.go / peercred_other.go / snapshot_restore_other.go). Building the whole package for a non-Linux OS
+# type-checks those stubs against their call sites, so one cannot rot into code that no target ever compiles. Building
+# non-main packages writes no output. (The `!unix` stubs fd_other.go need GOOS=windows and are still uncovered.)
+cross-build: ## build the pty, terminal and helper packages for darwin, so every non-Linux stub is type-checked
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath ./internal/pty ./internal/terminal ./internal/privd
 
 check-schemas: ## validate JSON Schemas and the OpenAPI document
 	python3 scripts/validate-schemas.py

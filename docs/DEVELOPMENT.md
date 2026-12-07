@@ -37,7 +37,7 @@ Commit both files. After that `make lint test` and `make e2e` are the full local
 | `make demo` | everything mocked, deterministic |
 | `make test` | `go test ./... -race` + `vitest` |
 | `make lint` | `golangci-lint`, `go vet`, ESLint, Stylelint (`no-raw-colors`), `tsc --noEmit`, OpenAPI + JSON-Schema lint |
-| `make cross-build` | builds the helper package for darwin, so its non-Linux stubs (`pty_other.go`, `peercred_other.go`, `snapshot_restore_other.go`, …) are type-checked against their call sites; part of `make lint` |
+| `make cross-build` | builds `internal/pty`, `internal/terminal` and `internal/privd` for darwin, so their non-Linux stubs (`pty_other.go`, `spawn_other.go`, `peercred_other.go`, `snapshot_restore_other.go`, …) are type-checked against their call sites; part of `make lint` |
 | `make gen` | regenerate TS client from OpenAPI, Go types from schemas |
 | `make build` | embeds `web/dist` and builds static binaries into `dist/` |
 | `make deb` | **planned (Phase 9)** — prints a notice and fails for now |
