@@ -5,20 +5,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/serpis172/Yubeos/internal/priv"
 )
 
 // Browsing a snapshot and restoring one file from it (docs/ROADMAP.md Item 6). A snapshot is visible at
 // <mountpoint>/.zfs/snapshot/<name>/; the helper resolves the mountpoint with `zfs get`, then copies one regular file
-// back with a temporary file and a rename. It never accepts a mountpoint, a source directory or a flag from the
-// caller, so the worst a compromised daemon can do here is overwrite a path inside a dataset it already manages.
+// back. It never accepts a mountpoint, a source directory or a flag from the caller, so the worst a compromised daemon
+// can do here is overwrite a path inside a dataset it already manages.
+//
+// The copy itself lives in snapshot_restore_linux.go: it resolves both the snapshot path and the live one through
+// directory descriptors with O_NOFOLLOW (openat2 with RESOLVE_NO_SYMLINKS where the kernel has it), so a symlink in
+// any component is refused instead of followed and swapping a directory for a symlink between a check and an open
+// cannot redirect root.
 const maxSnapshotDiffEntries = 500
 
 type snapshotDiffParams struct {
@@ -36,6 +38,16 @@ type snapshotChange struct {
 	Kind string `json:"kind"`
 	Path string `json:"path"`
 	To   string `json:"to,omitempty"`
+}
+
+// unsafeRestore is a refusal the request caused: a symlink, a directory, or a destination that is not a regular file.
+// The handler answers invalid params for it instead of reporting a helper failure.
+type unsafeRestore struct{ msg string }
+
+func (e unsafeRestore) Error() string { return e.msg }
+
+func refuseRestore(format string, args ...any) error {
+	return unsafeRestore{msg: fmt.Sprintf(format, args...)}
 }
 
 // RegisterSnapshotFiles adds the read-only diff and the single-file restore.
@@ -124,37 +136,15 @@ func snapshotRestoreFile(ctx context.Context, _ priv.Meta, raw json.RawMessage) 
 	if perr != nil {
 		return nil, perr
 	}
-	src := filepath.Join(root, ".zfs", "snapshot", in.Snapshot, rel)
-	dst := filepath.Join(root, rel)
-
-	sfi, err := os.Lstat(src)
+	size, err := restoreFileFromSnapshot(root, in.Snapshot, rel)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		var refusal unsafeRestore
+		switch {
+		case errors.As(err, &refusal):
+			return nil, priv.Errorf(priv.CodeInvalidParams, "%s", refusal.Error())
+		case errors.Is(err, os.ErrNotExist):
 			return nil, priv.Errorf(priv.CodeNotFound, "%q is not in %s@%s", rel, in.Dataset, in.Snapshot)
 		}
-		return nil, priv.Errorf(priv.CodeInternal, "cannot read the snapshot file: %v", err)
-	}
-	if sfi.Mode()&os.ModeSymlink != 0 {
-		return nil, priv.Errorf(priv.CodeInvalidParams, "a symlink is not restored as a file; restore its target or roll back the dataset")
-	}
-	if sfi.IsDir() {
-		return nil, priv.Errorf(priv.CodeInvalidParams, "a directory is restored by rolling back the dataset, not file by file")
-	}
-	if !sfi.Mode().IsRegular() {
-		return nil, priv.Errorf(priv.CodeInvalidParams, "only regular files can be restored")
-	}
-	if err := ensureRestoreParents(root, filepath.Dir(rel)); err != nil {
-		return nil, priv.Errorf(priv.CodeInvalidParams, "%v", err)
-	}
-	if fi, err := os.Lstat(dst); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 || fi.IsDir() || !fi.Mode().IsRegular() {
-			return nil, priv.Errorf(priv.CodeInvalidParams, "%q is not a regular file; nothing was overwritten", rel)
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, priv.Errorf(priv.CodeInternal, "cannot inspect %q: %v", rel, err)
-	}
-	size, err := copySnapshotFile(src, dst, sfi)
-	if err != nil {
 		return nil, priv.Errorf(priv.CodeInternal, "cannot restore %q: %v", rel, err)
 	}
 	return map[string]any{"path": rel, "sizeBytes": size}, nil
@@ -194,84 +184,4 @@ func normalizeSnapshotPath(p string) (string, error) {
 		}
 	}
 	return p, nil
-}
-
-// ensureRestoreParents creates missing directories for a restored file, but refuses to walk through a symlink or a
-// non-directory: a dataset user could otherwise point a parent at /etc and have root write there.
-func ensureRestoreParents(root, relDir string) error {
-	cur := root
-	for _, part := range strings.Split(relDir, "/") {
-		if part == "" || part == "." {
-			continue
-		}
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if errors.Is(err, os.ErrNotExist) {
-			if err := os.Mkdir(cur, 0o755); err != nil {
-				return err
-			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%q is a symlink", cur)
-		}
-		if !fi.IsDir() {
-			return fmt.Errorf("%q is not a directory", cur)
-		}
-	}
-	return nil
-}
-
-// copySnapshotFile writes to a temporary file in the destination directory and renames it over the target, so an
-// interrupted restore never leaves a half-written file. Ownership, mode and mtime come from the snapshot.
-func copySnapshotFile(src, dst string, sfi os.FileInfo) (int64, error) {
-	in, err := os.Open(src)
-	if err != nil {
-		return 0, err
-	}
-	defer in.Close()
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".yubeos-restore-*")
-	if err != nil {
-		return 0, err
-	}
-	tmpName := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-	}
-	size, err := io.Copy(tmp, in)
-	if err != nil {
-		cleanup()
-		return 0, err
-	}
-	if err := tmp.Sync(); err != nil {
-		cleanup()
-		return 0, err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return 0, err
-	}
-	if err := os.Chmod(tmpName, sfi.Mode().Perm()); err != nil {
-		_ = os.Remove(tmpName)
-		return 0, err
-	}
-	if st, ok := sfi.Sys().(*syscall.Stat_t); ok {
-		if err := os.Chown(tmpName, int(st.Uid), int(st.Gid)); err != nil {
-			_ = os.Remove(tmpName)
-			return 0, err
-		}
-	}
-	if err := os.Chtimes(tmpName, time.Now(), sfi.ModTime()); err != nil {
-		_ = os.Remove(tmpName)
-		return 0, err
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
-		_ = os.Remove(tmpName)
-		return 0, err
-	}
-	return size, nil
 }
