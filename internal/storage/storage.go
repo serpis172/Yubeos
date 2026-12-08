@@ -114,6 +114,7 @@ type Backend interface {
 	Create(ctx context.Context, plan Plan) error
 	Scrub(ctx context.Context, pool, op string) error
 	Destroy(ctx context.Context, pool string) error
+	Export(ctx context.Context, pool string) error
 }
 
 // PoolSpec is the request to create a pool.

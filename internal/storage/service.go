@@ -233,3 +233,18 @@ func (s *Service) DestroyPool(ctx context.Context, pool, typedName string) error
 	}
 	return s.B.Destroy(ctx, pool)
 }
+
+// ExportPool unmounts a pool and removes it from the host. The caller must type the pool name and have passed a
+// step-up check; nothing is deleted, the data stays on the disks for a later `zpool import`.
+func (s *Service) ExportPool(ctx context.Context, pool, typedName string) error {
+	if s.B == nil {
+		return ErrNotSupported
+	}
+	if typedName != pool {
+		return fmt.Errorf("%w: type the pool name to confirm", ErrInvalid)
+	}
+	if s.Writes != nil {
+		return s.Writes.Export(ctx, pool)
+	}
+	return s.B.Export(ctx, pool)
+}

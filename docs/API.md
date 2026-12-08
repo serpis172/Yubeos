@@ -92,6 +92,7 @@ Long-running work is registered in `internal/jobs` and visible through `GET /job
 | POST | `/storage/pools/plan` | dry-run → `{planId, expiresAt, topology, warnings, commandPreview}`; the plan is bound to the inventory hash and expires after 5 minutes |
 | POST | `/storage/pools` | `{planId, name}` (name typed back) + step-up → creates the pool synchronously |
 | POST | `/storage/pools/{name}/scrub` | `{op: start|stop}`; returns `202` without a job id |
+| POST | `/storage/pools/{name}/export` | `{name}` typed back + step-up; unmounts the pool, data stays on the disks for a later `zpool import`; audited as `storage.pool.export` |
 | DELETE | `/storage/pools/{name}?name=<pool>` | destructive: typed name + step-up |
 | POST | `/storage/datasets` | admin; `{pool, name, quotaBytes?, compression?}` creates one dataset |
 | PATCH | `/storage/datasets` | admin; `{dataset, quotaBytes?, compression?}` |
@@ -195,7 +196,7 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | Method | Path | Status |
 |---|---|---|
 | GET | `/storage/disks/{id}` · `/storage/disks/{id}/smart` · POST `…/smart/tests` | SMART is embedded in the inventory; no test job |
-| GET | `/storage/pools/{name}` · POST `:replace` · `:export` | not implemented |
+| GET | `/storage/pools/{name}` · POST `:replace` · `:import` | not implemented |
 | POST | `/addons/catalogs/refresh` · GET/POST/DELETE `/addons/catalogs` | not implemented (catalogues come from the config) |
 | GET | `/addons/{id}` · POST `/addons` · PATCH `/addons/{id}/config` | not implemented (use `/addons/{id}/action`) |
 | GET | `/addons/{id}/logs` (SSE) · ANY `/addons/{id}/ui/…` | not implemented; add-on UIs open on their own origin |

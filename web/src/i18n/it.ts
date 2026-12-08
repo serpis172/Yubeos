@@ -433,6 +433,8 @@ const it: Dict = {
   "disks.scan": "Ultima scansione",
   "disks.errors": "Errori",
   "disks.scrub": "Avvia scrub",
+  "disks.export": "Esporta",
+  "disks.typePool": "Scrivi il nome del pool ({name}) per esportarlo. I dati restano sui dischi e si possono reimportare.",
   "disks.scrubbing": "Avvio…",
   "disks.unavailable": "OpenZFS non è disponibile su questo server.",
   "disks.pool": "Pool",

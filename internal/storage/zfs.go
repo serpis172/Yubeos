@@ -369,16 +369,12 @@ func (z ZFS) Destroy(ctx context.Context, pool string) error {
 	return err
 }
 
-// AddVDev appends a mirror/vdev to an existing pool (Phase 5d day-2).
-func (z ZFS) AddVDev(ctx context.Context, pool, layout string, disks []string) error {
-	if !poolNameRE.MatchString(pool) || len(disks) == 0 {
-		return fmt.Errorf("%w: invalid add request", ErrInvalid)
+// Export unmounts a pool's datasets and removes it from the host, so it can be imported elsewhere. The API layer
+// requires a step-up session and the typed pool name first; a busy pool makes zpool refuse.
+func (z ZFS) Export(ctx context.Context, pool string) error {
+	if !poolNameRE.MatchString(pool) {
+		return fmt.Errorf("%w: invalid pool name", ErrInvalid)
 	}
-	args := []string{"add", "-f", pool}
-	if layout != "" && layout != "stripe" {
-		args = append(args, layout)
-	}
-	args = append(args, disks...)
-	_, err := z.Run.Run(ctx, "zpool", args...)
+	_, err := z.Run.Run(ctx, "zpool", "export", pool)
 	return err
 }

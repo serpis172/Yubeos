@@ -14,6 +14,7 @@ type PoolWriter interface {
 	Create(ctx context.Context, plan Plan) error
 	Scrub(ctx context.Context, pool, op string) error
 	Destroy(ctx context.Context, pool string) error
+	Export(ctx context.Context, pool string) error
 }
 
 // PrivilegedWrites is the writer the packaged daemon installs: pool and dataset methods over the same helper socket.
@@ -60,4 +61,11 @@ func (p *PrivilegedZFS) Destroy(ctx context.Context, pool string) error {
 		return fmt.Errorf("%w: no privileged helper configured", ErrNotSupported)
 	}
 	return p.Caller.Call(ctx, "storage.pool.destroy", priv.Meta{}, map[string]any{"pool": pool}, nil)
+}
+
+func (p *PrivilegedZFS) Export(ctx context.Context, pool string) error {
+	if p.Caller == nil {
+		return fmt.Errorf("%w: no privileged helper configured", ErrNotSupported)
+	}
+	return p.Caller.Call(ctx, "storage.pool.export", priv.Meta{}, map[string]any{"pool": pool}, nil)
 }

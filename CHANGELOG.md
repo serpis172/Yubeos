@@ -23,6 +23,8 @@ The first release of the complete phase list: dashboard, terminal, File Explorer
 - **Release pipeline:** `.github/workflows/release.yml` runs the tests and the generated-client check, builds the `.deb`, writes a CycloneDX SBOM from `go.mod` and `web/package-lock.json` (`scripts/sbom.py`, no network, no scanner download), adds `SHA256SUMS` and ships `scripts/install.sh`, which verifies the checksum before `apt-get install`. A `v*` tag publishes all four as GitHub release assets.
 - Feature set: see the sections below for what each phase added (accounts in Yubeos, access groups and rules, per-user file roots, pool write paths through the helper, SMB passwords, virtual machines with a serial console, Repo-Papers library, API tokens, 2FA and passkeys).
 
+- **Pool export (P5d):** `POST /storage/pools/{name}/export` (admin, step-up, the pool name typed back) unmounts a pool and removes it from the host so it can be imported elsewhere; nothing is deleted and the data stays on the disks. Runs `zpool export` through `yubeos-priv` (`storage.pool.export`), is audited as `storage.pool.export`, and the demo backend drops the pool from its list. Pool replace and import remain VM-lab items.
+
 ### Breaking changes
 - `auth.require2faForAdmins` was replaced by `auth.require2fa: none|admins|all`.
 - A mutating request authenticated with an API token needs `admin` or the route's own scope (`files` for `/files/*`); a `read` token can no longer write.

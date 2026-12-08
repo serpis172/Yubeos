@@ -2154,6 +2154,40 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /storage/pools/{name}/export:
+    post:
+      operationId: exportPool
+      tags:
+      - storage
+      summary: Export a pool (admin, step-up, typed name); data stays on the disks
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  description: The pool name typed back to confirm
+      responses:
+        '202':
+          description: Export accepted
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
+
   /storage/pools/{name}:
     delete:
       operationId: destroyPool

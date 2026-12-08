@@ -27,10 +27,11 @@ func (r *recordingCaller) Call(_ context.Context, method string, _ priv.Meta, pa
 
 // fakeBackend satisfies Backend for tests that must not touch ZFS.
 type fakeBackend struct {
-	disks   []Disk
-	created []Plan
-	scrubs  []string
-	killed  []string
+	disks    []Disk
+	created  []Plan
+	scrubs   []string
+	killed   []string
+	exported []string
 }
 
 func (f *fakeBackend) Capabilities(context.Context) Capabilities {
@@ -54,6 +55,10 @@ func (f *fakeBackend) Scrub(_ context.Context, pool, op string) error {
 }
 func (f *fakeBackend) Destroy(_ context.Context, pool string) error {
 	f.killed = append(f.killed, pool)
+	return nil
+}
+func (f *fakeBackend) Export(_ context.Context, pool string) error {
+	f.exported = append(f.exported, pool)
 	return nil
 }
 
@@ -101,6 +106,12 @@ func TestPrivilegedZFSScrubAndDestroy(t *testing.T) {
 	if err := p.Destroy(context.Background(), "tank"); err != nil || rec.method != "storage.pool.destroy" {
 		t.Fatalf("destroy: %v %s", err, rec.method)
 	}
+	if err := p.Export(context.Background(), "tank"); err != nil || rec.method != "storage.pool.export" {
+		t.Fatalf("export: %v %s", err, rec.method)
+	}
+	if rec.params["pool"] != "tank" {
+		t.Fatalf("export params = %+v", rec.params)
+	}
 }
 
 func TestServiceUsesTheWriterWhenSet(t *testing.T) {
@@ -126,7 +137,13 @@ func TestServiceUsesTheWriterWhenSet(t *testing.T) {
 	if err := svc.DestroyPool(context.Background(), "tank", "tank"); err != nil || w.method != "storage.pool.destroy" {
 		t.Fatalf("destroy: %v %q", err, w.method)
 	}
-	if len(b.scrubs)+len(b.killed) != 0 {
+	if err := svc.ExportPool(context.Background(), "tank", "wrong"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("export with the wrong typed name = %v, want ErrInvalid", err)
+	}
+	if err := svc.ExportPool(context.Background(), "tank", "tank"); err != nil || w.method != "storage.pool.export" {
+		t.Fatalf("export: %v %q", err, w.method)
+	}
+	if len(b.scrubs)+len(b.killed)+len(b.exported) != 0 {
 		t.Fatal("backend ran a mutating command")
 	}
 }

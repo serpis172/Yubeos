@@ -20,6 +20,7 @@ func (s *Server) registerStorageRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/storage/pools", s.require(RoleAdmin, s.storageCreatePool, stepUp()))
 	mux.Handle("POST /api/v1/storage/pools/{name}/scrub", s.require(RoleAdmin, s.storageScrub))
 	mux.Handle("DELETE /api/v1/storage/pools/{name}", s.require(RoleAdmin, s.storageDestroyPool, stepUp()))
+	mux.Handle("POST /api/v1/storage/pools/{name}/export", s.require(RoleAdmin, s.storageExportPool, stepUp()))
 }
 
 func (s *Server) storageSvc(w http.ResponseWriter, r *http.Request) (*storage.Service, bool) {
@@ -191,6 +192,30 @@ func (s *Server) storageScrub(w http.ResponseWriter, r *http.Request) {
 		s.writeStorageError(w, r, err)
 		return
 	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// storageExportPool unmounts a pool after the operator typed its name. It never deletes data: the disks keep it for a
+// later `zpool import`.
+func (s *Server) storageExportPool(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.storageSvc(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	name := r.PathValue("name")
+	if err := svc.ExportPool(r.Context(), name, req.Name); err != nil {
+		s.writeStorageError(w, r, err)
+		return
+	}
+	p, _ := PrincipalFrom(r.Context())
+	s.auditAccess(r, "storage.pool.export", name, nil)
+	s.opts.Log.Warn("pool exported", "user", p.Username, "pool", name, "reqId", RequestID(r.Context()))
 	w.WriteHeader(http.StatusAccepted)
 }
 

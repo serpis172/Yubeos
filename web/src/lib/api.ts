@@ -341,6 +341,9 @@ export const scrubPool = (name: string, op: "start" | "stop" = "start") =>
   api<void>(`/storage/pools/${encodeURIComponent(name)}/scrub`, json({ op }));
 export const destroyPool = (name: string) =>
   api<void>(`/storage/pools/${encodeURIComponent(name)}?${new URLSearchParams({ name }).toString()}`, { method: "DELETE" });
+/** Unmounts the pool and removes it from this host; the data stays on the disks for a later `zpool import`. */
+export const exportPool = (name: string, typed: string) =>
+  api<void>(`/storage/pools/${encodeURIComponent(name)}/export`, json({ name: typed }));
 
 // ---- sharing (Phase 6) ------------------------------------------------------------------------------------------
 export type Share = components["schemas"]["Share"];

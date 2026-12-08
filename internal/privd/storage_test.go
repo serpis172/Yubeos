@@ -60,6 +60,21 @@ func TestPoolCreateRebuildsTheCommandFromIntent(t *testing.T) {
 	}
 }
 
+func TestPoolExportRebuildsTheCommand(t *testing.T) {
+	log := fakeZpool(t)
+	if _, err := call(t, poolExport, poolParams{Pool: "tank"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := zpoolArgs(t, log); strings.Join(got, " ") != "export tank" {
+		t.Fatalf("argv = %q", got)
+	}
+	for _, bad := range []string{"tank; reboot", "-f", "/dev/sda", "tank/../x"} {
+		if _, err := call(t, poolExport, poolParams{Pool: bad}); err == nil {
+			t.Fatalf("pool %q was accepted", bad)
+		}
+	}
+}
+
 func TestPoolCreateRefusesAnythingThatIsNotAValidatedIntent(t *testing.T) {
 	for name, p := range map[string]poolCreateParams{
 		"shell in pool":     {Pool: "tank; rm -rf /", Layout: "stripe", Disks: []string{"/dev/sda"}, Ashift: 12, Compression: "lz4"},

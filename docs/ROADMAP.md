@@ -90,14 +90,14 @@ The largest security-critical phase; sub-phases are **sequential** (each builds 
 **Open:** two-user kernel permission test and p95 on 10 k entries in the VM lab (S-2 pass criteria). The application-level per-user filter (Item 7 stage 1) is implemented: roots carry Linux groups, the API refuses a hidden root before touching the disk and a `ro` root refuses writes.
 **DoD:** [files §5](modules/files.md#5-acceptance-criteria-phase-4); two-user permission test.
 
-### P5 — Storage · `v0.5.0` — **status: 5a, 5b (read), 5c and 5d (plan/create/scrub/destroy) implemented; 5e partial**
+### P5 — Storage · `v0.5.0` — **status: 5a, 5b (read), 5c and 5d (plan/create/scrub/destroy/export) implemented; 5e implemented, real-ZFS acceptance open**
 - **5a Disks (read-only):** inventory + by-id identity + SMART read + UI list/detail/hover. *Fixtures from ≥ 3 real machines.*
 - **5b Metadata & health:** alias/tags, system tags, SMART tests (job), health verdicts, dashboard disk widgets linked.
 - **5c Pools (read-only):** `zpool list/status` text parsers (the 2.3 JSON format was planned but is not implemented), datasets read-only, UI.
 - **5d Pools (write):** plan → create → scrub → replace → export; destroy with step-up; VM tests with virtual disks.
 - **5e Datasets & snapshots:** CRUD, quotas, snapshot policies, rollback.
 **Delivered:** `internal/storage` (sysfs inventory, SMART read, `zpool list/status` text parsers, dataset listing, alias/tag metadata in SQLite, plan → confirm with a server-side plan store, scrub, destroy guarded by name confirmation + step-up) with a `Mock` backend used by `--demo`; `/storage/*` handlers; `/disks` page (inventory, aliases, pool health/scrub, datasets). The write paths go through `yubeos-priv` (`storage.pool.create|scrub|destroy`): the packaged `yubeosd` runs as `yubeos` with only `CAP_NET_BIND_SERVICE` and cannot open `/dev/zfs`, so the helper rebuilds the command from a validated intent ([storage §8](modules/storage.md#8-as-built-notes-phase-5)). As-built notes and the parser fixture list: [storage §8](modules/storage.md#8-as-built-notes-phase-5).
-**Open:** 5d replace/export, real-ZFS acceptance of 5e (the dataset/snapshot paths are implemented and unit-tested on the mock), virtual-disk VM tests (TD-007), multi-distro `zpool status` fixtures (S-4).
+**Open:** 5d replace and import, real-ZFS acceptance of 5e (the dataset/snapshot paths are implemented and unit-tested on the mock), virtual-disk VM tests (TD-007), multi-distro `zpool status` fixtures (S-4).
 **DoD:** [storage §7](modules/storage.md#7-acceptance-criteria) 5a/5d criteria; pool creation is unreachable without a plan and every destructive action needs step-up (destroy: typed name + step-up, no plan).
 
 ### P6 — Sharing · `v0.6.0` — **status: implemented (renderer, apply, drift, UI, install-time include, SMB passwords); Windows-client acceptance open**

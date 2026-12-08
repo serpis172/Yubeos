@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
 import {
-  createDataset, destroyDataset, getStorageCapabilities, listDatasets, listDisks, listPools, renameDataset,
+  createDataset, destroyDataset, exportPool, getStorageCapabilities, listDatasets, listDisks, listPools, renameDataset,
   scrubPool, setDataset, setDiskMeta,
 } from "../lib/api";
 import { DatasetPanel } from "./DatasetPanel";
@@ -85,6 +85,14 @@ export function DisksPage() {
     void act(() => destroyDataset(dataset, typed, recursive));
   };
 
+  // Exporting never deletes data: the pool disappears from this host until it is imported again, so the operator
+  // types the pool name instead of confirming a destructive dialog.
+  const exportP = (pool: string) => {
+    const typed = window.prompt(t("disks.typePool", { name: pool }), "");
+    if (typed === null) return;
+    void act(() => exportPool(pool, typed));
+  };
+
   return (
     <section className={styles.page}>
       <h1>{t("disks.title")}</h1>
@@ -136,6 +144,11 @@ export function DisksPage() {
             >
               {t("disks.scrub")}
             </button>
+            {admin && (
+              <button className={styles.secondary} disabled={!caps.data?.canWrite} onClick={() => exportP(p.name)}>
+                {t("disks.export")}
+              </button>
+            )}
           </li>
         ))}
       </ul>

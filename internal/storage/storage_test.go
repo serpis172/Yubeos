@@ -200,6 +200,30 @@ func TestServiceMergesMetaAndSystemTags(t *testing.T) {
 	}
 }
 
+func TestMockExportRemovesThePoolWithoutTouchingItsData(t *testing.T) {
+	ctx := context.Background()
+	m := NewMock()
+	svc := &Service{B: m}
+	if err := svc.ExportPool(ctx, "backup", "backup"); err != nil {
+		t.Fatal(err)
+	}
+	pools, err := svc.Pools(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pools {
+		if p.Name == "backup" {
+			t.Fatal("an exported pool is still listed")
+		}
+	}
+	if len(pools) != 1 || pools[0].Name != "tank" {
+		t.Fatalf("remaining pools = %+v", pools)
+	}
+	if err := svc.ExportPool(ctx, "backup", "backup"); err == nil {
+		t.Fatal("exporting a pool twice succeeded")
+	}
+}
+
 func TestParseSMARTJSON(t *testing.T) {
 	passed, temp, hours, ok := ParseSMARTJSON([]byte(`{"smart_status":{"passed":true},"temperature":{"current":37},"power_on_time":{"hours":900}}`))
 	if !ok || !passed || temp != 37 || hours != 900 {

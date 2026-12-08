@@ -431,6 +431,8 @@ const en = {
   "disks.scan": "Last scan",
   "disks.errors": "Errors",
   "disks.scrub": "Start scrub",
+  "disks.export": "Export",
+  "disks.typePool": "Type the pool name ({name}) to export it. The data stays on the disks and can be imported again.",
   "disks.scrubbing": "Starting…",
   "disks.unavailable": "OpenZFS is not available on this server.",
   "disks.pool": "Pool",

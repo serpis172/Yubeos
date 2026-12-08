@@ -140,6 +140,23 @@ func (m *Mock) Scrub(_ context.Context, pool, op string) error {
 	return nil
 }
 
+// Export removes the pool from the host without touching its data: the demo backend forgets it, which is what an
+// exported pool looks like to `zpool list`.
+func (m *Mock) Export(_ context.Context, pool string) error {
+	if !poolNameRE.MatchString(pool) {
+		return fmt.Errorf("%w: invalid pool name", ErrInvalid)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.pools {
+		if m.pools[i].Name == pool {
+			m.pools = append(m.pools[:i], m.pools[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: pool %q does not exist", ErrInvalid, pool)
+}
+
 func (m *Mock) Destroy(_ context.Context, pool string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -125,6 +125,8 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
 - File operations still run as the daemon account: the application-level filter is shipped, the kernel-enforced
   per-user worker (Item 7 stage 2) is not (TD-039).
 - Repo star growth comes from Yubeos' own snapshots, so the first days of a fresh install show "estimated" (TD-008).
+- A pool can be created, scrubbed, exported and destroyed from the UI; **replacing a disk and importing an exported
+  pool still need a shell** (`zpool replace`, `zpool import`).
 - Datasets, snapshots (including file-level restore), ZFS/Samba/Docker write paths, AppArmor and the systemd
   hardening have run only against mocks, fixtures and a fake SMTP server — the VM-lab checklist in §2–§4 is what
   closes them (TD-022, TD-038, TD-040, TD-041).

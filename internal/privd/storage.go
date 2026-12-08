@@ -47,6 +47,7 @@ func RegisterStorage(s *Server) {
 	s.Register(Method{Name: "storage.pool.create", Class: Mutate, Handle: poolCreate})
 	s.Register(Method{Name: "storage.pool.scrub", Class: Mutate, Handle: poolScrub})
 	s.Register(Method{Name: "storage.pool.destroy", Class: Destructive, Handle: poolDestroy})
+	s.Register(Method{Name: "storage.pool.export", Class: Mutate, Handle: poolExport})
 }
 
 func poolCreate(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error) {
@@ -115,6 +116,19 @@ func poolDestroy(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, er
 		return nil, pe
 	}
 	return runZpool(ctx, 2*time.Minute, "destroy", in.Pool)
+}
+
+// poolExport unmounts a pool; nothing is deleted, but the datasets disappear from this host until an import, so it is
+// a separate mutating method rather than a flag on destroy.
+func poolExport(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error) {
+	in, err := Decode[poolParams](raw)
+	if err != nil {
+		return nil, err
+	}
+	if pe := checkPoolName(in.Pool); pe != nil {
+		return nil, pe
+	}
+	return runZpool(ctx, 2*time.Minute, "export", in.Pool)
 }
 
 func checkPoolName(pool string) *priv.Error {
