@@ -236,6 +236,13 @@ func TestBuiltinStore(t *testing.T) {
 		if m.Spec.UI.Embed != "link" || m.Metadata.Name == "" {
 			t.Fatalf("%s: manifest = %+v", a.ID, m)
 		}
+		// What the detail dialog lists must be where the data really lands, not the CasaOS /DATA placeholder.
+		for _, v := range a.Volumes {
+			src, _, _ := strings.Cut(v, " → ") // the container side may legitimately be /DATA
+			if strings.Contains(src, "/DATA") {
+				t.Fatalf("%s: mount still shows a CasaOS path: %s", a.ID, v)
+			}
+		}
 		compose, err := a.ComposeFor("/var/lib/yubeos/addons")
 		if err != nil {
 			t.Fatalf("%s: %v", a.ID, err)

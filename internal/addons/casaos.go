@@ -710,9 +710,25 @@ func Prepare(apps []StoreApp, base string) ([]StoreApp, []StoreError) {
 			errs = append(errs, StoreError{ID: a.ID, Name: a.displayName(), Reason: storeReason(err)})
 			continue
 		}
+		rewriteVolumeSources(&a, base)
 		ok = append(ok, a)
 	}
 	return ok, errs
+}
+
+// rewriteVolumeSources points the mount list the UI shows at where the data will really live (inside the add-on
+// directory), instead of the CasaOS /DATA placeholders the compose file is written with.
+func rewriteVolumeSources(a *StoreApp, base string) {
+	appdata, data := AppdataDir(base, a.ID), DataDir(base, a.ID)
+	for i, v := range a.Volumes {
+		src, dst, found := strings.Cut(v, " → ")
+		if !found {
+			continue
+		}
+		if mapped, changed := mapDataPath(src, appdata, data); changed {
+			a.Volumes[i] = mapped + " → " + dst
+		}
+	}
 }
 
 func storeReason(err error) string {
