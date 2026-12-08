@@ -21,10 +21,10 @@ make deb           # dist/yubeos_<version>_<arch>.deb via dpkg-deb
 
 The tagged build runs the same steps in `.github/workflows/release.yml` (tests, `make build`, `make deb`, SBOM and checksums) and publishes the artifacts; the `.deb` is not signed yet, so the checksum in `SHA256SUMS` is the only integrity check until the apt repository and cosign arrive (ROADMAP Item 13).
 
-- [x] `make lint`, `make test`, `make build` green on the release commit — 2026-12-07 on `d51ac00` plus the
-      unreleased working tree: `make lint` exit 0 (107 OpenAPI paths, 519 `$ref`s resolved, darwin cross-build of
-      `pty`/`terminal`/`privd`, `tsc`, `eslint`, no-raw-colors), `make test` exit 0 (Go `-race` for
-      `./cmd/... ./internal/... ./web`; vitest 24 files / 78 tests), `make build` exit 0.
+- [x] `make lint`, `make test`, `make build` green on the release commit — 2026-12-07 on `550a936`: `make lint`
+      exit 0 (108 OpenAPI paths, 522 `$ref`s resolved, darwin cross-build of `pty`/`terminal`/`privd`, `tsc`,
+      `eslint`, no-raw-colors), `make test` exit 0 (Go `-race` for `./cmd/... ./internal/... ./web`, 34 packages;
+      vitest 24 files / 78 tests), `make build` and `make deb` exit 0.
 - [x] `make gen` leaves `web/src/lib/api.gen.ts` unchanged (`git diff --exit-code`) — run on the release tree after
       the OpenAPI additions; no diff.
 - [x] `dpkg-deb --info` and `--contents` show the three binaries, both units, sysusers, config (conffile),
