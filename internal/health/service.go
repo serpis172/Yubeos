@@ -16,6 +16,9 @@ const MaxSilenceHours = 168
 type Service struct {
 	Store    Store
 	Settings SettingsStore
+	// SMTP is the mail channel (nil: no mail). It is independent from the webhook: every configured channel whose
+	// minimum severity an alert meets receives it.
+	SMTP SMTPStore
 	// HTTP delivers the webhook (tests inject an httptest client; nil means a 15 s client).
 	HTTP *httpClient
 	// Backoff between webhook attempts (nil: 1 s and 4 s, i.e. at most three attempts).

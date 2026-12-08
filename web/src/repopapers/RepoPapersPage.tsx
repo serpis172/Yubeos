@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { ApiError, addLibraryItem, getPapers, getRepos, getTopics, refreshRepoPapers, setRepoState } from "../lib/api";
+import { ApiError, addLibraryItem, getPapers, getRepos, getRepoSources, getTopics, refreshRepoPapers, setRepoState } from "../lib/api";
 import styles from "../pages/Page.module.css";
 import { Library } from "./Library";
 
@@ -87,6 +87,7 @@ export function RepoPapersPage() {
         <button className={tab === "papers" ? styles.button : styles.secondary} role="tab" aria-selected={tab === "papers"} onClick={() => setTab("papers")}>
           {t("rp.papers")}
         </button>
+        <SourcesButton />
         <span className={styles.grow} />
         <button className={styles.secondary} disabled={busy} onClick={() => void refresh()}>{busy ? t("rp.refreshing") : `${t("rp.refresh")} ↻`}</button>
       </div>
@@ -166,5 +167,54 @@ export function RepoPapersPage() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * The admin Sources panel (docs/modules/repo-papers.md §1): per-source freshness and the last error, next to the same
+ * refresh button the list uses. It is fetched only when opened, so a non-administrator never sees a 403 on load.
+ */
+function SourcesButton() {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const sources = useQuery({
+    queryKey: ["rp-sources"],
+    queryFn: ({ signal }) => getRepoSources(signal),
+    enabled: open,
+    retry: false,
+  });
+  return (
+    <>
+      <button type="button" className={styles.secondary} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {t("rp.sources")}
+      </button>
+      {open && (
+        <div className={styles.card} aria-label={t("rp.sources")}>
+          <p className={styles.muted}>{t("rp.sourcesHint")}</p>
+          {sources.isError && <p className={styles.error} role="alert">{t("rp.sourcesAdmin")}</p>}
+          {sources.data && (
+            <ul className={styles.list}>
+              {(sources.data.items ?? []).map((s) => (
+                <li key={s.name} className={styles.item}>
+                  <div className={styles.grow}>
+                    <b>{s.name}</b>
+                    <span className={styles.muted}>
+                      {s.lastError
+                        ? s.lastError
+                        : s.lastFetch
+                          ? t("rp.sourcesLast", { when: new Date(s.lastFetch).toLocaleString() })
+                          : t("rp.sourcesNever")}
+                    </span>
+                  </div>
+                  <span className={`${styles.pill} ${s.lastError ? styles.fail : styles.ok}`}>
+                    {s.lastError ? t("rp.sourcesError") : t("rp.sourcesOk")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </>
   );
 }

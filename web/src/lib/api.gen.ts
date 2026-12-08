@@ -415,6 +415,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/smtp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mail channel (admin); never returns the SMTP password */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Whether mail delivery is configured, and where */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SMTPSettings"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+            };
+        };
+        /** Configure the mail channel (admin, step-up) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SMTPSettingsInput"];
+                };
+            };
+            responses: {
+                /** @description The saved channel, in the same view as GET */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SMTPSettings"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs": {
         parameters: {
             query?: never;
@@ -3420,6 +3485,31 @@ export interface components {
         NotificationSettingsInput: {
             /** @description Empty disables delivery; omitted keeps the current value */
             webhookUrl?: string;
+            /** @enum {string} */
+            minSeverity?: "warning" | "critical";
+        };
+        SMTPSettings: {
+            configured: boolean;
+            host?: string;
+            port?: number;
+            from?: string;
+            to?: string[];
+            /** @enum {string} */
+            security?: "starttls" | "tls" | "none";
+            /** @enum {string} */
+            minSeverity: "warning" | "critical";
+        };
+        SMTPSettingsInput: {
+            /** @description Empty disables mail delivery */
+            host?: string;
+            port?: number;
+            from?: string;
+            to?: string[];
+            username?: string;
+            /** @description Empty keeps the stored password */
+            password?: string;
+            /** @enum {string} */
+            security?: "starttls" | "tls" | "none";
             /** @enum {string} */
             minSeverity?: "warning" | "critical";
         };

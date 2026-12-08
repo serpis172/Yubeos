@@ -8,6 +8,9 @@ Before=yubeosd.service
 Type=simple
 User=root
 ExecStart=/usr/libexec/yubeos/yubeos-priv --daemon-user yubeos --socket /run/yubeos/priv.sock --state-dir /var/lib/yubeos-priv
+# The helper runs allow-listed tools (zpool, testparm, exportfs, docker, virsh, journalctl) by name. Pin PATH to
+# root-owned system directories so nothing earlier in it can shadow one of them; docs/SECURITY.md §4.2.
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
 Restart=on-failure
 RestartSec=2
 

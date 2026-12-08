@@ -53,8 +53,11 @@ open ──ack──▶ acknowledged
 
 ## 4. Delivery
 
-`GET/PUT /settings/notifications` configures one webhook and a minimum severity (`warning` or `critical`). Only a
-**new** row is delivered, once, as:
+Two independent channels, each with its own minimum severity (`warning` or `critical`). A new alert is sent to every
+channel whose threshold it meets; one channel failing never blocks the other, and a failure is logged while the alert
+stays in the inbox and is not stamped as notified.
+
+**Webhook.** `GET/PUT /settings/notifications` configures one webhook. It receives:
 
 ```json
 {"event":"alert.opened","alert":{"id":12,"rule":"disk.smart","subject":"ata-WDC…","severity":"critical","title":"…","state":"open","openedAt":1765000000000,"updatedAt":1765000000000}}
@@ -68,17 +71,29 @@ error or a non-2xx answer is retried twice (1 s, 4 s) and then logged; the alert
 is a secret (ntfy, Gotify and Slack-compatible endpoints carry a token in it): it is stored in `notification_settings`,
 never returned by the API — only its host — never written to the audit log and never logged.
 
+**Mail.** `GET/PUT /settings/smtp` (admin, step-up to write) configures one SMTP channel: host, port, sender, up to ten
+recipients, optional username and password, and the transport — `starttls` (default, port 587, required: the server
+must offer STARTTLS), `tls` (implicit TLS, port 465) or `none` for a relay on localhost. The message is UTF-8 plain
+text (base64 body, RFC 2047 subject) with the rule, subject, severity, state and opening time; a transport or SMTP
+error is retried twice (1 s, 4 s). The password is stored in `smtp_settings` (mode 0600 database), never returned by
+the API, never audited and never logged; an empty password on save keeps the stored one, so changing a recipient does
+not require retyping the secret.
+
 ## 5. API and UI
 
 - `GET /alerts`, `POST /alerts/check`, `POST /alerts/{id}/ack`, `POST /alerts/{id}/silence`,
-  `GET|PUT /settings/notifications` ([API](../API.md#alerts-roadmap-item-5)).
+  `GET|PUT /settings/notifications`, `GET|PUT /settings/smtp` ([API](../API.md#alerts-roadmap-item-5)).
 - Dashboard card: the live inbox for every signed-in user, with acknowledge/silence/check for an administrator.
-- Settings → System, administrator only: the webhook channel (URL, minimum severity, disable).
-- Audit events: `alerts.ack`, `alerts.silence`, `alerts.check`, `settings.notifications` (never the URL).
+- Settings → System, administrator only: the webhook channel (URL, minimum severity, disable) and the mail channel
+  (host, port, sender, recipients, credentials, transport, minimum severity, disable).
+- Audit events: `alerts.ack`, `alerts.silence`, `alerts.check`, `settings.notifications` (never the URL),
+  `settings.smtp` (host and severity only, never the password).
+- Tests: the rules and store are pure; delivery is tested against `httptest` (webhook) and a fake SMTP server (mail),
+  including severity filtering, retries, a CRLF/header-injection refusal and the "password is never echoed" handler
+  test.
 
 ## 6. Not implemented
 
-- SMTP channel (the webhook covers ntfy/Gotify/Slack-compatible endpoints).
 - Rules for new devices/API tokens: the trusted-device table has no per-device history the collector can read yet, and
   a token's `lastUsedAt` alone cannot tell a new client from an old one. Add-on restarts wait for the lifecycle to
   publish container state.

@@ -46,6 +46,8 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 | POST | `/alerts/{id}/silence` | admin; `{hours}` 1–168 stops delivery only, audited as `alerts.silence` |
 | GET | `/settings/notifications` | admin; `{configured, host, minSeverity}` — the URL itself is never returned |
 | PUT | `/settings/notifications` | admin + step-up; `{webhookUrl?, minSeverity?}`, `""` disables delivery |
+| GET | `/settings/smtp` | admin; `{configured, host, port, from, to, security, minSeverity}` — the password is never returned |
+| PUT | `/settings/smtp` | admin + step-up; full channel as above plus optional `{username, password}`; an empty `host` disables mail, an empty `password` keeps the stored one |
 
 Long-running work is registered in `internal/jobs` and visible through `GET /jobs` (§2, System): the registry writes the existing `jobs` table, so a reloaded page follows the same run.
 
@@ -59,7 +61,7 @@ Long-running work is registered in `internal/jobs` and visible through `GET /job
 | GET | `/auth/me` | `{username, role, csrf, factors, trustedDevice, remoteSession, enrollmentRequired}` |
 | POST | `/auth/stepup/begin` · `/auth/stepup` | open a 5-minute step-up window (TOTP, recovery code or passkey; password only when the account has no second factor) |
 | GET | `/auth/factors` | TOTP state, passkeys, unused recovery codes, policy requirement |
-| PUT | `/auth/password` | requires the **current password** (TD-019 tracks moving this to step-up); revokes other sessions and trusted devices |
+| PUT | `/auth/password` | requires the current password and, when a second factor is enrolled, a fresh step-up (TD-019 closed); revokes other sessions and trusted devices |
 | POST | `/auth/totp/enroll` · `/auth/totp/confirm` · DELETE `/auth/totp` | confirm returns recovery codes once; removal needs step-up |
 | POST | `/auth/webauthn/register/begin` · `/finish` · DELETE `/auth/webauthn/{id}` | passkeys; removal needs step-up |
 | POST | `/auth/recovery-codes:regenerate` | step-up |
@@ -194,7 +196,6 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 |---|---|---|
 | GET | `/storage/disks/{id}` · `/storage/disks/{id}/smart` · POST `…/smart/tests` | SMART is embedded in the inventory; no test job |
 | GET | `/storage/pools/{name}` · POST `:replace` · `:export` | not implemented |
-| GET/POST/PATCH/DELETE | `/storage/datasets[/{path}]` · `/storage/snapshots[/{name}]` · POST `…:rollback` | not implemented (ROADMAP 5e) |
 | POST | `/addons/catalogs/refresh` · GET/POST/DELETE `/addons/catalogs` | not implemented (catalogues come from the config) |
 | GET | `/addons/{id}` · POST `/addons` · PATCH `/addons/{id}/config` | not implemented (use `/addons/{id}/action`) |
 | GET | `/addons/{id}/logs` (SSE) · ANY `/addons/{id}/ui/…` | not implemented; add-on UIs open on their own origin |

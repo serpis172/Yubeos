@@ -20,6 +20,8 @@ func (s *Server) registerAlertRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/alerts/{id}/silence", s.require(RoleAdmin, s.alertSilence))
 	mux.Handle("GET /api/v1/settings/notifications", s.require(RoleAdmin, s.notificationsGet))
 	mux.Handle("PUT /api/v1/settings/notifications", s.require(RoleAdmin, s.notificationsPut, stepUp()))
+	mux.Handle("GET /api/v1/settings/smtp", s.require(RoleAdmin, s.smtpGet))
+	mux.Handle("PUT /api/v1/settings/smtp", s.require(RoleAdmin, s.smtpPut, stepUp()))
 }
 
 type alertSummary struct {
@@ -236,5 +238,51 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	// The URL itself is a secret: the audit trail records that the channel changed, never where it points.
 	s.auditAccess(r, "settings.notifications", "", map[string]any{"configured": saved.WebhookURL != "", "minSeverity": string(saved.MinSeverity)})
+	writeJSON(w, http.StatusOK, saved.Public())
+}
+
+func (s *Server) smtpGet(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.alertsSvc(w, r)
+	if !ok {
+		return
+	}
+	cfg, err := svc.SMTPNotificationSettings(r.Context())
+	if err != nil {
+		s.writeAlertError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg.Public())
+}
+
+// smtpPut replaces the mail channel. "host": "" disables delivery; an empty password keeps the stored one, so the page
+// never has to display or round-trip a secret to change a recipient.
+func (s *Server) smtpPut(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.alertsSvc(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Host        string   `json:"host"`
+		Port        int      `json:"port"`
+		From        string   `json:"from"`
+		To          []string `json:"to"`
+		Username    string   `json:"username"`
+		Password    string   `json:"password"`
+		Security    string   `json:"security"`
+		MinSeverity string   `json:"minSeverity"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	saved, err := svc.SetSMTPNotificationSettings(r.Context(), health.SMTPSettings{
+		Host: in.Host, Port: in.Port, From: in.From, To: in.To, Username: in.Username, Password: in.Password,
+		Security: in.Security, MinSeverity: health.Severity(in.MinSeverity)})
+	if err != nil {
+		s.writeAlertError(w, r, err)
+		return
+	}
+	// The password is a secret: the audit trail records that the channel changed, never the credentials.
+	s.auditAccess(r, "settings.smtp", "", map[string]any{"configured": saved.Enabled(), "host": saved.Host,
+		"minSeverity": string(saved.MinSeverity)})
 	writeJSON(w, http.StatusOK, saved.Public())
 }

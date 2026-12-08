@@ -253,8 +253,10 @@ func run(args []string, environ []string) int {
 	go (&storage.PolicyRunner{Svc: storageSvc, Log: log}).Run(ctx)
 
 	// Health alerts: a poller evaluates the pool/disk state the Disk Manager collects and keeps one row per
-	// (rule, subject) in SQLite; a webhook channel lives in the database settings and is never returned (Item 5).
-	alertSvc := &health.Service{Store: &health.SQLStore{SQL: database.DB}, Settings: health.SQLSettings{SQL: database.DB}, Log: log}
+	// (rule, subject) in SQLite; a webhook and a mail channel live in the database settings and are never returned
+	// (Item 5). A mail password is treated like the webhook URL: stored, never echoed.
+	alertSvc := &health.Service{Store: &health.SQLStore{SQL: database.DB}, Settings: health.SQLSettings{SQL: database.DB},
+		SMTP: health.SQLSMTP{SQL: database.DB}, Log: log}
 	alertCollect := func(ctx context.Context) ([]health.Observation, error) {
 		obs, err := health.Observe(ctx, storageSvc)
 		// Failed sign-ins are the one security signal the daemon already records; the rule reads the throttle's

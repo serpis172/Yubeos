@@ -25,7 +25,7 @@ func newAlertsHandler(t *testing.T) (http.Handler, *health.Service) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	svc := &health.Service{Store: &health.SQLStore{SQL: d.DB}, Settings: health.SQLSettings{SQL: d.DB}, Log: quietLogger()}
+	svc := &health.Service{Store: &health.SQLStore{SQL: d.DB}, Settings: health.SQLSettings{SQL: d.DB}, SMTP: health.SQLSMTP{SQL: d.DB}, Log: quietLogger()}
 	collect := func(context.Context) ([]health.Observation, error) {
 		return []health.Observation{
 			{Kind: "pool", Subject: "backup", Health: "DEGRADED", CapacityPct: 97},
@@ -134,6 +134,34 @@ func TestNotificationSettingsNeverEchoTheWebhookURL(t *testing.T) {
 	w = doBody(h, "PUT", "/api/v1/settings/notifications", `{"webhookUrl":""}`)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"configured":false`) || !strings.Contains(w.Body.String(), `"minSeverity":"critical"`) {
 		t.Fatalf("disable = %d %s", w.Code, w.Body)
+	}
+}
+
+func TestSMTPSettingsNeverEchoThePassword(t *testing.T) {
+	h, _ := newAlertsHandler(t)
+	w := do(h, "GET", "/api/v1/settings/smtp", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"configured":false`) {
+		t.Fatalf("empty settings: %d %s", w.Code, w.Body)
+	}
+	body := `{"host":"mail.example.com","port":587,"from":"yubeos@example.com","to":["ops@example.com"],"username":"mailer","password":"hunter2","security":"starttls","minSeverity":"warning"}`
+	w = doBody(h, "PUT", "/api/v1/settings/smtp", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	if strings.Contains(w.Body.String(), "hunter2") {
+		t.Fatalf("the save response leaked the password: %s", w.Body)
+	}
+	w = do(h, "GET", "/api/v1/settings/smtp", nil)
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "hunter2") {
+		t.Fatalf("the read response leaked the password: %d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), `"configured":true`) || !strings.Contains(w.Body.String(), `"ops@example.com"`) {
+		t.Fatalf("saved settings not returned: %s", w.Body)
+	}
+	// Disabling it is the documented empty host, and must not require the secret again.
+	w = doBody(h, "PUT", "/api/v1/settings/smtp", `{"host":""}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"configured":false`) {
+		t.Fatalf("disable: %d %s", w.Code, w.Body)
 	}
 }
 

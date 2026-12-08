@@ -59,3 +59,23 @@ Every PR is reviewed against these dimensions. Reviewers use the checklist; auth
 ## 7. Review SLAs and approvals
 
 First response ≤ 2 working days; PRs ≤ 400 changed lines preferred (split otherwise); two approvals for `internal/privd`, `internal/priv`, `cmd/yubeos-priv`, `packaging/` and `docs/SECURITY.md`; authors never merge their own PRs on those paths.
+
+## 8. 1.0 review pass (2026-12-07)
+
+Scope: `cmd/yubeos-priv`, `cmd/yubeos-userd`, `internal/priv`, `internal/privd`, `internal/pty`, plus the peers that
+feed them (`internal/api`, `internal/health`). This is an author's self-review against §1–§5, not the independent
+review the release gate asks for; it is recorded so the findings are visible and fixed rather than assumed away.
+
+| # | Where | Finding | Severity | Status |
+|---|---|---|---|---|
+| F-1 | `internal/privd/compose_lifecycle.go` | `compose.lifecycle` decoded its params with `json.Unmarshal` while every other method uses strict `Decode`: unknown fields were accepted silently | 🟠 Should fix | **Fixed**: strict `Decode[lifecycleInput]`, unknown field answers `invalid-params` |
+| F-2 | `internal/privd/compose_lifecycle.go` | The add-on directory was checked with a prefix test **before** resolving symlinks, so a directory inside `/var/lib/yubeos/addons` swapped for a symlink to `/etc` would have made root run `docker compose` on a file outside the managed tree | 🟠 Should fix | **Fixed**: `resolveAddonDir` resolves the path and requires the result to stay under the base with the add-on id as its base name; `compose_lifecycle_test.go` covers parent escape, base directory, symlink escape and symlink alias |
+| F-3 | `packaging/systemd/*.service`, `docs/SECURITY.md` §4.2 | The document claimed every tool is resolved to an absolute path at start-up, while the helper runs `zpool`, `docker`, `testparm`, … by name through `PATH`. Behaviour was safe only because systemd's default `PATH` is root-owned and ordered | 🟡 Suggestion (doc/code mismatch) | **Fixed**: both units now pin `Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin`; the document describes the real mechanism |
+| F-4 | `internal/privd` | The helper does not receive or verify a step-up ticket; a compromised daemon can call any allow-listed method without one | 🟠 Should fix | **Accepted and documented** ([SECURITY §4.3](../SECURITY.md#43-step-up-confirmation-for-destructive-operations)); an end-to-end ticket is post-1.0 hardening. Not a regression: the method list and argument rebuilding are what bound the damage |
+
+Checked and found sound: peer-credential check before dispatch (unauthorised uid dropped without a reply),
+root-only methods refused for the daemon uid, per-class timeouts and a connection cap, panic recovery, argv rebuilt
+from validated intents with no shell, `--`/option-injection refusal in the renderers, `openat2 RESOLVE_NO_SYMLINKS`
+for snapshot restore, fd passing closed on every error path, hostile-input suite green under `-tags hostile`.
+The account service (`yubeos-userd`) has a fixed argv, a closed set of operations, its own AppArmor profile and a
+socket reachable only by root and the daemon uid.

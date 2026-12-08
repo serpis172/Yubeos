@@ -148,7 +148,7 @@ Anything that may exceed ~2 s (pool create, scrub, add-on install, archive build
 
 States: `queued → running → succeeded | failed | cancelled`. Jobs persist in SQLite. After a daemon restart, `running` jobs become `failed(reason=interrupted)`; idempotent ones offer *retry*. A job records `actor`, `kind`, redacted `params`, `progress`, `logTail`.
 
-**As built:** there is no job runner and no HTTP job API. The `jobs` table exists but nothing writes to it. Long operations (pool create/scrub, add-on action, Repo-Papers refresh) run inside the HTTP handler and return their result; some answer `202` for compatibility without a `jobId`. `/ws/events` is likewise not implemented. This is tracked in [ROADMAP](ROADMAP.md) P1 (1e).
+**As built:** the registry exists (`internal/jobs`, the `jobs` table, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, cancel of a queued/running job, seven-day pruning, `failed(interrupted)` handling on restart). Its first producer is the snapshot-policy apply (`POST /storage/policies/apply`, admin + step-up), which the dataset panel and Settings → System follow with state and progress. Pool create/scrub, add-on actions and Repo-Papers refresh still run inside the HTTP handler and return their result; some answer `202` for compatibility without a `jobId`. `/ws/events` is not implemented: clients poll `GET /jobs`. Tracked in [ROADMAP](ROADMAP.md) P1 (1e) and P9.
 
 ## 9. State ownership
 

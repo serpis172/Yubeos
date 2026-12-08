@@ -118,9 +118,39 @@ type webhookEvent struct {
 
 const webhookMaxBody = 8 << 10
 
-// deliver posts one opened alert to the configured channel. sent is false when there is nothing to send (no channel,
-// or an alert below the channel's minimum severity); a transport/5xx failure is retried with the configured backoff.
+// deliver sends one opened alert to every configured channel. sent is false when there is nothing to send (no
+// channel, or an alert below every channel's minimum severity). When no channel accepted it, the first delivery error
+// is returned so the poller logs it; one channel failing never stops the other.
 func (s *Service) deliver(ctx context.Context, a Alert) (sent bool, err error) {
+	if s.Settings == nil && s.SMTP == nil {
+		return false, nil
+	}
+	var firstErr error
+	if s.Settings != nil {
+		ok, err := s.deliverWebhook(ctx, a)
+		if err != nil {
+			firstErr = err
+		} else if ok {
+			sent = true
+		}
+	}
+	if s.SMTP != nil {
+		ok, err := s.deliverSMTP(ctx, a)
+		if err != nil && firstErr == nil {
+			firstErr = err
+		} else if ok {
+			sent = true
+		}
+	}
+	if sent {
+		return true, nil
+	}
+	return false, firstErr
+}
+
+// deliverWebhook posts one opened alert to the configured webhook. sent is false when there is nothing to send (no
+// channel, or an alert below the channel's minimum severity); a transport/5xx failure is retried with the backoff.
+func (s *Service) deliverWebhook(ctx context.Context, a Alert) (sent bool, err error) {
 	if s.Settings == nil {
 		return false, nil
 	}

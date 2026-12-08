@@ -21,7 +21,7 @@ Goal: a login system that is safe to expose to the internet, usable daily (passk
 | Built-in ACME | ⏳ not implemented: `tls.mode: acme` is rejected by config validation (TD-013) |
 | Login, setup/enrolment and Security pages, theme editor, i18n en/it | ✅ implemented (step-up and enrollment-only sessions are covered by HTTP-flow tests) |
 
-Password change requires the **current password** as proof; other sensitive actions use the second-factor step-up window (TD-019 tracks moving password change to it too).
+Password change requires the **current password** and, when a second factor is enrolled, a fresh step-up window (TD-019 closed); accounts without a factor keep the password-only path. Other sensitive actions use the second-factor step-up window.
 
 ## 1. Concepts
 

@@ -140,6 +140,11 @@ function auditQuery(f: AuditFilters, format?: "ndjson" | "csv"): string {
 export const getAudit = (f: AuditFilters, signal?: AbortSignal) =>
   api<AuditPage>(`/audit?${auditQuery(f)}`, { signal });
 
+/** Per-source freshness for the admin Sources panel (docs/modules/repo-papers.md §1). */
+export type RepoPaperSource = { name: string; enabled: boolean; lastFetch?: string; lastError?: string };
+export const getRepoSources = (signal?: AbortSignal) =>
+  api<{ items: RepoPaperSource[] }>("/repopapers/sources", { signal });
+
 /** A download link for the same filtered page as NDJSON or CSV (the session cookie authorises it). */
 export const auditExportUrl = (f: AuditFilters, format: "ndjson" | "csv") =>
   `/api/v1/audit?${auditQuery(f, format)}`;
@@ -149,6 +154,8 @@ export type Alert = components["schemas"]["Alert"];
 export type AlertList = components["schemas"]["AlertList"];
 export type AlertSync = components["schemas"]["AlertSync"];
 export type NotificationSettings = components["schemas"]["NotificationSettings"];
+export type SMTPSettings = components["schemas"]["SMTPSettings"];
+export type SMTPSettingsInput = components["schemas"]["SMTPSettingsInput"];
 export type UnitLogs = components["schemas"]["UnitLogs"];
 
 /** The inbox (state "open", the default) or the history too. */
@@ -162,6 +169,10 @@ export const getNotificationSettings = (signal?: AbortSignal) =>
 /** An omitted `webhookUrl` keeps the current one; "" disables delivery. */
 export const setNotificationSettings = (input: { webhookUrl?: string; minSeverity?: "warning" | "critical" }) =>
   api<NotificationSettings>("/settings/notifications", { ...json(input), method: "PUT" });
+export const getSMTPSettings = (signal?: AbortSignal) => api<SMTPSettings>("/settings/smtp", { signal });
+/** An empty `host` disables mail; an empty `password` keeps the stored one. */
+export const setSMTPSettings = (input: SMTPSettingsInput) =>
+  api<SMTPSettings>("/settings/smtp", { ...json(input), method: "PUT" });
 export const getUnitLogs = (unit: string, lines: number, signal?: AbortSignal) =>
   api<UnitLogs>(`/system/logs?unit=${encodeURIComponent(unit)}&lines=${lines}`, { signal });
 

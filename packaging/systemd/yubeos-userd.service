@@ -8,6 +8,8 @@ Before=yubeos-priv.service yubeosd.service
 Type=simple
 User=root
 ExecStart=/usr/libexec/yubeos/yubeos-userd --daemon-user yubeos --socket /run/yubeos-userd/users.sock
+# useradd/usermod/userdel are run by name; keep PATH to root-owned system directories (docs/SECURITY.md §4.4).
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
 Restart=on-failure
 RestartSec=2
 

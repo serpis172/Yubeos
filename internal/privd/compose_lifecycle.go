@@ -33,16 +33,16 @@ type lifecycleInput struct {
 // the request names an action, never a command line.
 func RegisterComposeLifecycle(s *Server) {
 	s.Register(Method{Name: "compose.lifecycle", Class: Mutate, Handle: func(ctx context.Context, _ priv.Meta, raw json.RawMessage) (any, error) {
-		var in lifecycleInput
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return nil, priv.Errorf(priv.CodeInvalidParams, "invalid request")
+		in, derr := Decode[lifecycleInput](raw)
+		if derr != nil {
+			return nil, derr
 		}
 		if !addonID.MatchString(in.ID) || !projectRE.MatchString(in.Project) || in.Project != "yubeos-"+in.ID {
 			return nil, priv.Errorf(priv.CodeInvalidParams, "invalid add-on id or project")
 		}
-		clean := filepath.Clean(in.Dir)
-		if !strings.HasPrefix(clean+string(filepath.Separator), addonsDir+string(filepath.Separator)) || clean == addonsDir {
-			return nil, priv.Errorf(priv.CodeForbidden, "add-on directory outside %s", addonsDir)
+		clean, pe := resolveAddonDir(addonsDir, in.ID, in.Dir)
+		if pe != nil {
+			return nil, pe
 		}
 		if fi, err := os.Stat(filepath.Join(clean, "compose.yaml")); err != nil || fi.IsDir() {
 			return nil, priv.Errorf(priv.CodeNotFound, "add-on package not found")
@@ -73,6 +73,24 @@ func RegisterComposeLifecycle(s *Server) {
 		}
 		return map[string]string{"output": tail(string(out))}, nil
 	}})
+}
+
+// resolveAddonDir accepts only <base>/<id> after resolving symlinks. The daemon writes this tree, so a directory
+// swapped for a symlink must not make the helper read a compose file from somewhere else and run it as root.
+func resolveAddonDir(base, id, dir string) (string, *priv.Error) {
+	clean := filepath.Clean(dir)
+	prefix := base + string(filepath.Separator)
+	if !strings.HasPrefix(clean+string(filepath.Separator), prefix) || clean == base {
+		return "", priv.Errorf(priv.CodeForbidden, "add-on directory outside %s", base)
+	}
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil {
+		return "", priv.Errorf(priv.CodeNotFound, "add-on package not found")
+	}
+	if !strings.HasPrefix(resolved+string(filepath.Separator), prefix) || resolved == base || filepath.Base(resolved) != id {
+		return "", priv.Errorf(priv.CodeForbidden, "add-on directory does not resolve inside %s", base)
+	}
+	return resolved, nil
 }
 
 const (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelJob, getNotificationSettings, getSystemInfo, listJobs, setNotificationSettings, uploadRestore } from "../lib/api";
+import { cancelJob, getNotificationSettings, getSMTPSettings, getSystemInfo, listJobs, setNotificationSettings, setSMTPSettings, uploadRestore } from "../lib/api";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
@@ -66,6 +66,7 @@ function SystemBody() {
           <RestoreCard />
           <JobsCard />
           <NotificationsCard />
+          <SmtpCard />
         </>
       )}
 
@@ -237,6 +238,123 @@ function NotificationsCard() {
       </div>
       <div className={styles.row}>
         <button type="button" className={styles.button} disabled={save.isPending || url.trim() === ""} onClick={() => save.mutate(false)}>
+          {save.isPending ? t("system.saving") : t("system.save")}
+        </button>
+        {q.data?.configured && (
+          <button type="button" className={styles.danger} disabled={save.isPending} onClick={() => save.mutate(true)}>
+            {t("system.webhookRemove")}
+          </button>
+        )}
+      </div>
+      {notice && <p className={styles.muted} role="status">{notice}</p>}
+    </section>
+  );
+}
+
+/**
+ * The alert mail channel (docs/modules/health.md §4). The password is a secret: the page never receives it, an empty
+ * field keeps the stored one, and the stored password is never sent back to the browser.
+ */
+function SmtpCard() {
+  const t = useT();
+  const stepUp = useStepUp();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["smtp-settings"], queryFn: ({ signal }) => getSMTPSettings(signal), retry: false });
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState("587");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [security, setSecurity] = useState<"starttls" | "tls" | "none">("starttls");
+  const [severity, setSeverity] = useState<"warning" | "critical">("warning");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    const d = q.data;
+    if (!d) return;
+    setHost(d.host ?? "");
+    setPort(String(d.port ?? 587));
+    setFrom(d.from ?? "");
+    setTo((d.to ?? []).join(", "));
+    setSecurity(d.security === "tls" || d.security === "none" ? d.security : "starttls");
+    setSeverity(d.minSeverity === "critical" ? "critical" : "warning");
+  }, [q.data]);
+
+  const save = useMutation({
+    mutationFn: (disable: boolean) =>
+      stepUp(() => setSMTPSettings({
+        host: disable ? "" : host.trim(),
+        port: Number(port) || 0,
+        from: from.trim(),
+        to: to.split(",").map((v) => v.trim()).filter(Boolean),
+        username: username.trim(),
+        password,
+        security,
+        minSeverity: severity,
+      })),
+    onSuccess: () => {
+      setPassword("");
+      setNotice(t("system.saved"));
+      void qc.invalidateQueries({ queryKey: ["smtp-settings"] });
+    },
+    onError: (e) => { if (!isCancelled(e)) setNotice(String((e as Error).message)); },
+  });
+
+  return (
+    <section className={styles.card} aria-label={t("system.smtp")}>
+      <h2>{t("system.smtp")}</h2>
+      <p className={styles.hint}>{t("system.smtpHint")}</p>
+      {q.isError && <p className={styles.error} role="alert">{t("system.failed")}</p>}
+      {q.data && (
+        <p className={styles.muted}>
+          {q.data.configured
+            ? t("system.smtpConfigured", { host: q.data.host ?? "—", to: (q.data.to ?? []).join(", ") || "—" })
+            : t("system.smtpNone")}
+        </p>
+      )}
+      <div className={styles.field}>
+        <label htmlFor="smtp-host">{t("system.smtpHost")}</label>
+        <input id="smtp-host" autoComplete="off" value={host} onChange={(e) => setHost(e.target.value)} maxLength={255} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="smtp-port">{t("system.smtpPort")}</label>
+        <input id="smtp-port" type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="smtp-security">{t("system.smtpSecurity")}</label>
+        <select id="smtp-security" value={security} onChange={(e) => setSecurity(e.target.value as "starttls" | "tls" | "none")}>
+          <option value="starttls">{t("system.smtpStarttls")}</option>
+          <option value="tls">{t("system.smtpTls")}</option>
+          <option value="none">{t("system.smtpNoneSecurity")}</option>
+        </select>
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="smtp-from">{t("system.smtpFrom")}</label>
+        <input id="smtp-from" type="email" autoComplete="off" value={from} onChange={(e) => setFrom(e.target.value)} maxLength={320} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="smtp-to">{t("system.smtpTo")}</label>
+        <input id="smtp-to" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="smtp-username">{t("system.smtpUsername")}</label>
+        <input id="smtp-username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} maxLength={255} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="smtp-password">{t("system.smtpPassword")}</label>
+        <input id="smtp-password" type="password" autoComplete="new-password" value={password}
+          onChange={(e) => setPassword(e.target.value)} placeholder={t("system.smtpPasswordKeep")} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor="smtp-severity">{t("system.minSeverity")}</label>
+        <select id="smtp-severity" value={severity} onChange={(e) => setSeverity(e.target.value === "critical" ? "critical" : "warning")}>
+          <option value="warning">{t("system.severityWarning")}</option>
+          <option value="critical">{t("system.severityCritical")}</option>
+        </select>
+      </div>
+      <div className={styles.row}>
+        <button type="button" className={styles.button} disabled={save.isPending || host.trim() === ""} onClick={() => save.mutate(false)}>
           {save.isPending ? t("system.saving") : t("system.save")}
         </button>
         {q.data?.configured && (

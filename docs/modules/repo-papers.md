@@ -13,7 +13,7 @@ Packaged as a **built-in first-party module** that uses the same internal module
 | **Repos** | Window tabs `7 d · 30 d · 90 d · 180 d`; topic filter chips; sort `Trending` (default) / `Stars` / `New`; card per repo: name, description, language, topics, ★ total, **★ +Δ in window** (sparkline when snapshots exist), license, last push, link |
 | **Papers** | Same windows and topic chips; sort `Hot` (default) / `Cited` / `New`; card: title, authors, venue/source badge (`preprint` vs `peer-reviewed`), date, abstract (collapsed), signals (HF upvotes, citations, citation velocity), links (abs/pdf/code repo when known) |
 | **Topics** | CRUD of user topics (see §3) |
-| **Sources** | Enable/disable sources, GitHub token status, rate-limit state, last refresh, errors (admin) |
+| **Sources** | Last refresh, last error and state per source (admin). As built: a read-only panel on `/repo-papers`, fetched only when opened; enabling/disabling a source and the GitHub token status still live in the configuration file (`repopapers.sources`, token file), and no UI changes them yet |
 | **Why this rank?** | Drawer on each item showing the score breakdown — ranking is transparent and tunable |
 
 User state per item: *saved*, *hidden*, *read* (stored per user in SQLite).
