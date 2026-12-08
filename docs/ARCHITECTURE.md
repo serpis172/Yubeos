@@ -54,7 +54,7 @@ Yubeos is a web control plane for a single Linux home server. Operators manage h
     cred.db   OpenZFS   smartctl   Samba/NFS   Docker   systemd (transient units)
 ```
 
-Network egress (yubeosd only): GitHub Search and arXiv (Repo-Papers) and the configured add-on catalogue over HTTPS. Semantic Scholar, Hugging Face and OpenAlex are **not implemented**, and `repopapers.sources` is validated but not applied: the source list is fixed.
+Network egress (yubeosd only): GitHub Search, arXiv and Hugging Face Daily Papers (Repo-Papers), the configured add-on catalogue and the app-store icons (fetched once and cached) over HTTPS. Semantic Scholar and OpenAlex are **not implemented**, and `repopapers.sources` is validated but not applied: the source list is fixed.
 
 ## 4. Components
 

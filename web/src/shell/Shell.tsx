@@ -108,8 +108,8 @@ export function Shell() {
         {info.data ? (
           <>
             <span className={styles.meta}>{t("shell.host")} <b>{info.data.hostname}</b></span>
-            <span className={styles.meta}>{t("shell.uptime")} <b>{formatUptime(info.data.uptimeSeconds ?? 0)}</b></span>
-            <span className={styles.meta}>v{info.data.version}</span>
+            <span className={`${styles.meta} ${styles.hideSm}`}>{t("shell.uptime")} <b>{formatUptime(info.data.uptimeSeconds ?? 0)}</b></span>
+            <span className={`${styles.meta} ${styles.hideSm}`}>v{info.data.version}</span>
             {info.data.demoMode && <span className={styles.demo}>DEMO</span>}
           </>
         ) : err ? (

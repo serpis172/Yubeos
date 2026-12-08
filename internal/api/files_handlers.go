@@ -21,6 +21,8 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/files/list", s.require(RoleUser, s.filesList, scopeFiles()))
 	mux.Handle("GET /api/v1/files/stat", s.require(RoleUser, s.filesStat, scopeFiles()))
 	mux.Handle("GET /api/v1/files/download", s.require(RoleUser, s.filesDownload, scopeFiles()))
+	mux.Handle("GET /api/v1/files/content", s.require(RoleUser, s.filesContent, scopeFiles()))
+	mux.Handle("PUT /api/v1/files/content", s.require(RoleUser, s.filesSave, scopeFiles()))
 	mux.Handle("POST /api/v1/files/archive", s.require(RoleUser, s.filesArchive, scopeFiles()))
 	mux.Handle("PUT /api/v1/files/upload", s.require(RoleUser, s.filesUpload, scopeFiles()))
 	mux.Handle("POST /api/v1/files/mkdir", s.require(RoleUser, s.filesMkdir, scopeFiles()))
@@ -50,6 +52,9 @@ func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err err
 		problem.NotFound(w, r)
 	case errors.Is(err, files.ErrExists):
 		problem.Write(w, r, http.StatusConflict, "conflict", "Already exists", "choose another name or ask to overwrite")
+	case errors.Is(err, files.ErrStale):
+		problem.Write(w, r, http.StatusConflict, "stale", "The file changed since you opened it",
+			"reload it and apply your change again")
 	case errors.Is(err, files.ErrInvalidPath), errors.Is(err, files.ErrTooLarge):
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid path or name", err.Error())
 	case errors.Is(err, files.ErrAccessDenied):
@@ -227,6 +232,48 @@ func (s *Server) filesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// filesContent returns one file for the viewer: text when it is text, and the metadata the UI needs otherwise.
+func (s *Server) filesContent(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	tf, err := svc.ReadText(filesAccess(r), q.Get("root"), q.Get("path"))
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, tf)
+}
+
+// filesSave writes the editor's content back with the ETag it was opened with, so a second tab cannot silently
+// overwrite the first one's change.
+func (s *Server) filesSave(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, files.MaxEditBytes+64<<10)
+	var req struct {
+		Root    string `json:"root"`
+		Path    string `json:"path"`
+		Content string `json:"content"`
+		ETag    string `json:"etag"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	tf, err := svc.WriteText(filesAccess(r), req.Root, req.Path, req.Content, req.ETag)
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	s.opts.Log.Info("file saved", "reqId", RequestID(r.Context()), "root", req.Root, "path", req.Path, "bytes", len(req.Content))
+	writeJSON(w, http.StatusOK, tf)
 }
 
 // contentDisposition builds an RFC 6266 header: ASCII fallback plus filename* for everything else.

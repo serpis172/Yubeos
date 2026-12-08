@@ -128,7 +128,7 @@ manifest by hand.
 - **Permissions.** `privileged`, `network_mode: host`, a `docker.sock` mount, `devices:` entries and `/dev/...` bind
   mounts are declared in the generated manifest, so the admin approval dialog (`422` → confirm → retry) names exactly
   what the app gets. Host `pid`/`ipc` namespaces, `/run`, `/` and other system binds are still refused: those apps
-  appear in the store with the reason instead of disappearing (11 of 183 today, e.g. Glances, Netdata, Roon Server).
+  appear in the store with the reason instead of disappearing (9 of 183 today, e.g. Glances, Netdata, Roon Server).
   Two narrow allowances make ordinary apps work: a **read-only** mount of `/etc/localtime`, `/etc/timezone`,
   `/etc/resolv.conf` or `/etc/hosts` (the conversion forces `:ro`), and a bind mount of a device file the manifest
   declares (`/dev/dri`, `/dev/net/tun`, `/dev/kvm`, …).
@@ -146,6 +146,21 @@ manifest by hand.
   ports, mounts, permissions, screenshots, website) and a log viewer for installed add-ons. Icons and categories are
   also written as container labels (`dev.yubeos.icon`, `dev.yubeos.description`, `dev.yubeos.categories`) so the
   installed list shows them.
+- **Icons without the CDN.** The catalogue names its icons on `cdn.jsdelivr.net`. `GET /addons/store/icon/{id}` fetches
+  one on first use, stores it under the state directory (`store-icons/<id>.<ext>`, ≤ 512 KiB) and serves it from
+  Yubeos afterwards, so the grid renders on a NAS without internet access and opening `/addons` no longer contacts a
+  public CDN for every card. SVG is served with `Content-Security-Policy: sandbox` and `X-Content-Type-Options:
+  nosniff`: a remote icon opened directly can never run script on Yubeos' origin. Screenshots in the detail dialog
+  still point at the CDN.
+- **Updates.** A store card (and the installed row) shows `updateAvailable` when the version the store publishes is
+  different from the installed one, with an **Update** button that runs the existing `compose.lifecycle` update. The
+  comparison is an inequality on the normalised version string, not semver: CasaOS versions are free-form.
+- **Custom compose apps (2026-12-08).** `POST /addons/import` (administrator, step-up) takes `{id?, name?, compose,
+  acceptPermissions}` and runs the pasted document through exactly the same path: `addons.CustomApp` validates the
+  YAML and the services, `ValidateApp` builds the manifest, converts the compose file and applies `CheckCompose`, then
+  `InstallStore` writes the package. Host `pid`/`ipc` namespaces, system binds and undeclared devices are refused with
+  the reason (`422`), an id that is already installed is a `409`, and the body is bounded to 300 KiB. The page has an
+  "Install from compose" dialog with the id, the name, the document and an explicit permission checkbox.
 - **Not done.** No store refresh over HTTP (the embedded copy is what ships), no signature on the store, no
   image-digest pinning, and the conversion has never run against a live Docker daemon (TD-038): the generated
   packages are validated by tests (`TestBuiltinStore` converts all 183 apps and runs `CheckCompose` on each).

@@ -24,6 +24,8 @@ type SourceStatus struct {
 type Sources interface {
 	Repos(ctx context.Context, topics []Topic) ([]Repo, error)
 	Papers(ctx context.Context, topics []Topic) ([]Paper, error)
+	// Attention is the Hugging Face Daily Papers signal; it enriches Papers and never replaces it.
+	Attention(ctx context.Context) ([]HFSignal, error)
 	Status() []SourceStatus
 }
 
@@ -335,6 +337,15 @@ func (Demo) Papers(context.Context, []Topic) ([]Paper, error) {
 			Published: now.Add(-40 * 24 * time.Hour), HFUpvotes: 40, Comments: 2, Citations: 22, CitationVelocity: 1.7,
 			URL: "https://arxiv.org/abs/2601.00003", Abstract: "Peer-reviewed scheduling for mixed HDD/SSD pools.",
 			GitHubStars: 340, CodeURL: "https://github.com/acme/zfs-tools"},
+	}, nil
+}
+
+// Attention returns the same signals the demo papers already carry, so the merge is exercised without network access.
+func (Demo) Attention(context.Context) ([]HFSignal, error) {
+	return []HFSignal{
+		{ArxivID: "2601.00001", Upvotes: 210, Comments: 18, URL: "https://arxiv.org/abs/2601.00001"},
+		{ArxivID: "2601.00009", Title: "Daily-paper entry without an arXiv match", Upvotes: 33, Comments: 4,
+			URL: "https://arxiv.org/abs/2601.00009"},
 	}, nil
 }
 

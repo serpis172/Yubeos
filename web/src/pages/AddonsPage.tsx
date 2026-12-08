@@ -4,7 +4,7 @@ import { useAddons } from "../addons/useAddons";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { getLang, useT, type Key } from "../i18n";
 import { Icon } from "../shell/Icon";
-import { ApiError, addonAction, getAddonCatalog, getAddonLogs, getAddonStore, removeAddon, type AddonStoreApp } from "../lib/api";
+import { ApiError, addonAction, getAddonCatalog, getAddonLogs, getAddonStore, importAddon, removeAddon, type AddonStoreApp } from "../lib/api";
 import styles from "./Page.module.css";
 
 /** Lists installed add-ons, browses the CasaOS app store and shows container logs.
@@ -39,6 +39,7 @@ function AddonsPageInner() {
   const [category, setCategory] = useState("");
   const [selected, setSelected] = useState<AddonStoreApp | null>(null);
   const [logsFor, setLogsFor] = useState<{ id: string; name: string } | null>(null);
+  const [compose, setCompose] = useState({ open: false, name: "", id: "", body: "", accept: false, error: "", busy: false });
   const logs = useQuery({
     queryKey: ["addon-logs", logsFor?.id ?? ""],
     queryFn: ({ signal }) => getAddonLogs(logsFor?.id ?? "", 200, signal),
@@ -48,13 +49,13 @@ function AddonsPageInner() {
   useEffect(() => { document.title = `${t("addons.title")} · Yubeos`; }, [t]);
 
   useEffect(() => {
-    if (!selected && !logsFor) return;
+    if (!selected && !logsFor && !compose.open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setSelected(null); setLogsFor(null); }
+      if (e.key === "Escape") { setSelected(null); setLogsFor(null); setCompose((c) => ({ ...c, open: false })); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selected, logsFor]);
+  }, [selected, logsFor, compose.open]);
 
   const items = q.data?.items ?? [];
   const run = async (id: string, fn: () => Promise<unknown>) => {
@@ -86,6 +87,8 @@ function AddonsPageInner() {
     () => Array.from(new Set(storeItems.map((a) => a.category ?? "").filter(Boolean))).sort((a, b) => a.localeCompare(b)),
     [storeItems],
   );
+  // The installed list gets its update badge from the store entry, not from the add-on itself.
+  const storeByID = useMemo(() => new Map(storeItems.map((s) => [s.id, s])), [storeItems]);
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return storeItems.filter((a) => {
@@ -95,10 +98,29 @@ function AddonsPageInner() {
     });
   }, [storeItems, category, search]);
 
+  // A pasted compose file is installed through the same audit as a store app: a 422 that names permissions is
+  // confirmed with the consent checkbox instead of a popup, so the admin can see what is being granted.
+  const submitCompose = async () => {
+    setCompose((c) => ({ ...c, busy: true, error: "" }));
+    try {
+      await stepUp(() => importAddon({ id: compose.id, name: compose.name, compose: compose.body, acceptPermissions: compose.accept }));
+      setCompose({ open: false, name: "", id: "", body: "", accept: false, error: "", busy: false });
+      await qc.invalidateQueries();
+    } catch (e) {
+      setCompose((c) => ({ ...c, busy: false, error: e instanceof ApiError ? e.message : t("addons.importFailed") }));
+    }
+  };
+
   return (
     <section className={styles.page}>
-      <h1>{t("addons.title")}</h1>
-      <p className={styles.hint}>{t("addons.intro")}</p>
+      <header className={styles.pageHead}>
+        <div>
+          <h1>{t("addons.title")}</h1>
+          <p className={styles.hint}>{t("addons.intro")}</p>
+        </div>
+        <span className={styles.spacer} />
+        <button className={styles.secondary} onClick={() => setCompose((c) => ({ ...c, open: true }))}>{t("addons.import")}</button>
+      </header>
       {error && <p className={styles.error} role="alert">{error}</p>}
 
       {q.isPending && <div className={styles.card} aria-busy="true">{t("addons.loading")}</div>}
@@ -120,6 +142,9 @@ function AddonsPageInner() {
             <span className={`${styles.pill} ${a.state === "running" ? styles.ok : styles.warn}`}>
               {t(`addons.state.${a.state}` as Key)}
             </span>
+            {storeByID.get(a.id)?.updateAvailable && (
+              <span className={`${styles.pill} ${styles.info}`}>{t("addons.updateAvailable")}</span>
+            )}
             {a.url ? (
               <a className={styles.button} href={a.url} target="_blank" rel="noopener noreferrer">{t("addons.open")}</a>
             ) : a.embed !== "none" ? (
@@ -128,6 +153,11 @@ function AddonsPageInner() {
             {a.state === "running"
               ? <button className={styles.secondary} disabled={busy === a.id} onClick={() => act(a.id, "stop")}>{t("addons.stop")}</button>
               : <button className={styles.secondary} disabled={busy === a.id} onClick={() => act(a.id, "start")}>{t("addons.start")}</button>}
+            {storeByID.get(a.id)?.updateAvailable && (
+              <button className={styles.secondary} disabled={busy === a.id} onClick={() => act(a.id, "update")}>
+                {t("addons.update")}
+              </button>
+            )}
             <button className={styles.secondary} onClick={() => setLogsFor({ id: a.id, name: a.name })}>{t("addons.logs")}</button>
             <label className={styles.muted}>
               <input type="checkbox" checked={!!deleteData[a.id]} onChange={(e) => setDeleteData((d) => ({ ...d, [a.id]: e.target.checked }))} />
@@ -192,6 +222,7 @@ function AddonsPageInner() {
                   <p className={styles.tagline}>{pick(a.tagline)}</p>
                   <span className={styles.chips}>
                     {a.installed && <span className={`${styles.pill} ${styles.ok}`}>{t("addons.storeInstalled")}</span>}
+                    {a.updateAvailable && <span className={`${styles.pill} ${styles.info}`}>{t("addons.updateAvailable")}</span>}
                     {a.permissions?.map((p) => <span key={p} className={`${styles.pill} ${styles.warn}`}>{p}</span>)}
                   </span>
                 </button>
@@ -289,7 +320,14 @@ function AddonsPageInner() {
 
             <div className={styles.row}>
               {selected.installed ? (
-                <span className={`${styles.pill} ${styles.ok}`}>{t("addons.storeInstalled")}</span>
+                <>
+                  <span className={`${styles.pill} ${styles.ok}`}>{t("addons.storeInstalled")}</span>
+                  {selected.updateAvailable && (
+                    <button className={styles.button} disabled={busy === selected.id} onClick={() => act(selected.id, "update")}>
+                      {t("addons.update")}
+                    </button>
+                  )}
+                </>
               ) : (
                 <button
                   className={styles.button}
@@ -303,6 +341,49 @@ function AddonsPageInner() {
                 <a className={styles.secondary} href={selected.website} target="_blank" rel="noopener noreferrer">{t("addons.storeWebsite")}</a>
               )}
               <button className={styles.secondary} onClick={() => setSelected(null)}>{t("addons.storeClose")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {compose.open && (
+        <div className={styles.modalBackdrop} role="presentation">
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-label={t("addons.importTitle")}>
+            <div className={styles.storeTitle}>
+              <strong>{t("addons.importTitle")}</strong>
+              <span className={styles.muted}>{t("addons.importHint")}</span>
+            </div>
+            <div className={styles.row}>
+              <label className={styles.field}>
+                <span>{t("addons.importName")}</span>
+                <input value={compose.name} onChange={(e) => setCompose((c) => ({ ...c, name: e.target.value }))} />
+              </label>
+              <label className={styles.field}>
+                <span>{t("addons.importId")}</span>
+                <input value={compose.id} onChange={(e) => setCompose((c) => ({ ...c, id: e.target.value }))} />
+              </label>
+            </div>
+            <label className={styles.field} style={{ maxWidth: "none" }}>
+              <span>{t("addons.importCompose")}</span>
+              <textarea
+                rows={12}
+                spellCheck={false}
+                value={compose.body}
+                placeholder={"services:\n  web:\n    image: nginx:1.27\n    ports:\n      - target: 80\n        published: \"8080\"\n"}
+                onChange={(e) => setCompose((c) => ({ ...c, body: e.target.value }))}
+                style={{ fontFamily: "var(--y-font-mono)", fontSize: 12.5 }}
+              />
+            </label>
+            <label className={styles.muted}>
+              <input type="checkbox" checked={compose.accept} onChange={(e) => setCompose((c) => ({ ...c, accept: e.target.checked }))} />
+              {" "}{t("addons.importAccept")}
+            </label>
+            {compose.error && <p className={styles.error} role="alert">{compose.error}</p>}
+            <div className={styles.row}>
+              <button className={styles.button} disabled={compose.busy || !compose.body.trim()} onClick={() => void submitCompose()}>
+                {compose.busy ? t("addons.installing") : t("addons.importSubmit")}
+              </button>
+              <button className={styles.secondary} onClick={() => setCompose((c) => ({ ...c, open: false }))}>{t("addons.importCancel")}</button>
             </div>
           </div>
         </div>

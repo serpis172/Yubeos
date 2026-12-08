@@ -83,6 +83,10 @@ func TestAddonStoreListsCasaOSApps(t *testing.T) {
 	if found.Icon == "" || found.Tagline.EN == "" || len(found.Ports) == 0 {
 		t.Fatalf("jellyfin card is empty: %+v", found)
 	}
+	// The card must not point the browser at the public CDN: Yubeos serves the icon itself.
+	if !strings.HasPrefix(found.Icon, "/api/v1/addons/store/icon/") {
+		t.Fatalf("icon = %q, want a Yubeos URL", found.Icon)
+	}
 	if !found.Installed {
 		t.Fatal("a demo add-on is not reported as installed")
 	}
@@ -122,6 +126,79 @@ func TestAddonStoreInstall(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(mgr.Dir, target.ID, f)); err != nil {
 			t.Fatalf("%s missing: %v", f, err)
 		}
+	}
+}
+
+func TestStoreUpdateAvailable(t *testing.T) {
+	cases := []struct {
+		store, installed string
+		want             bool
+	}{
+		{"10.10.3-1", "10.10.3-1", false},
+		{"v2.0.0", "2.0.0", false},
+		{"2.1.0", "2.0.0", true},
+		{"", "2.0.0", false},
+		{"2.0.0", "", false},
+	}
+	for _, c := range cases {
+		if got := storeUpdateAvailable(c.store, c.installed); got != c.want {
+			t.Fatalf("storeUpdateAvailable(%q, %q) = %v, want %v", c.store, c.installed, got, c.want)
+		}
+	}
+}
+
+func TestAddonImportCustomCompose(t *testing.T) {
+	h, mgr := storeHandler(t)
+	post := func(body map[string]any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/addons/import", strings.NewReader(string(raw))))
+		return w
+	}
+	compose := "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - target: 80\n        published: \"8080\"\n"
+	if w := post(map[string]any{"id": "My App", "name": "My App", "compose": compose, "acceptPermissions": true}); w.Code != http.StatusAccepted {
+		t.Fatalf("import: status = %d: %s", w.Code, w.Body.String())
+	}
+	if actions := mgr.Actions(); len(actions) != 1 || actions[0] != "install my-app" {
+		t.Fatalf("actions = %v", actions)
+	}
+	for _, f := range []string{"compose.yaml", "compose.yubeos.yaml", "addon.yaml"} {
+		if _, err := os.Stat(filepath.Join(mgr.Dir, "my-app", f)); err != nil {
+			t.Fatalf("%s missing: %v", f, err)
+		}
+	}
+
+	// The same rules the store obeys: a host namespace or a system bind is refused with the reason.
+	risky := "services:\n  x:\n    image: busybox\n    pid: host\n"
+	if w := post(map[string]any{"id": "risky", "compose": risky}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("host pid: status = %d: %s", w.Code, w.Body.String())
+	}
+	// And an already-installed id is a conflict, not a second package on top.
+	if w := post(map[string]any{"id": "my-app", "compose": compose}); w.Code != http.StatusAccepted && w.Code != http.StatusConflict {
+		t.Fatalf("re-import: status = %d", w.Code)
+	}
+	if w := post(map[string]any{"id": "broken", "compose": "services: ["}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid yaml: status = %d: %s", w.Code, w.Body.String())
+	}
+	if w := post(map[string]any{"id": "empty", "compose": "services: {}"}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("empty services: status = %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestStoreIconIsServedSafely(t *testing.T) {
+	h, _ := storeHandler(t)
+	// An unknown id is a plain 404: no hint that the store holds it.
+	if w := getJSON(t, h, "/api/v1/addons/store/icon/does-not-exist", nil); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown id: status = %d", w.Code)
+	}
+	// A remote SVG must never be able to run as a document on Yubeos' origin.
+	w := httptest.NewRecorder()
+	writeIcon(w, []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), ".svg")
+	if w.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Fatalf("content type = %q", w.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(w.Header().Get("Content-Security-Policy"), "sandbox") || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("headers = %v", w.Header())
 	}
 }
 

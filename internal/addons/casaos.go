@@ -696,17 +696,7 @@ func Prepare(apps []StoreApp, base string) ([]StoreApp, []StoreError) {
 			errs = append(errs, StoreError{ID: a.ID, Name: a.displayName(), Reason: storeReason(err)})
 			continue
 		}
-		m, err := a.Manifest(base)
-		if err != nil {
-			errs = append(errs, StoreError{ID: a.ID, Name: a.displayName(), Reason: storeReason(err)})
-			continue
-		}
-		compose, err := a.ComposeFor(base)
-		if err != nil {
-			errs = append(errs, StoreError{ID: a.ID, Name: a.displayName(), Reason: storeReason(err)})
-			continue
-		}
-		if err := CheckCompose(m, compose); err != nil {
+		if err := ValidateApp(a, base); err != nil {
 			errs = append(errs, StoreError{ID: a.ID, Name: a.displayName(), Reason: storeReason(err)})
 			continue
 		}

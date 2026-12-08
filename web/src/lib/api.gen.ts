@@ -2035,6 +2035,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One file for the viewer (text, or its metadata when it is binary)
+         * @description At most 4 MiB. A binary file answers with `binary: true` and no content, so the UI offers a download
+         *     instead of a broken editor; a larger text file is `truncated` and must not be saved back blindly.
+         */
+        get: operations["getFileContent"];
+        /**
+         * Save the editor's content back (atomic, ETag-checked)
+         * @description The file is replaced through a temporary file and a rename, so a crash never leaves half a note. When the
+         *     request carries the `etag` it was opened with and the file changed in the meantime, the save is refused with
+         *     `409 stale` instead of losing the other edit; an empty `etag` is an explicit overwrite.
+         */
+        put: operations["saveFileContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/files/archive": {
         parameters: {
             query?: never;
@@ -3207,6 +3234,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/addons/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install an add-on from a pasted compose file (admin)
+         * @description The same conversion, permission discovery and compose audit the store apps go through: host namespaces,
+         *     system binds and undeclared devices are refused with the reason rather than installed.
+         */
+        post: operations["importAddonCompose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/addons/store/icon/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Icon of a store app, served and cached by Yubeos
+         * @description The CasaOS catalogue names icons on a public CDN. Yubeos fetches one on first use, keeps it under the state
+         *     directory and serves it from its own origin afterwards, so the store renders without internet access. SVG is
+         *     served with `Content-Security-Policy: sandbox` and `nosniff`: opening the URL directly can never run script
+         *     on the Yubeos origin.
+         */
+        get: operations["getAddonStoreIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/addons/{id}/logs": {
         parameters: {
             query?: never;
@@ -4019,6 +4090,36 @@ export interface components {
             modifiedAt: string;
             mime?: string;
         };
+        FileContent: {
+            path: string;
+            name: string;
+            content: string;
+            /** Format: int64 */
+            size: number;
+            mime: string;
+            /** @description Version token (size and modification time); send it back on save. */
+            etag: string;
+            binary: boolean;
+            truncated: boolean;
+            /** @description The caller may write here and the root is not read-only. */
+            writable: boolean;
+            /** Format: date-time */
+            modifiedAt: string;
+        };
+        FileSave: {
+            root: string;
+            path: string;
+            content: string;
+            /** @description The etag the file was opened with; empty overwrites on purpose. */
+            etag?: string;
+        };
+        AddonImport: {
+            /** @description Derived from the name when omitted. */
+            id?: string;
+            name?: string;
+            compose: string;
+            acceptPermissions?: boolean;
+        };
         FileList: {
             root: components["schemas"]["FileRoot"];
             path: string;
@@ -4251,6 +4352,8 @@ export interface components {
             website?: string;
             repo?: string;
             index?: string;
+            /** @description The store publishes a different version than the one installed. */
+            updateAvailable?: boolean;
             ports?: components["schemas"]["AddonStorePort"][];
             volumes?: string[];
             permissions?: string[];
@@ -4694,6 +4797,62 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getFileContent: {
+        parameters: {
+            query: {
+                root: string;
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileContent"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+        };
+    };
+    saveFileContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileSave"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileContent"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     archiveFiles: {
@@ -5882,6 +6041,61 @@ export interface operations {
             403: components["responses"]["Forbidden"];
         };
     };
+    importAddonCompose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddonImport"];
+            };
+        };
+        responses: {
+            /** @description Accepted; the package was written and the helper was asked to start it */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonManifest"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    getAddonStoreIcon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": string;
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+        };
+    };
     getAddonLogs: {
         parameters: {
             query?: {
@@ -5906,6 +6120,10 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
     getAddonManifest: {

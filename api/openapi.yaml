@@ -1371,6 +1371,74 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /files/content:
+    get:
+      operationId: getFileContent
+      tags:
+      - files
+      summary: One file for the viewer (text, or its metadata when it is binary)
+      parameters:
+      - name: root
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileContent'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      description: |
+        At most 4 MiB. A binary file answers with `binary: true` and no content, so the UI offers a download
+        instead of a broken editor; a larger text file is `truncated` and must not be saved back blindly.
+    put:
+      operationId: saveFileContent
+      tags:
+      - files
+      summary: Save the editor's content back (atomic, ETag-checked)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FileSave'
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileContent'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+      description: |
+        The file is replaced through a temporary file and a rename, so a crash never leaves half a note. When the
+        request carries the `etag` it was opened with and the file changed in the meantime, the save is refused with
+        `409 stale` instead of losing the other edit; an empty `etag` is an explicit overwrite.
+
   /files/archive:
     post:
       operationId: archiveFiles
@@ -2967,6 +3035,75 @@ paths:
           $ref: '#/components/responses/Problem'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /addons/import:
+    post:
+      operationId: importAddonCompose
+      tags:
+      - addons
+      summary: Install an add-on from a pasted compose file (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddonImport'
+      responses:
+        '202':
+          description: Accepted; the package was written and the helper was asked to start it
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddonManifest'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+      description: |
+        The same conversion, permission discovery and compose audit the store apps go through: host namespaces,
+        system binds and undeclared devices are refused with the reason rather than installed.
+
+  /addons/store/icon/{id}:
+    get:
+      operationId: getAddonStoreIcon
+      tags:
+      - addons
+      summary: Icon of a store app, served and cached by Yubeos
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The image bytes
+          content:
+            image/svg+xml:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+      description: |
+        The CasaOS catalogue names icons on a public CDN. Yubeos fetches one on first use, keeps it under the state
+        directory and serves it from its own origin afterwards, so the store renders without internet access. SVG is
+        served with `Content-Security-Policy: sandbox` and `nosniff`: opening the URL directly can never run script
+        on the Yubeos origin.
 
   /addons/{id}/logs:
     get:
@@ -4995,6 +5132,74 @@ components:
           format: date-time
         mime:
           type: string
+    FileContent:
+      type: object
+      required:
+      - path
+      - name
+      - content
+      - size
+      - mime
+      - etag
+      - binary
+      - truncated
+      - writable
+      - modifiedAt
+      properties:
+        path:
+          type: string
+        name:
+          type: string
+        content:
+          type: string
+        size:
+          type: integer
+          format: int64
+        mime:
+          type: string
+        etag:
+          type: string
+          description: Version token (size and modification time); send it back on save.
+        binary:
+          type: boolean
+        truncated:
+          type: boolean
+        writable:
+          type: boolean
+          description: The caller may write here and the root is not read-only.
+        modifiedAt:
+          type: string
+          format: date-time
+    FileSave:
+      type: object
+      required:
+      - root
+      - path
+      - content
+      properties:
+        root:
+          type: string
+        path:
+          type: string
+        content:
+          type: string
+        etag:
+          type: string
+          description: The etag the file was opened with; empty overwrites on purpose.
+    AddonImport:
+      type: object
+      required:
+      - compose
+      properties:
+        id:
+          type: string
+          description: Derived from the name when omitted.
+        name:
+          type: string
+        compose:
+          type: string
+        acceptPermissions:
+          type: boolean
     FileList:
       type: object
       required:
@@ -5552,6 +5757,9 @@ components:
           type: string
         index:
           type: string
+        updateAvailable:
+          type: boolean
+          description: The store publishes a different version than the one installed.
         ports:
           type: array
           items:

@@ -129,6 +129,8 @@ Long-running work is registered in `internal/jobs` and visible through `GET /job
 | GET | `/files/list?root=&path=&limit=&after=&sort=` | `{entries, next}`; `next` is the `after` value for the next page |
 | GET | `/files/stat?root=&path=` | single entry |
 | GET | `/files/download?root=&path=` | `Range` supported; always `attachment` |
+| GET | `/files/content?root=&path=` | one file for the viewer (text, 4 MiB cap, `binary`/`truncated`/`writable` flags) |
+| PUT | `/files/content` | atomic save with the `etag` it was opened with (`409 stale` when the file changed) |
 | POST | `/files/archive` | `{root, paths[]}` → streamed ZIP (files and directories) |
 | PUT | `/files/upload?root=&path=&name=&overwrite=1` | raw streaming body |
 | POST | `/files/mkdir` · `/files/rename` · DELETE `/files?root=&path=&recursive=` | mutations |
@@ -176,6 +178,8 @@ Items are private to the account; another account's id answers `404`.
 | GET | `/addons/catalog` | catalogue entries with `installed`/`state` and per-catalogue errors; no `q`/`category` filtering yet |
 | GET | `/addons/store` | the embedded CasaOS app store: every app converted into an add-on, with installed state, ports, mounts, permissions and the apps that cannot be installed (`errors[]`) |
 | GET | `/addons/{id}/logs?lines=1..500` | administrator: last container log lines through `compose.logs` (404 no such add-on, 502 Docker refused, 503 no source) |
+| POST | `/addons/import` | administrator + step-up: install an add-on from a pasted compose file (same audit as the store) |
+| GET | `/addons/store/icon/{id}` | icon of a store app, fetched once and cached by Yubeos instead of the public CDN |
 | GET | `/addons/{id}/manifest` | validated manifest (used for the permission preview) |
 | POST | `/addons/{id}/action` | `{action: install|start|stop|restart|update|rollback, values, acceptPermissions}`; runs synchronously, `202` on success |
 | DELETE | `/addons/{id}?deleteData=1` | step-up; `deleteData=1` also removes volumes |

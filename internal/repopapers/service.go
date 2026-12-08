@@ -61,6 +61,10 @@ func (s *Service) Refresh(ctx context.Context) error {
 	if perr != nil && firstErr == nil {
 		firstErr = perr
 	}
+	// Hugging Face enriches the list; a failure there is reported by Status() and never emptied the papers.
+	if att, aerr := s.Src.Attention(ctx); aerr == nil {
+		papers = MergeAttention(papers, att)
+	}
 	if perr == nil {
 		data, _ := json.Marshal(papers)
 		if err := s.Store.PutCache(ctx, "papers", data, now); err != nil {

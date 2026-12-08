@@ -20,3 +20,6 @@ coverage/
 .DS_Store
 Thumbs.db
 tsconfig.tsbuildinfo
+
+# local verification screenshots
+artifacts/

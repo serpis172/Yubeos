@@ -299,6 +299,16 @@ export const makeDirectory = (root: string, path: string, name: string) =>
 export const renameEntry = (root: string, path: string, name: string) =>
   api<FileEntry>("/files/rename", { ...json({ root, path, name }) });
 
+export type FileContent = components["schemas"]["FileContent"];
+
+/** One file for the viewer: text when it is text, plus the metadata the UI needs to decide what to show. */
+export const getFileContent = (root: string, path: string, signal?: AbortSignal) =>
+  api<FileContent>(`/files/content?${new URLSearchParams({ root, path }).toString()}`, { signal });
+
+/** `etag` is the version the editor opened: the server answers 409 stale instead of losing another edit. */
+export const saveFileContent = (input: { root: string; path: string; content: string; etag?: string }) =>
+  api<FileContent>("/files/content", { ...json(input), method: "PUT" });
+
 export const deleteEntry = (root: string, path: string, recursive = false) =>
   api<void>(`/files?${new URLSearchParams({ root, path, ...(recursive ? { recursive: "1" } : {}) }).toString()}`, { method: "DELETE" });
 
@@ -377,6 +387,9 @@ export const getAddonManifest = (id: string, signal?: AbortSignal) =>
   api<AddonManifest>(`/addons/${encodeURIComponent(id)}/manifest`, { signal });
 export const addonAction = (id: string, action: string, values: Record<string, string> = {}, acceptPermissions = false) =>
   api<unknown>(`/addons/${encodeURIComponent(id)}/action`, json({ action, values, acceptPermissions }));
+/** Installs an add-on from a pasted compose file through the same audit the store apps go through. */
+export const importAddon = (input: { id?: string; name?: string; compose: string; acceptPermissions?: boolean }) =>
+  api<AddonManifest>("/addons/import", json(input));
 export const removeAddon = (id: string, deleteData = false) =>
   api<void>(`/addons/${encodeURIComponent(id)}${deleteData ? "?deleteData=1" : ""}`, { method: "DELETE" });
 
