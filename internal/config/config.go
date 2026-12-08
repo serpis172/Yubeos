@@ -563,9 +563,6 @@ func (c Config) Warnings() []string {
 	if c.Auth.BreachCheck {
 		w = append(w, "auth.breachCheck is not used yet (the breached-password check is planned)")
 	}
-	if c.Terminal.RecordSessions {
-		w = append(w, "terminal.recordSessions is not used yet (session recording is not implemented)")
-	}
 	for _, p := range c.Server.TrustedProxies {
 		if _, n, err := net.ParseCIDR(p); err == nil {
 			if ones, bits := n.Mask.Size(); (bits == 32 && ones < 16) || (bits == 128 && ones < 48) {

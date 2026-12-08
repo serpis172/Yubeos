@@ -100,6 +100,9 @@ func run(args []string) int {
 	ptySvc := privd.NewPTY(log) // pty.spawn/resize/kill: shells on real PTYs (docs/modules/terminal.md)
 	ptySvc.Register(srv)
 	defer ptySvc.CloseAll()
+	fsWorker := privd.NewFSWorker(log, "") // fsworker.spawn: per-user file workers (ADR-0015, stage 2)
+	fsWorker.Register(srv)
+	defer fsWorker.CloseAll()
 
 	if err := os.MkdirAll(dirOf(*socket), 0o750); err != nil {
 		log.Error("socket dir", "err", err)

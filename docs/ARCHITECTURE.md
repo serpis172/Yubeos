@@ -229,7 +229,7 @@ At start-up `yubeosd` records versions of OpenZFS, smartmontools, Samba, Docker,
 |---|---|---|
 | Two processes (daemon + helper) | IPC layer, more packaging | Never — security foundation |
 | SQLite only | Single writer, no HA | Multi-node or > 10 k writes/s |
-| File operations run as the daemon account ([files](modules/files.md)) | No per-user kernel isolation; `files.roots` is the boundary. Roots are filtered per caller by Linux group (Item 7 stage 1), but inside a root the daemon's permissions apply | Credential-based spawner (`cmd/yubeos-fsworker`, Item 7 stage 2) and the two-user acceptance test |
+| File operations run as the daemon account ([files](modules/files.md)) | No per-user kernel isolation; `files.roots` is the boundary. Roots are filtered per caller by Linux group (Item 7 stage 1), but inside a root the daemon's permissions apply | Wiring `/files/*` onto the delivered `cmd/yubeos-fsworker` (Item 7 stage 2) and the two-user acceptance test |
 | `nvidia-smi` streaming instead of NVML | CSV parsing, extra process | Need MIG details / sub-second sampling |
 | Compose CLI via helper instead of Docker SDK | Less typed control | Per-container streaming stats at scale |
 | Layer on stock Ubuntu, no own ISO | Less control of base image | Demand for appliance install → `live-build` ISO (post-1.0) |

@@ -300,7 +300,8 @@
         },
         "recordSessions": {
           "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "Write every terminal session to an asciicast v2 file under <state-dir>/recordings (0600). The transcript includes keystrokes."
         },
         "requireStepUpWhenRemote": {
           "type": "boolean",

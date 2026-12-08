@@ -194,7 +194,9 @@ func run(args []string, environ []string) int {
 	// Terminal sessions: shells come from the root helper (pty.spawn) in production, from this process in --demo.
 	termCfg := terminal.Config{MaxPerUser: cfg.Terminal.MaxSessionsPerUser,
 		DetachedTTL: time.Duration(cfg.Terminal.DetachedTTLMinutes) * time.Minute,
-		IdleTimeout: time.Duration(cfg.Terminal.IdleTimeoutMinutes) * time.Minute}
+		IdleTimeout: time.Duration(cfg.Terminal.IdleTimeoutMinutes) * time.Minute,
+		Record:      cfg.Terminal.RecordSessions,
+		RecordDir:   filepath.Join(state, "recordings")}
 	var termSvc *terminal.Manager
 	if *demo {
 		termSvc = terminal.New(terminal.LocalSpawner{Shell: cfg.Terminal.Shell}, log, termCfg)

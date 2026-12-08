@@ -1,6 +1,6 @@
 # ADR-0015: Per-session file workers running as the user (pending spike S-2)
 
-**Status:** Proposed · **Date:** 2026-11-11
+**Status:** Accepted — stage 1 shipped 2026-12-04, stage 2 worker delivered 2026-12-08 (not yet wired into `/files/*`) · **Date:** 2026-11-11
 
 ## Context
 File operations must obey real Linux permissions. Go cannot safely change credentials per request.
@@ -26,3 +26,9 @@ So the decision is a staged one (option C in the Item 7 discussion):
 Consequence for packaging: writes stop happening in `yubeosd`, so `ReadWritePaths=` moves to `yubeos-priv.service` in the same change that introduces the worker, and `yubeosd` goes back to a read-only filesystem. API tokens act as their creator and the scopes are enforced with the same change ([ROADMAP Item 7](../ROADMAP.md)).
 
 Alternatives rejected: application filter alone (a bug in `yubeosd` becomes a data leak, and SMB would keep using real uids against a different rule set); worker alone (the window with no filter at all).
+
+## Addendum (2026-12-08): stage 2 built
+
+`cmd/yubeos-fsworker` now exists, is built by `make build` and is registered by `yubeos-priv` as `fsworker.spawn`: the helper spawns it with the account's `Credential` (uid, gid, supplementary groups) over a socketpair and hands the daemon-side endpoint back with `SCM_RIGHTS`, refusing uid 0 and, without root, any account but its own. The protocol (`internal/fsworker`) is length-prefixed JSON with unknown fields refused and a 1 MiB frame cap; operations are `list`, `stat`, `open`, `mkdir`, `rename`, `remove` and `ping`, paths resolve through `os.Root` inside a root named per request, open flags are masked, and bulk data travels as a descriptor. The worker exits after five idle minutes.
+
+What this addendum does **not** claim: `/files/*` still executes in `yubeosd`, so the kernel does not decide yet and SMB/NFS do not necessarily agree with the File Explorer. Switching `internal/files` onto a per-session worker, moving the generated `ReadWritePaths=` drop-in to `yubeos-priv.service` and passing the two-account acceptance test are the next change, and until they land the trade-off in [ARCHITECTURE §15](../ARCHITECTURE.md#15-trade-offs-and-what-we-will-revisit) stays open.

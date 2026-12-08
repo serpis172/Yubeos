@@ -66,6 +66,11 @@ type Config struct {
 	IdleTimeout time.Duration // 0 disables
 	RingBytes   int
 	Cols, Rows  uint16
+	// Record turns on session recording (terminal.recordSessions): every session writes an asciicast v2 file into
+	// RecordDir (created 0700). A session whose file cannot be created still starts: recording must never cost the
+	// user their shell.
+	Record    bool
+	RecordDir string
 }
 
 func (c Config) withDefaults() Config {
@@ -229,6 +234,7 @@ type Session struct {
 
 	mu           sync.Mutex
 	attached     *Attachment
+	rec          *recorder
 	detachedAt   time.Time
 	lastActivity time.Time
 	cols, rows   uint16
@@ -299,6 +305,15 @@ func (m *Manager) CreateAs(ctx context.Context, owner, runAs string, cols, rows 
 		ID: newID(), Owner: owner, CreatedAt: now, pty: p, ring: newRing(m.cfg.RingBytes),
 		in: make(chan []byte, inputQueue), done: make(chan struct{}), now: m.now,
 		detachedAt: now, lastActivity: now, cols: cols, rows: rows,
+	}
+	if m.cfg.Record && m.cfg.RecordDir != "" {
+		rec, path, rerr := newRecorder(m.cfg.RecordDir, s.ID, cols, rows)
+		if rerr != nil {
+			m.log.Warn("terminal: session recording could not start", "id", s.ID, "owner", owner, "err", rerr)
+		} else {
+			s.rec = rec
+			m.log.Info("terminal: session recording started", "id", s.ID, "owner", owner, "path", path)
+		}
 	}
 	go s.pump()
 	go s.pumpInput()
@@ -484,8 +499,9 @@ func (s *Session) publish(p []byte) {
 	s.mu.Lock()
 	s.lastActivity = s.now()
 	s.ring.Write(p)
-	a := s.attached
+	a, rec := s.attached, s.rec
 	s.mu.Unlock()
+	rec.output(p)
 	if a != nil {
 		a.push(p)
 	}
@@ -497,6 +513,7 @@ func (s *Session) pumpInput() {
 		case <-s.done:
 			return
 		case p := <-s.in:
+			s.rec.input(p)
 			if _, err := s.pty.Write(p); err != nil {
 				return
 			}
@@ -513,6 +530,7 @@ func (s *Session) finish(code int) {
 	s.exited, s.exitCode = true, code
 	a := s.attached
 	s.mu.Unlock()
+	s.rec.Close()
 	close(s.done)
 	if a != nil {
 		a.pushExit(code)

@@ -265,10 +265,14 @@ func TestWarningsFlagUnenforcedSettings(t *testing.T) {
 	c.Auth.Mode = "pam"
 	c.Server.TrustedProxies = []string{"10.0.0.0/8"}
 	joined := strings.Join(c.Warnings(), "\n")
-	for _, want := range []string{"recordSessions", "breachCheck", "not implemented: native", "very broad"} {
+	for _, want := range []string{"breachCheck", "not implemented: native", "very broad"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings missing %q:\n%s", want, joined)
 		}
+	}
+	// Session recording is implemented now: enabling it must not be reported as an unenforced setting.
+	if strings.Contains(joined, "recordSessions") {
+		t.Errorf("recordSessions must not warn anymore:\n%s", joined)
 	}
 }
 

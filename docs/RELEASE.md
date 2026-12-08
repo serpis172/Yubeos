@@ -105,8 +105,9 @@ be representative (no real disks, no ZFS, no dashboard clients).
 ## 6. Documentation and release notes
 
 - [x] [CHANGELOG](../CHANGELOG.md) has the 1.0 section with breaking changes, migrations and known limitations —
-      updated 2026-12-07 (SMTP channel, Sources panel, `/jobs*` and `/system/restore` served, snapshot file
-      restore implemented, stale §Known limitations removed).
+      updated 2026-12-08 (terminal session recording, `cmd/yubeos-fsworker` + `fsworker.spawn` delivered but not yet
+      wired into `/files/*`; previously: SMTP channel, Sources panel, `/jobs*` and `/system/restore` served, snapshot
+      file restore implemented).
 - [x] [ROADMAP](ROADMAP.md) phase status matches reality; every remaining item links a TD id — updated 2026-12-07.
 - [ ] Screenshots refreshed from the release build (dashboard, files, disks, sharing, repo-papers, add-ons). **Needs a browser and a running demo build; not captured here.**
 - [ ] `install.sh` (release asset) tested against the published `.deb` and its `SHA256SUMS` line. **Needs the
@@ -120,10 +121,12 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
 - Add-on UIs are opened as separate origins/direct links; the isolated subdomain reverse proxy needs wildcard
   DNS-01 certificates (ADR-0018, TD-006). Catalogue signatures and image-digest pinning are not enforced either.
 - Terminal sessions use the ADR-0014 fallback spawner unless spike S-3 passes on the target distro (TD-033).
-- Session recording (`terminal.recordSessions`) is not implemented (TD-034).
+- Session recording writes asciicast v2 files under `<state-dir>/recordings` and includes keystrokes; Yubeos has no
+  playback page (use `asciinema play`) and tab titles still live only in the browser (TD-034 residual).
 - `auth.mode: pam` is not implemented (TD-037).
-- File operations still run as the daemon account: the application-level filter is shipped, the kernel-enforced
-  per-user worker (Item 7 stage 2) is not (TD-039).
+- File operations still run as the daemon account: the filter is shipped and `cmd/yubeos-fsworker` exists with its
+  `fsworker.spawn` method, but `/files/*` does not call it yet, so kernel enforcement and the `ReadWritePaths=` move
+  are still open (TD-039).
 - Repo star growth comes from Yubeos' own snapshots, so the first days of a fresh install show "estimated" (TD-008).
 - A pool can be created, scrubbed, exported and destroyed from the UI; **replacing a disk and importing an exported
   pool still need a shell** (`zpool replace`, `zpool import`).

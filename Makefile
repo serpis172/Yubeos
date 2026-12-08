@@ -23,7 +23,7 @@ web: ## build the web UI into web/dist (embedded by the Go build)
 	cd web && npm run build
 
 build: web ## static binaries into dist/
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeos-userd ./cmd/yubeosctl
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeos-userd ./cmd/yubeosctl ./cmd/yubeos-fsworker
 
 test: ## Go (race) + web unit tests
 	$(GO) test -race ./cmd/... ./internal/... ./web
@@ -39,7 +39,7 @@ lint: check-schemas cross-build ## vet, gofmt, tsc, eslint, no-raw-colors
 # type-checks those stubs against their call sites, so one cannot rot into code that no target ever compiles. Building
 # non-main packages writes no output. (The `!unix` stubs fd_other.go need GOOS=windows and are still uncovered.)
 cross-build: ## build the pty, terminal and helper packages for darwin, so every non-Linux stub is type-checked
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath ./internal/pty ./internal/terminal ./internal/privd
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath ./internal/pty ./internal/terminal ./internal/fsworker ./internal/privd
 
 check-schemas: ## validate JSON Schemas and the OpenAPI document
 	python3 scripts/validate-schemas.py
