@@ -109,13 +109,13 @@ Samba renderer + `testparm` validation + reload, NFS exports, share UI, service 
 ### P7 — Add-ons · `v0.7.0` — **status: 7a, 7b and the catalogue/manifest UI implemented; 7c proxy and signing open**
 7a manifest schema + validator + local catalogue · 7b compose lifecycle jobs via helper (install/start/stop/update/rollback/remove) · 7c reverse proxy + sidebar entries · 7d signed official catalogue + permission review UI.
 **Delivered:** `internal/addons` (manifest loading/validation against `schemas/addon.schema.json`, catalogue with categories and installed state, lifecycle action allow-list), privileged `compose.lifecycle` restricted to `/var/lib/yubeos/addons` with per-action argument validation, `/addons/catalog`, `/addons/{id}/manifest`, `/addons/{id}/action`, `DELETE /addons/{id}` (+`deleteData`), `/addons` page with install/start/stop/remove and a permission confirmation. As-built notes: [addons §6c](modules/addons.md#6c-implemented-lifecycle-and-catalogue).
-**Open:** permission review from the signed manifest, rollback/update jobs, reverse proxy (TD-006), signature enforcement end-to-end.
+**Open:** permission review from the signed manifest, rollback/update **jobs** (the actions themselves and the **Roll back** button are in place), reverse proxy (TD-006), signature enforcement end-to-end.
 **DoD:** [addons §7](modules/addons.md#7-acceptance-criteria-phase-7).
 
 ### P8 — Repo-Papers · `v0.8.0` (may run in parallel with P7) — **status: implemented (snapshots, ranking, topics, UI, admin Sources panel)**
 Sources + scheduler + cache → repo snapshots & ranking → papers ranking → topics → UI → Sources page.
 **Delivered:** `internal/repopapers` (GitHub/arXiv/HF parsers, snapshot store, deterministic ranking with cold-start handling, topic filters, saved/hidden/read state, offline cache), a 6 h refresh loop that never blocks a request, `/repopapers/*` handlers, `/repo-papers` page with windows, topic filter, tabs and per-item actions. As-built notes: [repo-papers §8](modules/repo-papers.md#8-as-built-notes-phase-8).
-**Open:** per-source rate-limit telemetry, enabling/disabling a source from the page, real-network snapshot quality (TD-008). The admin Sources panel shipped 2026-12-07: each source's last fetch and last error, fetched only when opened.
+**Open:** per-source rate-limit telemetry and real-network snapshot quality (TD-008). The admin Sources panel shipped 2026-12-07: each source's last fetch and last error, fetched only when opened. **2026-12-08:** each source can be switched on or off from that panel (`PATCH /repopapers/sources`, stored in `rp_source_state`); a disabled source is skipped by the next refresh and the cached items stay.
 **DoD:** [repo-papers §7](modules/repo-papers.md#7-acceptance-criteria-phase-8).
 
 ### P9 — Hardening & Release · `v1.0.0` — **status: packaging, hardening config, soak script and checklist in place; VM/repo items open**

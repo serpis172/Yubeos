@@ -1932,6 +1932,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/terminal/recordings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List stored session transcripts (admin)
+         * @description Metadata only. `enabled` mirrors `terminal.recordSessions`.
+         */
+        get: operations["listTerminalRecordings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/terminal/recordings/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One transcript as asciicast v2 (admin, step-up)
+         * @description The header and the output events only: keystroke events are removed before the transcript leaves the server,
+         *     because a password typed at a prompt is not part of what a playback should show. The name must be one the
+         *     list returned; the route never accepts a path.
+         */
+        get: operations["getTerminalRecording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/terminal/sessions": {
         parameters: {
             query?: never;
@@ -2073,6 +2115,27 @@ export interface paths {
         put?: never;
         /** Stream a ZIP of the selected paths */
         post: operations["archiveFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/files/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract a ZIP that lives in a root into a folder
+         * @description Member names are cleaned before anything is written, so an absolute name or a `..` segment is refused
+         *     (zip-slip); symlinks and devices are skipped; the entry count and the expanded size are bounded.
+         */
+        post: operations["extractArchive"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3246,7 +3309,9 @@ export interface paths {
         /**
          * Install an add-on from a pasted compose file (admin)
          * @description The same conversion, permission discovery and compose audit the store apps go through: host namespaces,
-         *     system binds and undeclared devices are refused with the reason rather than installed.
+         *     system binds and undeclared devices are refused with the reason rather than installed. A package that does
+         *     not start is not rolled back: it stays on disk and `/addons` lists it as `failed`, next to the add-ons that
+         *     have a container.
          */
         post: operations["importAddonCompose"];
         delete?: never;
@@ -3501,7 +3566,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Turn one source on or off (admin)
+         * @description The next refresh skips a disabled source; items already cached stay available.
+         */
+        patch: operations["setRepoPaperSource"];
         trace?: never;
     };
 }
@@ -4620,6 +4689,61 @@ export interface operations {
             401: components["responses"]["Problem"];
         };
     };
+    listTerminalRecordings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recordings, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled?: boolean;
+                        items?: {
+                            name?: string;
+                            size?: number;
+                            /** Format: date-time */
+                            modifiedAt?: string;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTerminalRecording: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Asciicast v2 stream */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-asciicast": string;
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+        };
+    };
     listTerminalSessions: {
         parameters: {
             query?: {
@@ -4882,6 +5006,41 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    extractArchive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    root: string;
+                    path: string;
+                    dest: string;
+                    /** @default false */
+                    overwrite?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Folder created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileEntry"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
         };
     };
     uploadFile: {
@@ -6067,6 +6226,15 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            /** @description The package was written but the helper could not start it. The detail says so and the add-on is kept and listed with state `failed`, so it can be started, read or removed instead of disappearing. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             503: components["responses"]["Problem"];
         };
     };
@@ -6565,6 +6733,45 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    setRepoPaperSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    name: "github" | "arxiv" | "huggingface";
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The updated source list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items?: {
+                            name?: string;
+                            enabled?: boolean;
+                            /** Format: date-time */
+                            lastFetch?: string;
+                            lastError?: string;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Problem"];
         };
     };
 }

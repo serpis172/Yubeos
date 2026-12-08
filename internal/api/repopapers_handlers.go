@@ -22,6 +22,7 @@ func (s *Server) registerRepoPapersRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/repopapers/state", s.require(RoleUser, s.rpState))
 	mux.Handle("PUT /api/v1/repopapers/state", s.require(RoleUser, s.rpSetState))
 	mux.Handle("GET /api/v1/repopapers/sources", s.require(RoleAdmin, s.rpSources))
+	mux.Handle("PATCH /api/v1/repopapers/sources", s.require(RoleAdmin, s.rpSetSource))
 	// The personal library is per account and private: every route acts on the caller's own items only.
 	mux.Handle("GET /api/v1/repopapers/library", s.require(RoleUser, s.rpLibrary))
 	mux.Handle("POST /api/v1/repopapers/library", s.require(RoleUser, s.rpLibraryAdd))
@@ -224,10 +225,10 @@ func (s *Server) rpRefresh(w http.ResponseWriter, r *http.Request) {
 	if err := svc.Refresh(r.Context()); err != nil {
 		// Sources may fail individually: the cached lists stay available, which the UI shows as "offline".
 		s.opts.Log.Warn("repo-papers refresh incomplete", "reqId", RequestID(r.Context()), "err", err)
-		writeJSON(w, http.StatusAccepted, map[string]any{"ok": false, "error": err.Error(), "sources": svc.SourceList()})
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": false, "error": err.Error(), "sources": svc.SourceList(r.Context())})
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "sources": svc.SourceList()})
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "sources": svc.SourceList(r.Context())})
 }
 
 func (s *Server) rpState(w http.ResponseWriter, r *http.Request) {
@@ -269,5 +270,25 @@ func (s *Server) rpSources(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": svc.SourceList()})
+	writeJSON(w, http.StatusOK, map[string]any{"items": svc.SourceList(r.Context())})
+}
+
+// rpSetSource turns one source on or off (admin). The change applies to the next refresh; cached items stay.
+func (s *Server) rpSetSource(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.rp(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Name    string `json:"name"`
+		Enabled bool   `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := svc.SetSourceEnabled(r.Context(), req.Name, req.Enabled); err != nil {
+		s.writeRPError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": svc.SourceList(r.Context())})
 }

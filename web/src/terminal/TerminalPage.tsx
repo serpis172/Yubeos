@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, createTerminalSession, killTerminalSession, listTerminalSessions, type TerminalSession } from "../lib/api";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
+import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
+import { RecordingsButton } from "./Recordings";
 import { TerminalView, type ConnState } from "./TerminalView";
 import styles from "./TerminalPage.module.css";
 
@@ -29,8 +31,9 @@ const cancelled = (e: unknown): boolean => e instanceof Error && e.message === "
 
 function TerminalPageInner() {
   const t = useT();
-  const stepUp = useStepUp(); // from a remote address the server asks for a recent second factor first
-  const qc = useQueryClient();
+  	const stepUp = useStepUp(); // from a remote address the server asks for a recent second factor first
+	const me = useMe();
+	const qc = useQueryClient();
   const skipBlur = useRef(false);
   const sessions = useQuery({
     queryKey: ["terminal-sessions"],
@@ -97,7 +100,8 @@ function TerminalPageInner() {
       <div className={styles.top}>
         <h1>{t("terminal.title")}</h1>
         <div className={styles.tools}>
-          <span className={styles.state} data-state={current ? conn : "ended"} role="status">
+          			{me.data?.role === "admin" && <RecordingsButton />}
+			<span className={styles.state} data-state={current ? conn : "ended"} role="status">
             {t(stateKey[current ? conn : "ended"])}
           </span>
           <button type="button" className={styles.newButton} onClick={() => create.mutate()} disabled={create.isPending || forbidden}>

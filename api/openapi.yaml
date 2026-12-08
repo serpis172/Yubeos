@@ -1162,6 +1162,70 @@ paths:
                 $ref: '#/components/schemas/AddonList'
         '401':
           $ref: '#/components/responses/Problem'
+  /terminal/recordings:
+    get:
+      operationId: listTerminalRecordings
+      tags:
+      - terminal
+      summary: List stored session transcripts (admin)
+      description: Metadata only. `enabled` mirrors `terminal.recordSessions`.
+      responses:
+        '200':
+          description: Recordings, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        size:
+                          type: integer
+                        modifiedAt:
+                          type: string
+                          format: date-time
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /terminal/recordings/{name}:
+    get:
+      operationId: getTerminalRecording
+      tags:
+      - terminal
+      summary: One transcript as asciicast v2 (admin, step-up)
+      description: |
+        The header and the output events only: keystroke events are removed before the transcript leaves the server,
+        because a password typed at a prompt is not part of what a playback should show. The name must be one the
+        list returned; the route never accepts a path.
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Asciicast v2 stream
+          content:
+            application/x-asciicast:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+
   /terminal/sessions:
     get:
       operationId: listTerminalSessions
@@ -1474,6 +1538,53 @@ paths:
           $ref: '#/components/responses/Problem'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /files/extract:
+    post:
+      operationId: extractArchive
+      tags:
+      - files
+      summary: Extract a ZIP that lives in a root into a folder
+      description: |
+        Member names are cleaned before anything is written, so an absolute name or a `..` segment is refused
+        (zip-slip); symlinks and devices are skipped; the entry count and the expanded size are bounded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - root
+              - path
+              - dest
+              properties:
+                root:
+                  type: string
+                path:
+                  type: string
+                dest:
+                  type: string
+                overwrite:
+                  type: boolean
+                  default: false
+      responses:
+        '201':
+          description: Folder created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileEntry'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
 
   /files/upload:
     put:
@@ -3645,6 +3756,58 @@ paths:
           $ref: '#/components/responses/Problem'
         '403':
           $ref: '#/components/responses/Forbidden'
+    patch:
+      operationId: setRepoPaperSource
+      tags:
+      - repopapers
+      summary: Turn one source on or off (admin)
+      description: The next refresh skips a disabled source; items already cached stay available.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - enabled
+              properties:
+                name:
+                  type: string
+                  enum:
+                  - github
+                  - arxiv
+                  - huggingface
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: The updated source list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        enabled:
+                          type: boolean
+                        lastFetch:
+                          type: string
+                          format: date-time
+                        lastError:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
 
 
 components:

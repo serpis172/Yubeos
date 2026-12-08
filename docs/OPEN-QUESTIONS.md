@@ -6,7 +6,7 @@ Nothing here blocks Phase 0: each question has a **default** already used by the
 |---|---|---|---|
 | Q1 | ~~Name, GitHub owner/repo~~ **Resolved:** `Yubeos`, `github.com/serpis172/Yubeos`. Logo still open (text mark "Y" for now). | — | — |
 | Q2 | ~~License~~ **Resolved:** Apache-2.0 | — | — |
-| Q3 | Documentation language | English docs + UI i18n `en`/`it`; `README.it.md` can be added | docs |
+| Q3 | Documentation language | English docs + UI i18n `en`/`it`; `README.it.md` added 2026-12-08 | docs |
 | Q4 | Base OS priority | Ubuntu 24.04 primary, Debian 13 secondary, x86_64 | packaging, CI |
 | Q5 | Storage scope | ZFS-first (as in the source manual), ext4/XFS single disks; no mdadm/LVM/btrfs/Unraid-style pooling in 1.0 | storage module |
 | Q6 | Users model | Web accounts linked to Linux accounts; groups `yubeos-admin` / `yubeos-user`; **separate Yubeos credentials** (Argon2id) + passkeys/TOTP; normal users get Files, Terminal (optional), Add-ons browse, Repo-Papers | auth, RBAC |

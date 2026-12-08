@@ -43,12 +43,17 @@ func (s *Service) Refresh(ctx context.Context) error {
 		return err
 	}
 	now := s.now()
+	states := s.sourceStates(ctx)
 	var firstErr error
-	repos, rerr := s.Src.Repos(ctx, topics)
-	if rerr != nil {
-		firstErr = rerr
+	var repos []Repo
+	var rerr error
+	if sourceEnabled(states, "github") {
+		repos, rerr = s.Src.Repos(ctx, topics)
+		if rerr != nil {
+			firstErr = rerr
+		}
 	}
-	if rerr == nil {
+	if rerr == nil && sourceEnabled(states, "github") {
 		data, _ := json.Marshal(repos)
 		if err := s.Store.PutCache(ctx, "repos", data, now); err != nil {
 			return err
@@ -57,15 +62,21 @@ func (s *Service) Refresh(ctx context.Context) error {
 			return err
 		}
 	}
-	papers, perr := s.Src.Papers(ctx, topics)
-	if perr != nil && firstErr == nil {
-		firstErr = perr
+	var papers []Paper
+	var perr error
+	if sourceEnabled(states, "arxiv") {
+		papers, perr = s.Src.Papers(ctx, topics)
+		if perr != nil && firstErr == nil {
+			firstErr = perr
+		}
 	}
 	// Hugging Face enriches the list; a failure there is reported by Status() and never emptied the papers.
-	if att, aerr := s.Src.Attention(ctx); aerr == nil {
-		papers = MergeAttention(papers, att)
+	if sourceEnabled(states, "huggingface") {
+		if att, aerr := s.Src.Attention(ctx); aerr == nil && len(papers) > 0 {
+			papers = MergeAttention(papers, att)
+		}
 	}
-	if perr == nil {
+	if perr == nil && sourceEnabled(states, "arxiv") {
 		data, _ := json.Marshal(papers)
 		if err := s.Store.PutCache(ctx, "papers", data, now); err != nil {
 			return err
@@ -259,10 +270,58 @@ func (s *Service) SetState(ctx context.Context, user, itemID, state string) erro
 	return s.Store.SetState(ctx, user, itemID, state)
 }
 
-// SourceList reports per-source health.
-func (s *Service) SourceList() []SourceStatus {
+// SourceNames are the sources an administrator can switch off. GitHub and arXiv feed the lists; Hugging Face only
+// enriches papers.
+var SourceNames = []string{"github", "arxiv", "huggingface"}
+
+// IsSource reports whether name is a known source.
+func IsSource(name string) bool {
+	for _, n := range SourceNames {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceEnabled reads the stored switch: a source without a row stays enabled, so an upgrade never stops a fetch.
+func sourceEnabled(states map[string]bool, name string) bool {
+	enabled, ok := states[name]
+	return !ok || enabled
+}
+
+func (s *Service) sourceStates(ctx context.Context) map[string]bool {
+	if s.Store == nil {
+		return map[string]bool{}
+	}
+	states, err := s.Store.SourceStates(ctx)
+	if err != nil {
+		return map[string]bool{}
+	}
+	return states
+}
+
+// SetSourceEnabled stores the on/off switch for one source. A disabled source is skipped by the next Refresh and the
+// cached items stay available, so turning a source off never empties the page.
+func (s *Service) SetSourceEnabled(ctx context.Context, name string, enabled bool) error {
+	if !IsSource(name) {
+		return fmt.Errorf("%w: source must be github|arxiv|huggingface", ErrInvalid)
+	}
+	if s.Store == nil {
+		return errors.New("repopapers: not configured")
+	}
+	return s.Store.SetSourceState(ctx, name, enabled)
+}
+
+// SourceList reports per-source health and the stored switch.
+func (s *Service) SourceList(ctx context.Context) []SourceStatus {
 	if s.Src == nil {
 		return []SourceStatus{}
 	}
-	return s.Src.Status()
+	list := s.Src.Status()
+	states := s.sourceStates(ctx)
+	for i := range list {
+		list[i].Enabled = sourceEnabled(states, list[i].Name)
+	}
+	return list
 }

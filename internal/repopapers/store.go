@@ -18,6 +18,9 @@ type Store interface {
 	Topics(ctx context.Context) ([]Topic, error)
 	PutTopic(ctx context.Context, t Topic) (Topic, error)
 	DeleteTopic(ctx context.Context, id string) error
+	// SourceStates is the explicit on/off switch per source; a missing name means enabled.
+	SourceStates(ctx context.Context) (map[string]bool, error)
+	SetSourceState(ctx context.Context, name string, enabled bool) error
 	UserState(ctx context.Context, user string) (map[string]string, error)
 	SetState(ctx context.Context, user, itemID, state string) error
 	// Library is the caller's own reading list (docs/modules/repo-papers.md §7).
@@ -155,6 +158,35 @@ func (d DB) DeleteTopic(ctx context.Context, id string) error {
 	return nil
 }
 
+func (d DB) SourceStates(ctx context.Context) (map[string]bool, error) {
+	rows, err := d.SQL.QueryContext(ctx, `SELECT name, enabled FROM rp_source_state`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		var enabled int
+		if err := rows.Scan(&name, &enabled); err != nil {
+			return nil, err
+		}
+		out[name] = enabled != 0
+	}
+	return out, rows.Err()
+}
+
+func (d DB) SetSourceState(ctx context.Context, name string, enabled bool) error {
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	_, err := d.SQL.ExecContext(ctx, `INSERT INTO rp_source_state(name, enabled, updated_at) VALUES(?,?,?)
+		ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at`,
+		name, b2i(enabled), now().UnixMilli())
+	return err
+}
+
 func (d DB) UserState(ctx context.Context, user string) (map[string]string, error) {
 	rows, err := d.SQL.QueryContext(ctx, `SELECT item_id, state FROM rp_user_state WHERE username=?`, user)
 	if err != nil {
@@ -202,6 +234,7 @@ type Mem struct {
 	cacheAt    map[string]time.Time
 	snaps      map[string]map[int64]int // repo id → (snapshot time → stars)
 	topics     map[string]Topic
+	sources    map[string]bool
 	states     map[string]map[string]string
 	library    map[string]map[int64]LibraryItem // username → (id → item)
 	librarySeq int64
@@ -209,7 +242,7 @@ type Mem struct {
 
 func NewMem() *Mem {
 	return &Mem{cache: map[string][]byte{}, cacheAt: map[string]time.Time{}, snaps: map[string]map[int64]int{},
-		topics: map[string]Topic{}, states: map[string]map[string]string{}, library: map[string]map[int64]LibraryItem{}}
+		topics: map[string]Topic{}, sources: map[string]bool{}, states: map[string]map[string]string{}, library: map[string]map[int64]LibraryItem{}}
 }
 
 func (m *Mem) Cached(_ context.Context, key string) ([]byte, time.Time, error) {
@@ -269,6 +302,19 @@ func (m *Mem) DeleteTopic(_ context.Context, id string) error {
 		return ErrNotFound
 	}
 	delete(m.topics, id)
+	return nil
+}
+
+func (m *Mem) SourceStates(context.Context) (map[string]bool, error) {
+	out := map[string]bool{}
+	for k, v := range m.sources {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (m *Mem) SetSourceState(_ context.Context, name string, enabled bool) error {
+	m.sources[name] = enabled
 	return nil
 }
 

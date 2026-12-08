@@ -312,6 +312,7 @@ const it: Dict = {
   "files.loading": "Caricamento…",
   "files.empty": "Questa cartella è vuota.",
   "files.upload": "Carica",
+  "files.extract": "Estrai ZIP",
   "files.newFolder": "Nuova cartella",
   "files.download": "Scarica",
   "files.archive": "Scarica come ZIP",
@@ -828,6 +829,29 @@ const it: Dict = {
   "addons.importFailed": "Impossibile installare questo file compose.",
   "addons.update": "Aggiorna",
   "addons.updateAvailable": "Aggiornamento disponibile",
+  "addons.rollback": "Torna indietro",
+  "addons.rollbackHint": "Riporta l'add-on alla versione precedente all'ultimo aggiornamento.",
+  "addons.rollbackConfirm": "Tornare {name} alla versione precedente?",
+
+  "files.extractPrompt": "Estrai in questa cartella. I file esistenti restano, a meno che tu non confermi la sostituzione.",
+
+  "rp.sourcesDisabled": "Disattivata",
+  "rp.sourceEnable": "Attiva",
+  "rp.sourceDisable": "Disattiva",
+  "rp.sourceFailed": "Impossibile cambiare questa sorgente.",
+
+  "terminal.recordings": "Registrazioni",
+  "terminal.recordingsHint": "Trascrizioni delle sessioni salvate. La riproduzione mostra solo lo schermo: i tasti premuti sono rimossi dal server.",
+  "terminal.recordingsEmpty": "Nessuna registrazione.",
+  "terminal.recordingsDisabled": "La registrazione è disattivata: imposta terminal.recordSessions su true per conservare le trascrizioni.",
+  "terminal.recordingsUnavailable": "Impossibile leggere l'elenco delle registrazioni.",
+  "terminal.recordingsLoadFailed": "Impossibile leggere questa registrazione.",
+  "terminal.recordingsReplay": "Riproduci di nuovo",
+  "terminal.recordingsClose": "Chiudi le registrazioni",
+
+  "shell.palette": "Cerca pagine",
+  "shell.paletteHint": "Scrivi il nome di una pagina, poi Invio",
+  "shell.paletteEmpty": "Nessuna pagina corrisponde.",
 };
 
 export default it;

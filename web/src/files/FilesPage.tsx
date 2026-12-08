@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { ApiError, deleteEntry, downloadArchive, fileDownloadUrl, getFileRoots, listFiles, makeDirectory,
-  renameEntry, uploadFile } from "../lib/api";
+import { ApiError, deleteEntry, downloadArchive, extractArchive, fileDownloadUrl, getFileRoots, listFiles,
+  makeDirectory, renameEntry, uploadFile } from "../lib/api";
 import { FileViewer } from "./FileViewer";
 import styles from "../pages/Page.module.css";
 
@@ -117,6 +117,22 @@ export function FilesPage() {
     finally { setBusy(false); }
   };
   const toggle = (p: string) => setSelected((s) => (s.includes(p) ? s.filter((x) => x !== p) : [...s, p]));
+  // The ZIP is already on disk: the server checks every member name before it writes anything.
+  const extract = (p: string, name: string) => {
+    const suggested = path === "." ? name.replace(/\.zip$/i, "") : `${path}/${name.replace(/\.zip$/i, "")}`;
+    const dest = window.prompt(t("files.extractPrompt"), suggested);
+    if (!dest) return;
+    void run(async () => {
+      try { await extractArchive({ root, path: p, dest }); }
+      catch (e) {
+        if (e instanceof ApiError && e.status === 409 && window.confirm(t("files.overwrite"))) {
+          await extractArchive({ root, path: p, dest, overwrite: true });
+          return;
+        }
+        throw e;
+      }
+    });
+  };
 
   return (
     <section className={styles.page}>
@@ -214,6 +230,9 @@ export function FilesPage() {
                     <span className={styles.rowActions}>
                       {!e.dir && <button className={styles.iconButton} title={t("files.open")} onClick={() => setOpen({ path: e.path, name: e.name })}>↗</button>}
                       {!e.dir && <a className={styles.iconButton} title={t("files.download")} href={fileDownloadUrl(root, e.path)}>⤓</a>}
+                      {!e.dir && /\.zip$/i.test(e.name) && (
+                        <button className={styles.iconButton} title={t("files.extract")} onClick={() => extract(e.path, e.name)} disabled={busy || readOnly}>⧉</button>
+                      )}
                       <button className={styles.iconButton} title={t("files.rename")} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>✎</button>
                       <button className={styles.iconButton} title={t("files.delete")} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>✕</button>
                     </span>

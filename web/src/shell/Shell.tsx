@@ -7,6 +7,7 @@ import { ApiError, getSystemInfo, logout, setCsrfToken } from "../lib/api";
 import { LANGS, useLang, useT, type Key } from "../i18n";
 import { PRESETS } from "../theme/engine";
 import { useTheme } from "../theme/useTheme";
+import { CommandPalette } from "./CommandPalette";
 import { Icon } from "./Icon";
 import { navGroups } from "./nav";
 import styles from "./Shell.module.css";
@@ -34,11 +35,23 @@ export function Shell() {
   const installed = (addons.data?.items ?? []).filter((a) => a.sidebar && a.url);
   const { choice, custom, setChoice } = useTheme();
   const [lang, setLang] = useLang();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const { pathname } = useLocation();
+  	const [menuOpen, setMenuOpen] = useState(false);
+	const [paletteOpen, setPaletteOpen] = useState(false);
+	const { pathname } = useLocation();
 
   // Close the drawer on navigation and on Escape.
-  useEffect(() => setMenuOpen(false), [pathname]);
+  	useEffect(() => setMenuOpen(false), [pathname]);
+	// Ctrl/Cmd-K opens the palette from anywhere in the shell.
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+				e.preventDefault();
+				setPaletteOpen((o) => !o);
+			}
+		};
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	}, []);
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
@@ -123,8 +136,12 @@ export function Shell() {
           </span>
         ) : null}
 
-        <span className={styles.spacer} />
-        {me.data && (
+        		<span className={styles.spacer} />
+		<button type="button" className={styles.paletteTrigger} aria-label={t("shell.palette")}
+				title={t("shell.palette")} onClick={() => setPaletteOpen(true)}>
+			⌘K
+		</button>
+		{me.data && (
           <span className={styles.meta}>
             <b>{me.data.username}</b> ({me.data.role})
             <button type="button" className={styles.retry} onClick={() => void signOut()}>{t("shell.signOut")}</button>
@@ -141,8 +158,9 @@ export function Shell() {
       </header>
 
       <main id="main" tabIndex={-1} className={styles.main}>
-        <Outlet />
-      </main>
-    </div>
-  );
+        		<Outlet />
+		</main>
+		<CommandPalette items={visibleGroups.flatMap((g) => g.items)} open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+		</div>
+	);
 }

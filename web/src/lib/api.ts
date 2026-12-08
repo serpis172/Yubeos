@@ -144,6 +144,9 @@ export const getAudit = (f: AuditFilters, signal?: AbortSignal) =>
 export type RepoPaperSource = { name: string; enabled: boolean; lastFetch?: string; lastError?: string };
 export const getRepoSources = (signal?: AbortSignal) =>
   api<{ items: RepoPaperSource[] }>("/repopapers/sources", { signal });
+/** Turns one source on or off; the next refresh skips a disabled source and cached items stay. */
+export const setRepoSource = (name: string, enabled: boolean) =>
+  api<{ items: RepoPaperSource[] }>("/repopapers/sources", { ...json({ name, enabled }), method: "PATCH" });
 
 /** A download link for the same filtered page as NDJSON or CSV (the session cookie authorises it). */
 export const auditExportUrl = (f: AuditFilters, format: "ndjson" | "csv") =>
@@ -266,6 +269,17 @@ export const listTerminalSessions = (all = false, signal?: AbortSignal) =>
 export const createTerminalSession = (cols: number, rows: number) => api<TerminalSession>("/terminal/sessions", json({ cols, rows }));
 export const killTerminalSession = (id: string) => api<void>(`/terminal/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+/** Stored session transcripts (admin). `enabled` mirrors terminal.recordSessions. */
+export type Recording = { name: string; size: number; modifiedAt: string };
+export const listRecordings = (signal?: AbortSignal) =>
+  api<{ items: Recording[]; enabled: boolean }>("/terminal/recordings", { signal });
+/** The server removes keystroke events before sending the transcript. */
+export async function getRecording(name: string, signal?: AbortSignal): Promise<string> {
+  const res = await fetch(`/api/v1/terminal/recordings/${encodeURIComponent(name)}`, { credentials: "same-origin", signal });
+  if (!res.ok) throw new ApiError(networkProblem("Recording failed", res.statusText, res.status));
+  return res.text();
+}
+
 // ---- file explorer (Phase 4) -----------------------------------------------------------------------------------
 export type FileRoot = components["schemas"]["FileRoot"];
 export type FileEntry = components["schemas"]["FileEntry"];
@@ -308,6 +322,10 @@ export const getFileContent = (root: string, path: string, signal?: AbortSignal)
 /** `etag` is the version the editor opened: the server answers 409 stale instead of losing another edit. */
 export const saveFileContent = (input: { root: string; path: string; content: string; etag?: string }) =>
   api<FileContent>("/files/content", { ...json(input), method: "PUT" });
+
+/** Unpacks a .zip that already lives in the root into `dest` (a folder inside the same root). */
+export const extractArchive = (input: { root: string; path: string; dest: string; overwrite?: boolean }) =>
+  api<FileEntry>("/files/extract", json(input));
 
 export const deleteEntry = (root: string, path: string, recursive = false) =>
   api<void>(`/files?${new URLSearchParams({ root, path, ...(recursive ? { recursive: "1" } : {}) }).toString()}`, { method: "DELETE" });

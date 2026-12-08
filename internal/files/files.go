@@ -35,6 +35,7 @@ var (
 	ErrIsDir        = errors.New("files: is a directory")
 	ErrNotDir       = errors.New("files: not a directory")
 	ErrTooLarge     = errors.New("files: name too long")
+	ErrArchive      = errors.New("files: unsupported archive")
 	ErrReadOnly     = errors.New("files: root is read-only")
 	ErrAccessDenied = errors.New("files: access denied")
 )
@@ -787,6 +788,128 @@ func addToZip(zw *zip.Writer, or *os.Root, clean string, info fs.FileInfo) error
 	defer f.Close()
 	_, err = io.Copy(out, f)
 	return err
+}
+
+// Bounds for one extraction: a ZIP bomb is refused before the disk fills, and the limits are generous enough for an
+// ordinary photo or document archive.
+const (
+	MaxExtractEntries = 100_000
+	MaxExtractBytes   = 64 << 30
+)
+
+// ExtractZip unpacks a .zip that already lives in the root into destDir (also inside the root). Every member is
+// resolved with CleanPath, so an absolute name or a ".." segment is refused before anything is written (zip-slip).
+// Directories are created, symlinks and devices are skipped, and the write budget bounds a decompression bomb.
+func (s *Service) ExtractZip(acc Access, rootID, archivePath, destDir string, overwrite bool) (Entry, error) {
+	or, _, root, _, err := s.open(acc, rootID, ".", LevelNone)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer or.Close()
+	if root.ReadOnly {
+		return Entry{}, ErrReadOnly
+	}
+	cleanArchive, err := CleanPath(archivePath)
+	if err != nil {
+		return Entry{}, err
+	}
+	if cleanArchive == "." {
+		return Entry{}, ErrIsDir
+	}
+	if level, _ := s.levelsAt(acc, root, cleanArchive); level < LevelRead {
+		return Entry{}, ErrNotFound
+	}
+	cleanDest, err := CleanPath(destDir)
+	if err != nil {
+		return Entry{}, err
+	}
+	if level, _ := s.levelsAt(acc, root, cleanRel(cleanDest)); level < LevelWrite {
+		return Entry{}, ErrAccessDenied
+	}
+	f, err := or.Open(cleanArchive)
+	if err != nil {
+		return Entry{}, extractErr("open archive", err)
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return Entry{}, extractErr("stat archive", err)
+	}
+	if info.IsDir() {
+		return Entry{}, ErrIsDir
+	}
+	zr, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		return Entry{}, fmt.Errorf("%w: %v", ErrArchive, err)
+	}
+	if len(zr.File) > MaxExtractEntries {
+		return Entry{}, fmt.Errorf("%w: archive has more than %d entries", ErrTooLarge, MaxExtractEntries)
+	}
+	if err := or.MkdirAll(cleanDest, 0o755); err != nil {
+		return Entry{}, extractErr("create destination", err)
+	}
+	var written int64
+	for _, zf := range zr.File {
+		rel, err := CleanPath(zf.Name)
+		if err != nil {
+			return Entry{}, fmt.Errorf("%w: unsafe archive member %q", ErrInvalidPath, zf.Name)
+		}
+		if rel == "." {
+			continue
+		}
+		target := path.Join(cleanDest, rel)
+		if zf.FileInfo().IsDir() {
+			if err := or.MkdirAll(target, 0o755); err != nil {
+				return Entry{}, mapErr(err)
+			}
+			continue
+		}
+		if !zf.Mode().IsRegular() {
+			continue // symlinks, devices and FIFOs are never extracted
+		}
+		if err := or.MkdirAll(path.Dir(target), 0o755); err != nil {
+			return Entry{}, extractErr("create parent folder", err)
+		}
+		flags := os.O_CREATE | os.O_WRONLY
+		if overwrite {
+			flags |= os.O_TRUNC
+		} else {
+			flags |= os.O_EXCL
+		}
+		out, err := or.OpenFile(target, flags, 0o644)
+		if err != nil {
+			return Entry{}, extractErr("create file", err)
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			out.Close()
+			return Entry{}, fmt.Errorf("%w: %v", ErrArchive, err)
+		}
+		remain := int64(MaxExtractBytes) - written
+		n, cerr := io.Copy(out, io.LimitReader(rc, remain+1))
+		rc.Close()
+		written += n
+		if cerr == nil {
+			cerr = out.Sync()
+		}
+		if err := out.Close(); cerr == nil {
+			cerr = err
+		}
+		if cerr != nil {
+			_ = or.Remove(target)
+			return Entry{}, cerr
+		}
+		if n > remain {
+			_ = or.Remove(target)
+			return Entry{}, fmt.Errorf("%w: archive expands past %d bytes", ErrTooLarge, int64(MaxExtractBytes))
+		}
+	}
+	return Entry{Name: path.Base(cleanDest), Path: cleanDest, Dir: true, ModifiedAt: time.Now()}, nil
+}
+
+// extractErr keeps the mapped error (errors.Is still works for the API) and adds the step that failed.
+func extractErr(step string, err error) error {
+	return fmt.Errorf("extract: %s: %w", step, mapErr(err))
 }
 
 func readDir(or *os.Root, clean string) ([]fs.DirEntry, error) {

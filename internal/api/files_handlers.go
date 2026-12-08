@@ -24,6 +24,7 @@ func (s *Server) registerFileRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/files/content", s.require(RoleUser, s.filesContent, scopeFiles()))
 	mux.Handle("PUT /api/v1/files/content", s.require(RoleUser, s.filesSave, scopeFiles()))
 	mux.Handle("POST /api/v1/files/archive", s.require(RoleUser, s.filesArchive, scopeFiles()))
+	mux.Handle("POST /api/v1/files/extract", s.require(RoleUser, s.filesExtract, scopeFiles()))
 	mux.Handle("PUT /api/v1/files/upload", s.require(RoleUser, s.filesUpload, scopeFiles()))
 	mux.Handle("POST /api/v1/files/mkdir", s.require(RoleUser, s.filesMkdir, scopeFiles()))
 	mux.Handle("POST /api/v1/files/rename", s.require(RoleUser, s.filesRename, scopeFiles()))
@@ -55,6 +56,8 @@ func (s *Server) writeFilesError(w http.ResponseWriter, r *http.Request, err err
 	case errors.Is(err, files.ErrStale):
 		problem.Write(w, r, http.StatusConflict, "stale", "The file changed since you opened it",
 			"reload it and apply your change again")
+	case errors.Is(err, files.ErrArchive):
+		problem.Write(w, r, http.StatusUnprocessableEntity, "invalid-archive", "This is not a readable ZIP archive", err.Error())
 	case errors.Is(err, files.ErrInvalidPath), errors.Is(err, files.ErrTooLarge):
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Invalid path or name", err.Error())
 	case errors.Is(err, files.ErrAccessDenied):
@@ -156,6 +159,35 @@ func (s *Server) filesArchive(w http.ResponseWriter, r *http.Request) {
 	if err := svc.Archive(filesAccess(r), req.Root, req.Paths, w); err != nil {
 		s.opts.Log.Warn("archive stream ended early", "reqId", RequestID(r.Context()), "err", err)
 	}
+}
+
+// filesExtract unpacks a .zip already inside the root into a folder next to it (or a chosen one). The archive is
+// never trusted: member names are cleaned and the write budget is bounded.
+func (s *Server) filesExtract(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.filesSvc(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Root      string `json:"root"`
+		Path      string `json:"path"`
+		Dest      string `json:"dest"`
+		Overwrite bool   `json:"overwrite"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Dest == "" {
+		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Missing destination", "dest is required")
+		return
+	}
+	e, err := svc.ExtractZip(filesAccess(r), req.Root, req.Path, req.Dest, req.Overwrite)
+	if err != nil {
+		s.writeFilesError(w, r, err)
+		return
+	}
+	s.opts.Log.Info("archive extracted", "reqId", RequestID(r.Context()), "root", req.Root, "path", req.Path, "dest", req.Dest)
+	writeJSON(w, http.StatusCreated, e)
 }
 
 func (s *Server) filesUpload(w http.ResponseWriter, r *http.Request) {

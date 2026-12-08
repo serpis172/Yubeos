@@ -310,6 +310,7 @@ const en = {
   "files.loading": "Loading…",
   "files.empty": "This folder is empty.",
   "files.upload": "Upload",
+  "files.extract": "Extract ZIP",
   "files.newFolder": "New folder",
   "files.download": "Download",
   "files.archive": "Download as ZIP",
@@ -827,6 +828,29 @@ const en = {
   "addons.importFailed": "Could not install this compose file.",
   "addons.update": "Update",
   "addons.updateAvailable": "Update available",
+  "addons.rollback": "Roll back",
+  "addons.rollbackHint": "Return the add-on to the version it had before the last update.",
+  "addons.rollbackConfirm": "Roll back {name} to the previous version?",
+
+  "files.extractPrompt": "Extract into this folder. Existing files are kept unless you confirm a replace.",
+
+  "rp.sourcesDisabled": "Disabled",
+  "rp.sourceEnable": "Enable",
+  "rp.sourceDisable": "Disable",
+  "rp.sourceFailed": "Could not change this source.",
+
+  "terminal.recordings": "Recordings",
+  "terminal.recordingsHint": "Stored session transcripts. Playback shows the screen only: keystrokes are removed by the server.",
+  "terminal.recordingsEmpty": "No recording yet.",
+  "terminal.recordingsDisabled": "Session recording is off: set terminal.recordSessions to true to keep transcripts.",
+  "terminal.recordingsUnavailable": "Could not read the recording list.",
+  "terminal.recordingsLoadFailed": "Could not read this recording.",
+  "terminal.recordingsReplay": "Play again",
+  "terminal.recordingsClose": "Close recordings",
+
+  "shell.palette": "Search pages",
+  "shell.paletteHint": "Type a page name, then Enter",
+  "shell.paletteEmpty": "No page matches.",
 } as const;
 
 export default en;

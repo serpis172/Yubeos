@@ -22,6 +22,10 @@ func (s *Server) registerTerminalRoutes(mux *http.ServeMux) {
 		return // no terminal service configured: /api/v1/terminal/* stays a JSON 404
 	}
 	mux.Handle("GET /api/v1/terminal/sessions", s.require(RoleUser, s.terminalList))
+	// Transcripts are admin-only, and their content needs a recent second factor: a recording is a secret-bearing
+	// artefact (docs/modules/terminal.md §6).
+	mux.Handle("GET /api/v1/terminal/recordings", s.require(RoleAdmin, s.terminalRecordings))
+	mux.Handle("GET /api/v1/terminal/recordings/{name}", s.require(RoleAdmin, s.terminalRecording, stepUp()))
 	mux.Handle("POST /api/v1/terminal/sessions", s.require(RoleUser, s.terminalCreate, stepUpIfRemote()))
 	mux.Handle("DELETE /api/v1/terminal/sessions/{id}", s.require(RoleUser, s.terminalKill, stepUpIfRemote()))
 	mux.Handle("GET /ws/terminal/{id}", s.require(RoleUser, s.terminalWS, stepUpIfRemote()))
@@ -44,6 +48,38 @@ func (s *Server) terminalList(w http.ResponseWriter, r *http.Request) {
 		items = []terminal.Info{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) terminalRecordings(w http.ResponseWriter, r *http.Request) {
+	items, err := s.opts.Terminal.Recordings()
+	if err != nil {
+		s.opts.Log.Error("terminal recordings", "err", err, "reqId", RequestID(r.Context()))
+		problem.Internal(w, r)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "enabled": s.opts.Config.Terminal.RecordSessions})
+}
+
+// terminalRecording serves one transcript as asciicast v2 with the keystroke events removed.
+func (s *Server) terminalRecording(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	f, info, err := s.opts.Terminal.OpenRecording(name)
+	if err != nil {
+		problem.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	p, _ := PrincipalFrom(r.Context())
+	c := s.client(r)
+	s.opts.Log.Info("audit", "audit", true, "action", "terminal.recording.read", "result", "ok", "actor", p.Username,
+		"target", name, "ip", c.IP, "reqId", RequestID(r.Context()))
+	w.Header().Set("Content-Type", "application/x-asciicast")
+	w.Header().Set("Content-Disposition", contentDisposition("inline", name))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	if err := terminal.WriteOutputOnly(w, f, terminal.MaxRecordingBytes); err != nil {
+		s.opts.Log.Warn("recording stream ended early", "name", info.Name(), "err", err, "reqId", RequestID(r.Context()))
+	}
 }
 
 func (s *Server) terminalCreate(w http.ResponseWriter, r *http.Request) {

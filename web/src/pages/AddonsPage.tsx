@@ -161,7 +161,17 @@ function AddonsPageInner() {
                 {t("addons.update")}
               </button>
             )}
-            <button className={styles.secondary} onClick={() => setLogsFor({ id: a.id, name: a.name })}>{t("addons.logs")}</button>
+            			<button
+			  className={styles.secondary}
+			  disabled={busy === a.id}
+			  title={t("addons.rollbackHint")}
+			  onClick={() => {
+				if (window.confirm(t("addons.rollbackConfirm", { name: a.name }))) act(a.id, "rollback");
+			  }}
+			>
+			  {t("addons.rollback")}
+			</button>
+			<button className={styles.secondary} onClick={() => setLogsFor({ id: a.id, name: a.name })}>{t("addons.logs")}</button>
             <label className={styles.muted}>
               <input type="checkbox" checked={!!deleteData[a.id]} onChange={(e) => setDeleteData((d) => ({ ...d, [a.id]: e.target.checked }))} />
               {t("addons.deleteData")}
