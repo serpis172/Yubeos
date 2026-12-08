@@ -161,6 +161,15 @@ manifest by hand.
   `InstallStore` writes the package. Host `pid`/`ipc` namespaces, system binds and undeclared devices are refused with
   the reason (`422`), an id that is already installed is a `409`, and the body is bounded to 300 KiB. The page has an
   "Install from compose" dialog with the id, the name, the document and an explicit permission checkbox.
+- **A package that does not start stays visible (2026-12-08).** The install writes the package and only then asks
+  the helper to start it, so a failed start used to leave files on disk that nothing listed: the add-on vanished and
+  the dialog closed as if it had worked. The start failure is now a typed `addons.StartError` and the import answers
+  `502` with a message that says the add-on was installed and why it did not start, so the dialog keeps that reason
+  in front of the admin and refreshes the list behind it. `GET /addons` merges the packages found under the add-ons
+  directory (an `addon.yaml` in each id directory) with the containers the helper sees, so such an add-on is listed
+  with state `failed` and its **Start**, **Log** and **Remove** buttons; it has no URL until it runs, and re-importing
+  the same id is a conflict because the package is already there. The store also treats it as installed, so the card
+  offers **Update** rather than a second install.
 - **Not done.** No store refresh over HTTP (the embedded copy is what ships), no signature on the store, no
   image-digest pinning, and the conversion has never run against a live Docker daemon (TD-038): the generated
   packages are validated by tests (`TestBuiltinStore` converts all 183 apps and runs `CheckCompose` on each).

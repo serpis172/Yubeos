@@ -108,6 +108,9 @@ function AddonsPageInner() {
       await qc.invalidateQueries();
     } catch (e) {
       setCompose((c) => ({ ...c, busy: false, error: e instanceof ApiError ? e.message : t("addons.importFailed") }));
+      // A start that failed still leaves the package on disk, so the add-on is now listed as failed: refresh the list
+      // behind the dialog instead of hiding what happened.
+      await qc.invalidateQueries();
     }
   };
 

@@ -76,10 +76,10 @@ func (s *Server) addonsStore(w http.ResponseWriter, r *http.Request) {
 	apps, errs := s.storeApps()
 	installed := map[string]addons.Addon{}
 	if s.opts.Addons != nil {
-		if list, err := s.opts.Addons.List(r.Context()); err == nil {
-			for _, a := range list {
-				installed[a.ID] = a
-			}
+		// A package whose start failed is still installed: the card must not offer a fresh install over it.
+		list, _ := s.opts.Addons.List(r.Context())
+		for _, a := range s.withPackages(list) {
+			installed[a.ID] = a
 		}
 	}
 	out := storeDTO{Items: make([]storeAppDTO, 0, len(apps)), Errors: errs}
@@ -290,13 +290,14 @@ func (s *Server) addonsImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.opts.Addons != nil {
-		if list, err := s.opts.Addons.List(r.Context()); err == nil {
-			for _, a := range list {
-				if a.ID == app.ID {
-					problem.Write(w, r, http.StatusConflict, "conflict", "Add-on already installed",
-						"remove or update "+app.ID+" instead of importing it again")
-					return
-				}
+		// Both a container and a package on disk count: re-importing over a failed start would overwrite the package
+		// the admin is about to inspect.
+		list, _ := s.opts.Addons.List(r.Context())
+		for _, a := range s.withPackages(list) {
+			if a.ID == app.ID {
+				problem.Write(w, r, http.StatusConflict, "conflict", "Add-on already installed",
+					"remove or update "+app.ID+" instead of importing it again")
+				return
 			}
 		}
 	}

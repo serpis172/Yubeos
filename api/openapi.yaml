@@ -3063,11 +3063,21 @@ paths:
           $ref: '#/components/responses/Problem'
         '422':
           $ref: '#/components/responses/Problem'
+        '502':
+          description: >-
+            The package was written but the helper could not start it. The detail says so and the add-on is kept and
+            listed with state `failed`, so it can be started, read or removed instead of disappearing.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/Problem'
       description: |
         The same conversion, permission discovery and compose audit the store apps go through: host namespaces,
-        system binds and undeclared devices are refused with the reason rather than installed.
+        system binds and undeclared devices are refused with the reason rather than installed. A package that does
+        not start is not rolled back: it stays on disk and `/addons` lists it as `failed`, next to the add-ons that
+        have a container.
 
   /addons/store/icon/{id}:
     get:

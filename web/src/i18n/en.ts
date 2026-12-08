@@ -304,6 +304,7 @@ const en = {
   "addons.state.starting": "Starting",
   "addons.state.unhealthy": "Unhealthy",
   "addons.state.unknown": "Unknown",
+  "addons.state.failed": "Failed to start",
   "files.title": "File Explorer",
   "files.roots": "Root",
   "files.loading": "Loading…",

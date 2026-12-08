@@ -306,6 +306,7 @@ const it: Dict = {
   "addons.state.starting": "Avvio",
   "addons.state.unhealthy": "Non integro",
   "addons.state.unknown": "Sconosciuto",
+  "addons.state.failed": "Avvio fallito",
   "files.title": "Esplora file",
   "files.roots": "Radice",
   "files.loading": "Caricamento…",

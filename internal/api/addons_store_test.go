@@ -224,6 +224,75 @@ func TestAddonLogs(t *testing.T) {
 	}
 }
 
+// failingCaller refuses every helper call, like a host where Docker is down.
+
+type failingCaller struct{ err error }
+
+func (f failingCaller) Call(context.Context, string, priv.Meta, any, any) error { return f.err }
+
+// TestImportKeepsAndListsAFailedStart: a package whose start failed is written to disk anyway, so it must stay
+// visible (and the reason must reach the dialog) instead of disappearing with the error.
+func TestImportKeepsAndListsAFailedStart(t *testing.T) {
+	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
+	dir := t.TempDir()
+	mgr := &addons.Manager{Dir: dir, Caller: failingCaller{err: priv.Errorf(priv.CodeUnavailable, "compose up: port 8080 is already allocated")}}
+	h := New(Options{Config: config.Default(), Log: discard, Demo: true, UI: testUI(),
+		Addons: addons.Demo{}, AddonsStore: &addons.Store{}, AddonsMgr: mgr, AddonLogs: addons.DemoLogs{}})
+
+	importBody, _ := json.Marshal(map[string]any{
+		"id": "broken-start", "name": "Broken start", "acceptPermissions": true,
+		"compose": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - target: 80\n        published: \"8080\"\n",
+	})
+	post := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/addons/import", strings.NewReader(string(importBody))))
+		return w
+	}
+
+	w := post()
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("failed start: status = %d: %s", w.Code, w.Body.String())
+	}
+	// The dialog shows this detail: it has to say the add-on is installed and why it is not running.
+	if body := w.Body.String(); !strings.Contains(body, "did not start") || !strings.Contains(body, "already allocated") {
+		t.Fatalf("failed start body = %s", body)
+	}
+
+	// The package is kept on disk, so the add-on can be started, read or removed instead of vanishing.
+	for _, f := range []string{"compose.yaml", "compose.yubeos.yaml", "addon.yaml"} {
+		if _, err := os.Stat(filepath.Join(dir, "broken-start", f)); err != nil {
+			t.Fatalf("%s missing after a failed start: %v", f, err)
+		}
+	}
+
+	// And it is listed next to the add-ons the container list knows about, with the failure visible.
+	var out addonList
+	getJSON(t, h, "/api/v1/addons", &out)
+	var found *addonDTO
+	for i := range out.Items {
+		if out.Items[i].ID == "broken-start" {
+			found = &out.Items[i]
+		}
+	}
+	if found == nil {
+		t.Fatal("an add-on whose start failed is missing from /addons")
+	}
+	if found.State != addons.StateFailed {
+		t.Fatalf("state = %q, want %q", found.State, addons.StateFailed)
+	}
+	if found.Name == "" {
+		t.Fatal("the failed add-on has no name: the manifest was not read")
+	}
+	if len(out.Items) < 4 { // the three demo add-ons plus this one
+		t.Fatalf("the list dropped the other add-ons: %d items", len(out.Items))
+	}
+
+	// Importing the same id again is a conflict, not a second package over the one that needs attention.
+	if w := post(); w.Code != http.StatusConflict {
+		t.Fatalf("re-import over a failed start: status = %d: %s", w.Code, w.Body.String())
+	}
+}
+
 // TestAddonLogsNotFoundVsDockerFailure keeps the two failure modes apart by type, not by message: a missing
 // add-on is 404, while an add-on whose log Docker refused is 502 even though the text says "not found".
 func TestAddonLogsNotFoundVsDockerFailure(t *testing.T) {

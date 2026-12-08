@@ -99,10 +99,23 @@ func (m *Manager) installPackage(ctx context.Context, manifest Manifest, compose
 		return Manifest{}, err
 	}
 	if err := m.call(ctx, ActionInstall, manifest.Metadata.ID, false); err != nil {
-		return Manifest{}, err
+		return Manifest{}, &StartError{ID: manifest.Metadata.ID, Err: err}
 	}
 	return manifest, nil
 }
+
+// StartError says the package was written but the helper could not start it. The files stay on disk, so the add-on
+// is listed as failed and can be started, inspected or removed instead of vanishing with the error message.
+type StartError struct {
+	ID  string
+	Err error
+}
+
+func (e *StartError) Error() string {
+	return "add-on " + e.ID + " was installed but did not start (it is listed as failed): " + e.Err.Error()
+}
+
+func (e *StartError) Unwrap() error { return e.Err }
 
 // Action runs start/stop/restart/update/rollback for an installed add-on.
 func (m *Manager) Action(ctx context.Context, id, action string) error {

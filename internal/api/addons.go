@@ -32,17 +32,18 @@ func (s *Server) addonsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	list, err := s.opts.Addons.List(r.Context())
+	unavailable := false
 	if err != nil {
-		// Helper or Docker unavailable: degrade to an empty list instead of failing the whole panel.
+		// Helper or Docker unavailable: degrade to what is on disk instead of failing the whole panel.
 		s.opts.Log.Warn("addons list failed", "err", err)
-		writeJSON(w, http.StatusOK, addonList{Items: []addonDTO{}, Unavailable: true})
-		return
+		list, unavailable = nil, true
 	}
+	list = s.withPackages(list)
 	lan := "192.168.1.10" // demo: fixed mock address
 	if !s.opts.Demo {
 		lan = lanAddress()
 	}
-	out := addonList{Items: make([]addonDTO, 0, len(list))}
+	out := addonList{Items: make([]addonDTO, 0, len(list)), Unavailable: unavailable}
 	for _, a := range list {
 		url, blocked := addons.UIURL(r.Host, s.opts.Config.Addons.BaseDomain, lan, a)
 		out.Items = append(out.Items, addonDTO{
@@ -51,6 +52,23 @@ func (s *Server) addonsList(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// withPackages adds the packages written under the add-ons directory that has no container (a start that failed,
+// or a container removed by hand). The container list comes from the helper and cannot know about them, so without
+// this an imported add-on whose start failed would disappear from the panel exactly when it needs attention.
+func (s *Server) withPackages(list []addons.Addon) []addons.Addon {
+	known := make(map[string]bool, len(list))
+	for _, a := range list {
+		known[a.ID] = true
+	}
+	for _, a := range addons.Installed(s.addonBaseDir()) {
+		if known[a.ID] {
+			continue
+		}
+		list = append(list, a)
+	}
+	return list
 }
 
 // lanAddress picks a private, non-loopback IPv4 of this host as the alternate add-on address.
