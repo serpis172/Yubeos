@@ -30,8 +30,8 @@ test: ## Go (race) + web unit tests
 	cd web && npm test
 
 lint: check-schemas cross-build ## vet, gofmt, tsc, eslint, no-raw-colors
-	@test -z "$$(gofmt -l cmd internal web)" || (gofmt -l cmd internal web; echo "gofmt needed"; exit 1)
-	$(GO) vet ./cmd/... ./internal/... ./web
+	@test -z "$$(gofmt -l cmd internal web scripts)" || (gofmt -l cmd internal web scripts; echo "gofmt needed"; exit 1)
+	$(GO) vet ./cmd/... ./internal/... ./web ./scripts/...
 	cd web && npm run typecheck && npm run lint
 
 # Linux-only packages keep non-Linux stubs (internal/pty/pty_other.go, internal/terminal/spawn_other.go, internal/privd's
@@ -45,7 +45,7 @@ check-schemas: ## validate JSON Schemas and the OpenAPI document
 	python3 scripts/validate-schemas.py
 
 fmt: ## format Go sources
-	gofmt -w cmd internal web
+	gofmt -w cmd internal web scripts
 
 demo: web ## everything mocked, NO auth, loopback only: https://$(DEMO_ADDR)
 	$(GO) run ./cmd/yubeosd --demo --listen $(DEMO_ADDR)

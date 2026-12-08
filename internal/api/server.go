@@ -73,6 +73,10 @@ type Options struct {
 	// AddonsCatalog and AddonsMgr implement the Phase 7 catalogue and lifecycle (nil: install/remove unavailable).
 	AddonsCatalog *addons.CatalogClient
 	AddonsMgr     *addons.Manager
+	// AddonsStore is the CasaOS-format app store (nil: /addons/store answers an empty list).
+	AddonsStore *addons.Store
+	// AddonLogs reads the container log of an installed add-on (nil: 503).
+	AddonLogs addons.LogSource
 	// RepoPapers serves the ranked repo/paper lists (nil: /repopapers/* answer 503).
 	RepoPapers *repopapers.Service
 	// VMs serves the Virtual Machines section (nil: /vms/* answer 503).
@@ -165,6 +169,7 @@ func New(o Options) http.Handler {
 	s.registerJobRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
+	s.registerAddonStoreRoutes(mux)
 	// Anything else under /api/ or /ws/ is a JSON 404, never the SPA shell.
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { problem.NotFound(w, r) })
 	mux.HandleFunc("/ws/", func(w http.ResponseWriter, r *http.Request) { problem.NotFound(w, r) })

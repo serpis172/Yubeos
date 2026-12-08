@@ -126,14 +126,14 @@ func CheckCompose(m Manifest, compose []byte) error {
 			}
 		}
 		for _, v := range list(svc["volumes"]) {
-			src := volumeSource(v)
+			src, readOnly := volumeMount(v)
 			if strings.Contains(src, "docker.sock") {
 				if err := refuse("mounts docker.sock", perms.DockerSocket, "permissions.dockerSocket"); err != nil {
 					return err
 				}
 				continue
 			}
-			if systemPath(src) {
+			if systemPath(src) && !allowedHostMount(src, readOnly, declaredDev) {
 				return refuse("bind-mounts the system path "+src, false, "")
 			}
 		}
@@ -182,16 +182,46 @@ func hasEntries(v any) bool {
 
 // volumeSource returns the host side of a short ("src:dst[:mode]") or long ({type: bind, source: ...}) volume.
 func volumeSource(v any) string {
+	src, _ := volumeMount(v)
+	return src
+}
+
+// volumeMount returns the host side and whether the mount is read-only.
+func volumeMount(v any) (src string, readOnly bool) {
 	switch x := v.(type) {
 	case string:
-		src, _, _ := strings.Cut(strings.TrimSpace(x), ":")
-		return src
+		parts := strings.Split(strings.TrimSpace(x), ":")
+		if len(parts) < 2 {
+			return "", false
+		}
+		for _, opt := range parts[2:] {
+			if strings.EqualFold(strings.TrimSpace(opt), "ro") {
+				readOnly = true
+			}
+		}
+		return parts[0], readOnly
 	case map[string]any:
 		if str(x["type"]) == "bind" || x["type"] == nil {
-			return str(x["source"])
+			return str(x["source"]), truthy(x["read_only"])
 		}
 	}
-	return ""
+	return "", false
+}
+
+// Host files that every container distribution expects to find: they are read by glibc or by the app itself and
+// reveal nothing writable. Mounting one read-only is allowed; anything else under /etc still is not.
+var readOnlyHostFiles = map[string]bool{
+	"/etc/localtime": true, "/etc/timezone": true, "/etc/resolv.conf": true, "/etc/hosts": true,
+}
+
+// allowedHostMount reports a system path an add-on may still reach: one of the read-only host files, or a device
+// file the manifest declares in permissions.devices (a GPU, /dev/net/tun, /dev/kvm, /dev/snd …).
+func allowedHostMount(src string, readOnly bool, declaredDev map[string]bool) bool {
+	clean := path.Clean(strings.TrimSpace(src))
+	if readOnly && readOnlyHostFiles[clean] {
+		return true
+	}
+	return strings.HasPrefix(clean, "/dev/") && declaredDev[clean]
 }
 
 var systemRoots = []string{"/etc", "/proc", "/sys", "/boot", "/root", "/run", "/var/run", "/var/lib/docker", "/dev"}

@@ -174,6 +174,8 @@ Items are private to the account; another account's id answers `404`.
 |---|---|---|
 | GET | `/addons` | installed add-ons with state and a safe open URL (`urlBlocked: "same-host"` when ADR-0018 forbids it) |
 | GET | `/addons/catalog` | catalogue entries with `installed`/`state` and per-catalogue errors; no `q`/`category` filtering yet |
+| GET | `/addons/store` | the embedded CasaOS app store: every app converted into an add-on, with installed state, ports, mounts, permissions and the apps that cannot be installed (`errors[]`) |
+| GET | `/addons/{id}/logs?lines=1..500` | administrator: last container log lines through `compose.logs` (404 no such add-on, 502 Docker refused, 503 no source) |
 | GET | `/addons/{id}/manifest` | validated manifest (used for the permission preview) |
 | POST | `/addons/{id}/action` | `{action: install|start|stop|restart|update|rollback, values, acceptPermissions}`; runs synchronously, `202` on success |
 | DELETE | `/addons/{id}?deleteData=1` | step-up; `deleteData=1` also removes volumes |
@@ -199,7 +201,7 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | GET | `/storage/pools/{name}` · POST `:replace` · `:import` | not implemented |
 | POST | `/addons/catalogs/refresh` · GET/POST/DELETE `/addons/catalogs` | not implemented (catalogues come from the config) |
 | GET | `/addons/{id}` · POST `/addons` · PATCH `/addons/{id}/config` | not implemented (use `/addons/{id}/action`) |
-| GET | `/addons/{id}/logs` (SSE) · ANY `/addons/{id}/ui/…` | not implemented; add-on UIs open on their own origin |
+| GET | `/addons/{id}/logs` (SSE stream) · ANY `/addons/{id}/ui/…` | only a bounded snapshot exists (`?lines=`); no live stream; add-on UIs open on their own origin |
 | GET | `/repopapers/items/{id}/score` · PATCH `/repopapers/sources` | not implemented |
 | GET/PUT | `/appearance/preferences` · `/appearance/defaults` · `/appearance/themes*` · `/appearance/fonts*` | not implemented |
 | GET/POST | `/vms/{name}/snapshots` · `/vms/{name}/autostart` | not implemented; the VNC console listens on `127.0.0.1` and is not proxied |

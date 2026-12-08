@@ -89,6 +89,7 @@ func run(args []string) int {
 	srv := privd.NewServer(log, allowed...)
 	privd.RegisterSystem(srv)
 	privd.RegisterCompose(srv)       // read-only add-on discovery
+	privd.RegisterComposeLogs(srv)   // read-only container logs for the Add-ons page
 	privd.RegisterShares(srv)        // Phase 6: validated Samba/NFS configuration
 	privd.RegisterStorage(srv)       // zpool create/scrub/destroy: the daemon cannot open /dev/zfs
 	privd.RegisterDatasets(srv)      // zfs dataset/snapshot create, set, rename, destroy, rollback

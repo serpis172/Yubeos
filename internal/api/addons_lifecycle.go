@@ -144,6 +144,20 @@ func (s *Server) addonsAction(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if entry == nil {
+			// Not in a Yubeos catalogue: try the CasaOS-format store, which is where most apps come from.
+			if s.opts.AddonsStore != nil {
+				if app, ok := s.opts.AddonsStore.Get(s.addonBaseDir(), id); ok {
+					m, err := s.opts.AddonsMgr.InstallStore(r.Context(), app, req.Values, req.AcceptPermissions)
+					if err != nil {
+						s.writeAddonError(w, r, err)
+						return
+					}
+					s.opts.Log.Info("store add-on installed", "user", p.Username, "id", id, "version", m.Metadata.Version,
+						"ms", time.Since(start).Milliseconds(), "reqId", RequestID(r.Context()))
+					writeJSON(w, http.StatusAccepted, m)
+					return
+				}
+			}
 			problem.NotFound(w, r)
 			return
 		}

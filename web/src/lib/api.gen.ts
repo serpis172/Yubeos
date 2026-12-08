@@ -3190,6 +3190,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/addons/store": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** CasaOS-format app store (browsable add-ons with installed state) */
+        get: operations["listAddonStore"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/addons/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Last container log lines of an installed add-on (admin) */
+        get: operations["getAddonLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/addons/{id}/manifest": {
         parameters: {
             query?: never;
@@ -4192,6 +4226,49 @@ export interface components {
         AddonCatalogList: {
             items: components["schemas"]["AddonCatalogEntry"][];
             errors?: string[];
+        };
+        AddonLocalized: {
+            en?: string;
+            it?: string;
+        };
+        AddonStorePort: {
+            container: number;
+            host?: number;
+            protocol?: string;
+            description?: string;
+        };
+        AddonStoreApp: {
+            id: string;
+            name: string;
+            tagline?: components["schemas"]["AddonLocalized"];
+            description?: components["schemas"]["AddonLocalized"];
+            icon?: string;
+            thumbnail?: string;
+            screenshots?: string[];
+            category?: string;
+            version?: string;
+            author?: string;
+            website?: string;
+            repo?: string;
+            index?: string;
+            ports?: components["schemas"]["AddonStorePort"][];
+            volumes?: string[];
+            permissions?: string[];
+            installed: boolean;
+            state?: string;
+        };
+        AddonStoreError: {
+            id: string;
+            name?: string;
+            reason: string;
+        };
+        AddonStoreList: {
+            items: components["schemas"]["AddonStoreApp"][];
+            errors?: components["schemas"]["AddonStoreError"][];
+        };
+        AddonLogs: {
+            id: string;
+            lines: string[];
         };
         AddonManifest: {
             apiVersion?: string;
@@ -5777,6 +5854,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AddonCatalogList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAddonStore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonStoreList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getAddonLogs: {
+        parameters: {
+            query?: {
+                lines?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddonLogs"];
                 };
             };
             401: components["responses"]["Problem"];

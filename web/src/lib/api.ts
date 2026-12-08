@@ -364,7 +364,15 @@ export type AddonCatalogEntry = components["schemas"]["AddonCatalogEntry"];
 export type AddonCatalogList = components["schemas"]["AddonCatalogList"];
 export type AddonManifest = components["schemas"]["AddonManifest"];
 
+export type AddonStoreApp = components["schemas"]["AddonStoreApp"];
+export type AddonStoreList = components["schemas"]["AddonStoreList"];
+export type AddonLogs = components["schemas"]["AddonLogs"];
+
 export const getAddonCatalog = (signal?: AbortSignal) => api<AddonCatalogList>("/addons/catalog", { signal });
+/** CasaOS-format app store: every app the CasaOS store publishes, converted into a Yubeos add-on. */
+export const getAddonStore = (signal?: AbortSignal) => api<AddonStoreList>("/addons/store", { signal });
+export const getAddonLogs = (id: string, lines = 200, signal?: AbortSignal) =>
+  api<AddonLogs>(`/addons/${encodeURIComponent(id)}/logs?lines=${lines}`, { signal });
 export const getAddonManifest = (id: string, signal?: AbortSignal) =>
   api<AddonManifest>(`/addons/${encodeURIComponent(id)}/manifest`, { signal });
 export const addonAction = (id: string, action: string, values: Record<string, string> = {}, acceptPermissions = false) =>

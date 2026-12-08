@@ -61,6 +61,12 @@ func (m *Manager) Install(ctx context.Context, entry CatalogEntry, values map[st
 			return Manifest{}, err
 		}
 	}
+	return m.installPackage(ctx, manifest, compose, values, acceptRisky)
+}
+
+// installPackage is the shared second half of an install (catalogue add-on or store app): validate the values,
+// apply the permission review, write the package files and ask the helper to start it.
+func (m *Manager) installPackage(ctx context.Context, manifest Manifest, compose []byte, values map[string]string, acceptRisky bool) (Manifest, error) {
 	validated, err := manifest.Values(values)
 	if err != nil {
 		return Manifest{}, err
@@ -169,6 +175,15 @@ func RenderOverride(m Manifest, compose []byte) (string, error) {
 		fmt.Fprintf(&b, "      dev.yubeos.ui.embed: %q\n      dev.yubeos.ui.path: %q\n      dev.yubeos.ui.port: %q\n",
 			orEmbed(m.Spec.UI.Embed), orPath(m.Spec.UI.Path), fmt.Sprint(m.Spec.UI.Port))
 		fmt.Fprintf(&b, "      dev.yubeos.ui.sidebar: %q\n", fmt.Sprint(m.Spec.UI.Sidebar))
+		if m.Metadata.Icon != "" {
+			fmt.Fprintf(&b, "      dev.yubeos.icon: %q\n", m.Metadata.Icon)
+		}
+		if m.Metadata.Description != "" {
+			fmt.Fprintf(&b, "      dev.yubeos.description: %q\n", m.Metadata.Description)
+		}
+		if len(m.Metadata.Categories) > 0 {
+			fmt.Fprintf(&b, "      dev.yubeos.categories: %q\n", strings.Join(m.Metadata.Categories, ","))
+		}
 		b.WriteString("    security_opt:\n      - no-new-privileges:true\n")
 		if m.Spec.Permissions.HostNetwork {
 			b.WriteString("    # host network requested and approved by the admin\n")

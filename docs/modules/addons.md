@@ -108,3 +108,44 @@ The read-only slice ships before the lifecycle (install/update/rollback, tickete
 - **Permission review:** the manifest preview lists declared permissions; the first install without `acceptPermissions` is refused with `422` and the UI asks for explicit confirmation before retrying — no add-on gets capabilities from a silent default.
 - **API/UI:** `GET /addons/catalog`, `GET /addons/{id}/manifest`, `POST /addons/{id}/action`, `DELETE /addons/{id}?deleteData=`; `/addons` shows installed add-ons with start/stop/remove and the catalogue with install.
 - **Not verified here:** Docker is unavailable in the build environment, so the compose argv and state transitions are unit-tested against a fake runner (TD-038). The isolated subdomain proxy is still open (TD-006).
+
+## 8. CasaOS-format app store (implemented 2026-12-08)
+
+Yubeos ships the [CasaOS AppStore](https://github.com/IceWhaleTech/CasaOS-AppStore) — the catalogue behind CasaOS and
+ZimaOS — as a browsable store, so the applications a CasaOS user already knows are installable without writing a
+manifest by hand.
+
+- **Data.** `scripts/casaos-store` reads every `Apps/<name>/docker-compose.yml` from the CasaOS repository and writes
+  `internal/addons/store/casaos.json` (183 apps, ~550 KB, embedded in the binary): the compose file with the
+  fifteen-language `x-casaos` metadata blocks removed, plus the normalised English/Italian `title`, `tagline`,
+  `description` and `tips`, the icon, thumbnail, screenshots, category, `port_map`, `index`, version and author.
+  Regenerate after a CasaOS release with `go run ./scripts/casaos-store -zip … -out internal/addons/store/casaos.json`.
+- **Conversion at start-up** (`internal/addons/casaos.go`, `Store.Load` → `Prepare`): every app is turned into a
+  Yubeos package. `/DATA/AppData/$AppID/…` becomes `<addons>/<id>/appdata/…` and every other `/DATA/…` becomes
+  `<addons>/<id>/data/…`, so an add-on never writes outside the tree the helper accepts; compose `environment`
+  values that name those paths are rewritten the same way. Ports (long and short syntax), mounts and the
+  permissions the compose file actually asks for are derived from the file itself.
+- **Permissions.** `privileged`, `network_mode: host`, a `docker.sock` mount, `devices:` entries and `/dev/...` bind
+  mounts are declared in the generated manifest, so the admin approval dialog (`422` → confirm → retry) names exactly
+  what the app gets. Host `pid`/`ipc` namespaces, `/run`, `/` and other system binds are still refused: those apps
+  appear in the store with the reason instead of disappearing (11 of 183 today, e.g. Glances, Netdata, Roon Server).
+  Two narrow allowances make ordinary apps work: a **read-only** mount of `/etc/localtime`, `/etc/timezone`,
+  `/etc/resolv.conf` or `/etc/hosts` (the conversion forces `:ro`), and a bind mount of a device file the manifest
+  declares (`/dev/dri`, `/dev/net/tun`, `/dev/kvm`, …).
+- **Install.** `POST /addons/{id}/action` with `action: install` looks in the Yubeos catalogues first and then in the
+  store; the converted compose file, the generated `compose.yubeos.yaml` (labels plus `no-new-privileges`) and
+  `addon.yaml` are written to the add-on directory and `compose.lifecycle` starts them like any other add-on.
+- **Container logs.** `GET /addons/{id}/logs?lines=1..500` (administrator) reads the last lines through the new
+  read-only helper method `compose.logs`, which resolves the add-on directory exactly like `compose.lifecycle`
+  (symlink-safe, inside `/var/lib/yubeos/addons`) and runs a fixed `docker compose … logs --no-color --tail N`.
+  Output is capped at 256 KiB and the newest lines win. `404` means the helper resolved the id and found no
+  package (it surfaces as the typed `addons.ErrNotFound`, never as a message match), `502` means the package exists
+  but Docker or the helper failed, `503` means no log source is wired at all.
+- **API/UI.** `GET /addons/store` returns the converted apps with their installed state, ports, mounts, permissions
+  and the refusal reasons; `/addons` gained a searchable, category-filtered card grid, a detail dialog (description,
+  ports, mounts, permissions, screenshots, website) and a log viewer for installed add-ons. Icons and categories are
+  also written as container labels (`dev.yubeos.icon`, `dev.yubeos.description`, `dev.yubeos.categories`) so the
+  installed list shows them.
+- **Not done.** No store refresh over HTTP (the embedded copy is what ships), no signature on the store, no
+  image-digest pinning, and the conversion has never run against a live Docker daemon (TD-038): the generated
+  packages are validated by tests (`TestBuiltinStore` converts all 183 apps and runs `CheckCompose` on each).

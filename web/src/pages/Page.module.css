@@ -36,3 +36,23 @@
 .table td { padding: 7px 8px; border-bottom: 1px solid var(--y-border); vertical-align: middle; }
 .table tr:hover td { background: var(--y-surface-2); }
 .logs { margin: 0; padding: 12px; background: var(--y-surface-2); border: 1px solid var(--y-border); border-radius: var(--y-radius); font-family: var(--y-font-mono); font-size: 12px; line-height: 1.5; overflow-x: auto; max-height: 420px; white-space: pre-wrap; word-break: break-word; }
+
+/* App store (CasaOS-format catalogue) and add-on dialogs. */
+.storeBar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.storeSearch { flex: 1; min-width: 220px; background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 9px 12px; font: inherit; }
+.storeSearch:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { background: var(--y-surface-2); color: var(--y-text-muted); border: 1px solid var(--y-border); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.chipActive { border-color: var(--y-accent); color: var(--y-accent); }
+.storeGrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.storeCard { display: grid; gap: 8px; padding: 14px; background: var(--y-surface-2); border: 1px solid var(--y-border); border-radius: var(--y-radius); text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.storeCard:hover { border-color: var(--y-accent); }
+.storeHead { display: flex; gap: 10px; align-items: center; }
+.storeIcon { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; background: var(--y-surface-1); padding: 4px; flex: none; }
+.storeTitle { display: grid; gap: 1px; }
+.storeTitle strong { font-size: 14px; }
+.tagline { color: var(--y-text-muted); font-size: 12.5px; margin: 0; }
+.modalBackdrop { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; z-index: 60; background: color-mix(in srgb, var(--y-bg) 78%, transparent); backdrop-filter: blur(2px); }
+.modal { background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 20px; width: min(720px, 100%); max-height: 85vh; overflow: auto; display: grid; gap: 14px; }
+.description { white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; color: var(--y-text); margin: 0; }
+.shots { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }

@@ -340,6 +340,12 @@ func run(args []string, environ []string) int {
 	// Add-on catalogue + lifecycle: Docker work happens in the helper; in --demo everything is recorded locally.
 	addonMgr := &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
 	addonCatalog := &addons.CatalogClient{DB: database.DB}
+	// The CasaOS-format app store ships with the binary; every app is converted into a Yubeos package on install.
+	addonStore := &addons.Store{}
+	var addonLogs addons.LogSource = addons.PrivLogs{Caller: priv.NewClient(*privSocket)}
+	if *demo {
+		addonLogs = addons.DemoLogs{}
+	}
 
 	// Linux accounts are created by yubeos-userd (its own root service: useradd writes /etc, which yubeos-priv is not
 	// allowed to do); --demo records the call locally so the page's flow can be tried without root.
@@ -360,7 +366,8 @@ func run(args []string, environ []string) int {
 		DB: database, ConfigPath: configForBackup, StateDir: state, LatestSchema: latestSchema,
 		LinuxUsers: linuxUsers,
 		Metrics:    store, Rollup: rollup, Prefs: prefSt, Addons: addonSvc, Terminal: termSvc, Tokens: tokens, Files: fileSvc,
-		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr, RepoPapers: rpSvc,
+		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr,
+		AddonsStore: addonStore, AddonLogs: addonLogs, RepoPapers: rpSvc,
 		VMs: vmSvc, Access: accessPolicy, Accounts: identity.SQLStore{DB: database.DB}, Audit: auditLog,
 		Alerts: alertSvc, AlertsCollect: alertCollect, Logs: journalReader, Jobs: jobSvc,
 		LockdownFile: filepath.Join(state, "lockdown")})

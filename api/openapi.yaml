@@ -2950,6 +2950,64 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /addons/store:
+    get:
+      operationId: listAddonStore
+      tags:
+      - addons
+      summary: CasaOS-format app store (browsable add-ons with installed state)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddonStoreList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /addons/{id}/logs:
+    get:
+      operationId: getAddonLogs
+      tags:
+      - addons
+      summary: Last container log lines of an installed add-on (admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: lines
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 200
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddonLogs'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/Problem'
+        '422':
+          $ref: '#/components/responses/Problem'
+        '502':
+          $ref: '#/components/responses/Problem'
+        '503':
+          $ref: '#/components/responses/Problem'
+
   /addons/{id}/manifest:
     get:
       operationId: getAddonManifest
@@ -5436,6 +5494,114 @@ components:
           items:
             $ref: '#/components/schemas/AddonCatalogEntry'
         errors:
+          type: array
+          items:
+            type: string
+    AddonLocalized:
+      type: object
+      properties:
+        en:
+          type: string
+        it:
+          type: string
+    AddonStorePort:
+      type: object
+      required:
+      - container
+      properties:
+        container:
+          type: integer
+        host:
+          type: integer
+        protocol:
+          type: string
+        description:
+          type: string
+    AddonStoreApp:
+      type: object
+      required:
+      - id
+      - name
+      - installed
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        tagline:
+          $ref: '#/components/schemas/AddonLocalized'
+        description:
+          $ref: '#/components/schemas/AddonLocalized'
+        icon:
+          type: string
+        thumbnail:
+          type: string
+        screenshots:
+          type: array
+          items:
+            type: string
+        category:
+          type: string
+        version:
+          type: string
+        author:
+          type: string
+        website:
+          type: string
+        repo:
+          type: string
+        index:
+          type: string
+        ports:
+          type: array
+          items:
+            $ref: '#/components/schemas/AddonStorePort'
+        volumes:
+          type: array
+          items:
+            type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        installed:
+          type: boolean
+        state:
+          type: string
+    AddonStoreError:
+      type: object
+      required:
+      - id
+      - reason
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        reason:
+          type: string
+    AddonStoreList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AddonStoreApp'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/AddonStoreError'
+    AddonLogs:
+      type: object
+      required:
+      - id
+      - lines
+      properties:
+        id:
+          type: string
+        lines:
           type: array
           items:
             type: string
