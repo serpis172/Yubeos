@@ -43,6 +43,11 @@ func ETag(size int64, mod time.Time) string {
 // ReadText opens p for the viewer. Binary files answer with no content (the UI shows a download instead) and a file
 // larger than MaxEditBytes is truncated, which the UI must not let the user save.
 func (s *Service) ReadText(acc Access, rootID, p string) (TextFile, error) {
+	if sess, err := s.session(acc); err != nil {
+		return TextFile{}, err
+	} else if sess != nil {
+		return s.readTextWorker(sess, acc, rootID, p)
+	}
 	or, clean, root, level, err := s.open(acc, rootID, p, LevelRead)
 	if err != nil {
 		return TextFile{}, err
@@ -103,6 +108,11 @@ func isBinary(b []byte) bool {
 // renamed over the target, so a crash never leaves half a note. A non-empty etag adds optimistic concurrency: if the
 // file changed since it was opened the save is refused with ErrStale instead of quietly losing the other edit.
 func (s *Service) WriteText(acc Access, rootID, p, content, etag string) (TextFile, error) {
+	if sess, err := s.session(acc); err != nil {
+		return TextFile{}, err
+	} else if sess != nil {
+		return s.writeTextWorker(sess, acc, rootID, p, content, etag)
+	}
 	if len(content) > MaxEditBytes {
 		return TextFile{}, ErrTooLarge
 	}

@@ -3,7 +3,9 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useT } from "../i18n";
 import { ApiError, deleteEntry, downloadArchive, extractArchive, fileDownloadUrl, getFileRoots, listFiles,
   makeDirectory, renameEntry, uploadFile } from "../lib/api";
+import { useMe } from "../auth/useMe";
 import { FileViewer } from "./FileViewer";
+import { ShareFolder } from "./ShareFolder";
 import styles from "../pages/Page.module.css";
 
 const fmtBytes = (n: number): string => {
@@ -45,6 +47,9 @@ export function FilesPage() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<{ path: string; name: string } | null>(null);
+  const [sharing, setSharing] = useState<{ abs: string; name: string } | null>(null);
+  const me = useMe();
+  const canShare = me.data?.role === "admin";
 
   useEffect(() => {
     if (!root && roots.data?.roots.length) setRoot(roots.data.roots[0]!.id);
@@ -68,6 +73,7 @@ export function FilesPage() {
   }, [entries, filter]);
   const segments = useMemo(() => (path === "." ? [] : path.split("/")), [path]);
   // files.roots mode: ro — the server refuses the writes too, this only hides buttons that cannot work.
+  const rootPath = roots.data?.roots.find((r) => r.id === root)?.path ?? "";
   const readOnly = roots.data?.roots.find((r) => r.id === root)?.readOnly === true;
   const noRoots = roots.data?.roots.length === 0;
 
@@ -233,6 +239,16 @@ export function FilesPage() {
                       {!e.dir && /\.zip$/i.test(e.name) && (
                         <button className={styles.iconButton} title={t("files.extract")} onClick={() => extract(e.path, e.name)} disabled={busy || readOnly}>⧉</button>
                       )}
+                      {e.dir && canShare && rootPath && (
+                        <button
+                          className={styles.iconButton}
+                          title={t("files.share")}
+                          onClick={() => setSharing({ abs: `${rootPath}/${e.path}`, name: e.name })}
+                          disabled={busy}
+                        >
+                          ⤴
+                        </button>
+                      )}
                       <button className={styles.iconButton} title={t("files.rename")} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>✎</button>
                       <button className={styles.iconButton} title={t("files.delete")} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>✕</button>
                     </span>
@@ -253,6 +269,8 @@ export function FilesPage() {
         <FileViewer root={root} path={open.path} name={open.name}
                     onClose={() => setOpen(null)} onSaved={() => void qc.invalidateQueries({ queryKey: ["files"] })} />
       )}
+
+      {sharing && <ShareFolder path={sharing.abs} name={sharing.name} onClose={() => setSharing(null)} />}
     </section>
   );
 }

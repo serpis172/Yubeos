@@ -301,11 +301,28 @@ func (s *Service) sourceStates(ctx context.Context) map[string]bool {
 	return states
 }
 
+// knownSource reports whether name is a source this installation actually reads: the three network sources, plus
+// whatever the configured reader reports (the demo reader has its own single "demo" source).
+func (s *Service) knownSource(name string) bool {
+	if IsSource(name) {
+		return true
+	}
+	if s.Src == nil {
+		return false
+	}
+	for _, st := range s.Src.Status() {
+		if st.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // SetSourceEnabled stores the on/off switch for one source. A disabled source is skipped by the next Refresh and the
 // cached items stay available, so turning a source off never empties the page.
 func (s *Service) SetSourceEnabled(ctx context.Context, name string, enabled bool) error {
-	if !IsSource(name) {
-		return fmt.Errorf("%w: source must be github|arxiv|huggingface", ErrInvalid)
+	if !s.knownSource(name) {
+		return fmt.Errorf("%w: unknown source %q", ErrInvalid, name)
 	}
 	if s.Store == nil {
 		return errors.New("repopapers: not configured")

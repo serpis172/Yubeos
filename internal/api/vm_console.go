@@ -66,7 +66,7 @@ func (s *Server) vmConsoleOpen(w http.ResponseWriter, r *http.Request) {
 func (s *Server) vmConsoleWS(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	entry := s.takeConsole(r.PathValue("id"))
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.wsOriginPatterns()})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.wsOriginPatterns(r)})
 	if err != nil {
 		if entry != nil {
 			_ = entry.con.Close()

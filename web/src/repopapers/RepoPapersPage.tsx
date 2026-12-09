@@ -7,6 +7,13 @@ import { Library } from "./Library";
 
 const WINDOWS = ["7d", "30d", "90d", "180d"] as const;
 
+/** A source that never ran reports the zero timestamp (year 1), not a missing field: read it as "never". */
+function when(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) || d.getUTCFullYear() <= 1 ? "" : d.toLocaleString();
+}
+
 /** Repo-Papers (docs/modules/repo-papers.md, Phase 8): deterministic rankings over cached snapshots. */
 export function RepoPapersPage() {
   const t = useT();
@@ -72,7 +79,7 @@ export function RepoPapersPage() {
 
   const hidden = (id: string) => state[id] === "hidden";
   const list = tab === "repos" ? repos : papers;
-  const updated = tab === "repos" ? repos.data?.updatedAt : papers.data?.updatedAt;
+  const updated = when(tab === "repos" ? repos.data?.updatedAt : papers.data?.updatedAt);
 
   return (
     <section className={styles.page}>
@@ -109,7 +116,7 @@ export function RepoPapersPage() {
       {error && <p className={styles.error} role="alert">{error}</p>}
       {list.isPending && <div className={styles.card} aria-busy="true">{t("rp.loading")}</div>}
       {list.isError && <p className={styles.error} role="alert">{t("rp.loadFailed")}</p>}
-      {updated && <p className={styles.muted}>{t("rp.updated", { when: new Date(updated).toLocaleString() })}</p>}
+      {updated && <p className={styles.muted}>{t("rp.updated", { when: updated })}</p>}
       {list.data && (tab === "repos" ? repos.data!.items.length : papers.data!.items.length) === 0 && (
         <div className={styles.card}><p className={styles.muted}>{t("rp.empty")}</p></div>
       )}
@@ -217,7 +224,7 @@ function SourcesButton() {
                       {s.lastError
                         ? s.lastError
                         : s.lastFetch
-                          ? t("rp.sourcesLast", { when: new Date(s.lastFetch).toLocaleString() })
+                          ? t("rp.sourcesLast", { when: when(s.lastFetch) })
                           : t("rp.sourcesNever")}
                     </span>
                   </div>

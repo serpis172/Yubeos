@@ -186,6 +186,8 @@ export const listJobs = (state: string, limit: number, signal?: AbortSignal) =>
   api<{ items: Job[] }>(`/jobs?state=${encodeURIComponent(state)}&limit=${limit}`, { signal });
 export const getJob = (id: string, signal?: AbortSignal) => api<Job>(`/jobs/${encodeURIComponent(id)}`, { signal });
 export const cancelJob = (id: string) => api<Job>(`/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+/** Writes the state archive now and answers with the job that does it. */
+export const startBackup = () => api<Job>("/backups", { method: "POST" });
 export const applyPolicies = () => api<{ jobId: string; kind: string }>("/storage/policies/apply", { method: "POST" });
 
 export const uploadRestore = (file: File, typed: string) => {

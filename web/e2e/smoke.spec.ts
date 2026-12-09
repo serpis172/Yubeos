@@ -1,0 +1,94 @@
+import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const zipFixture = path.join(here, "fixtures", "smoke.zip");
+
+/** A name that does not collide with an earlier run: the demo keeps its state directory between runs. */
+const unique = (prefix: string, suffix = ""): string => `${prefix}-${Date.now()}${suffix}`;
+
+test("the dashboard renders without a page error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(String(err)));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the command palette opens a page", async ({ page }) => {
+  await page.goto("/");
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("textbox", { name: "Search pages" });
+  await search.fill("files");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/\/files$/);
+  await expect(page.getByRole("heading", { name: "File Explorer" })).toBeVisible();
+});
+
+test("a ZIP is uploaded and extracted from the explorer", async ({ page }) => {
+  await page.goto("/files");
+  const name = unique("smoke", ".zip");
+  const dest = unique("unzipped");
+
+  await page.setInputFiles('input[type="file"]', { name, mimeType: "application/zip", buffer: readFileSync(zipFixture) });
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(row).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept(dest));
+  await row.getByTitle("Extract ZIP").click();
+
+  // The extracted folder appears in the listing; opening it shows the archive's own member.
+  const folder = page.getByRole("row").filter({ hasText: dest });
+  await expect(folder).toBeVisible();
+  await folder.getByRole("button", { name: dest }).click();
+  await expect(page.getByRole("row").filter({ hasText: "smoke.txt" })).toBeVisible();
+});
+
+test("a folder is shared from the explorer", async ({ page }) => {
+  await page.goto("/files");
+  const row = page.getByRole("row").filter({ hasText: "Documents" });
+  await row.getByTitle("Share this folder").click();
+
+  const dialog = page.getByRole("dialog", { name: "Share a folder" });
+  await expect(dialog).toBeVisible();
+  const share = unique("smoke-share");
+  await dialog.getByLabel("Share name").fill(share);
+  await dialog.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(dialog.getByRole("status")).toContainText(share);
+});
+
+test("an installed add-on offers a rollback", async ({ page }) => {
+  await page.goto("/addons");
+  await expect(page.getByRole("button", { name: "Roll back" }).first()).toBeVisible();
+});
+
+test("a repo-papers source can be switched off and on", async ({ page }) => {
+  await page.goto("/repo-papers");
+  await page.getByRole("button", { name: "Sources" }).click();
+  const panel = page.getByLabel("Sources", { exact: true });
+  await expect(panel).toBeVisible();
+  await panel.getByRole("button", { name: "Disable" }).first().click();
+  await expect(panel.getByRole("button", { name: "Enable" }).first()).toBeVisible();
+  // Leave the demo as it was found.
+  await panel.getByRole("button", { name: "Enable" }).first().click();
+  await expect(panel.getByRole("button", { name: "Disable" }).first()).toBeVisible();
+});
+
+test("the recordings panel opens", async ({ page }) => {
+  await page.goto("/terminal");
+  await page.getByRole("button", { name: "Recordings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Recordings" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/No recording yet|Session recording is off/);
+});
+
+test("the activity tray runs a backup", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Activity" }).click();
+  const tray = page.getByRole("dialog", { name: "Long-running work" });
+  await expect(tray).toBeVisible();
+  await tray.getByRole("button", { name: "Write a backup now" }).click();
+  await expect(tray.getByRole("listitem").filter({ hasText: "backup" }).first()).toBeVisible();
+});

@@ -168,7 +168,7 @@ func (s *Server) terminalWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer at.Close()
 
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.wsOriginPatterns()})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.wsOriginPatterns(r)})
 	if err != nil {
 		return // Accept already answered (bad origin, not an upgrade request, …)
 	}

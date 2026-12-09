@@ -125,6 +125,7 @@ Format: YAML (JSON is accepted too), normally `/etc/yubeos/config.yaml`; see `pa
 | `repopapers` | `enabled` (`true`), `githubTokenFile`, `sources` (`github`, `arxiv`, `semanticscholar`, `huggingface`) |
 | `logging` | `level` (`info`), `format` (`json`) |
 | `access` | `allowCidrs` (`[]` = no restriction; local origins always allowed) |
+| `backup` | `scheduleHours` (`24`; `0` disables the scheduled export), `keep` (`7` archives under `<state-dir>/backups`) |
 
 ### Metric series names
 

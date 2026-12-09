@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"testing"
 	"time"
 
@@ -43,6 +44,33 @@ func TestOriginPatternsAgainstWebsocketAccept(t *testing.T) {
 		if try(o) {
 			t.Errorf("origin %q accepted", o)
 		}
+	}
+}
+
+// A demo opened through a tunnel or a proxy is still same-host for that address: the served host must be accepted next
+// to loopback, while a different one is still refused.
+func TestDemoOriginPatternsIncludeTheServedHost(t *testing.T) {
+	s := &Server{opts: Options{Demo: true}}
+	r, err := http.NewRequest("GET", "http://pv-example.test/ws/metrics", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patterns := s.wsOriginPatterns(r)
+	match := func(host string) bool {
+		for _, p := range patterns {
+			if ok, err := path.Match(p, host); err == nil && ok {
+				return true
+			}
+		}
+		return false
+	}
+	for _, host := range []string{"127.0.0.1", "127.0.0.1:8443", "pv-example.test", "pv-example.test:443"} {
+		if !match(host) {
+			t.Errorf("host %q refused: %v", host, patterns)
+		}
+	}
+	if match("evil.test") {
+		t.Errorf("a foreign host is accepted: %v", patterns)
 	}
 }
 

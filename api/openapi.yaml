@@ -361,6 +361,27 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Problem'
+  /backups:
+    post:
+      tags:
+      - system
+      summary: Write a state backup now (admin)
+      description: >-
+        Starts the same archive the scheduled backup writes (database plus configuration) and answers with the job,
+        so the caller can follow it through GET /jobs/{id}.
+      responses:
+        '202':
+          description: The job that writes the archive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Problem'
   /jobs:
     get:
       tags:

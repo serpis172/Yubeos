@@ -26,6 +26,7 @@ type Config struct {
 	RepoPapers RepoPapers `json:"repopapers"`
 	Logging    Logging    `json:"logging"`
 	Access     Access     `json:"access"`
+	Backup     Backup     `json:"backup"`
 }
 
 // Access restricts which client networks may reach the login at all (applied before any auth logic).
@@ -180,6 +181,15 @@ type RepoPapers struct {
 	Sources         []string `json:"sources"`
 }
 
+// Backup is the scheduled export of the daemon state (docs/ROADMAP.md Item 8). The archive carries the database and
+// the configuration file; user data and credentials are deliberately not in it.
+type Backup struct {
+	// ScheduleHours is how often the daemon writes an archive into <state-dir>/backups; 0 disables the schedule.
+	ScheduleHours int `json:"scheduleHours"`
+	// Keep is how many archives stay on disk: the oldest are deleted after a successful run.
+	Keep int `json:"keep"`
+}
+
 type Logging struct {
 	Level  string `json:"level"`  // debug | info | warn | error
 	Format string `json:"format"` // json | text
@@ -204,6 +214,7 @@ func Default() Config {
 			Enabled: true,
 			Sources: []string{"github", "arxiv", "semanticscholar", "huggingface"},
 		},
+		Backup:  Backup{ScheduleHours: 24, Keep: 7},
 		Logging: Logging{Level: "info", Format: "json"},
 	}
 }
@@ -375,6 +386,12 @@ func (c Config) Validate() error {
 	}
 	if c.Auth.LockoutMinutes < 1 || c.Auth.LockoutMinutes > 1440 {
 		bad("auth.lockoutMinutes must be 1..1440")
+	}
+	if c.Backup.ScheduleHours < 0 || c.Backup.ScheduleHours > 168 {
+		bad("backup.scheduleHours must be 0..168 (0 disables the scheduled backup)")
+	}
+	if c.Backup.Keep < 1 || c.Backup.Keep > 90 {
+		bad("backup.keep must be 1..90")
 	}
 	if c.Auth.GlobalFailureLimit < 10 || c.Auth.GlobalFailureLimit > 10000 {
 		bad("auth.globalFailureLimit must be 10..10000")

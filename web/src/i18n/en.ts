@@ -832,6 +832,19 @@ const en = {
   "addons.rollbackHint": "Return the add-on to the version it had before the last update.",
   "addons.rollbackConfirm": "Roll back {name} to the previous version?",
 
+  "files.share": "Share this folder",
+  "files.shareTitle": "Share a folder",
+  "files.shareHint": "The folder is exported with SMB or NFS and the configuration is applied now. SMB users still need an SMB password in Sharing; an NFS export needs at least one client.",
+  "files.shareName": "Share name",
+  "files.shareProtocol": "Protocol",
+  "files.shareClients": "Clients (IP or CIDR, comma separated)",
+  "files.shareReadOnly": "Read-only",
+  "files.shareCreate": "Share",
+  "files.shareWorking": "Sharing…",
+  "files.shareClose": "Close",
+  "files.shareDone": "Shared as {name} and applied.",
+  "files.shareStored": "Saved as {name}, but applying it failed. Apply it again in Sharing.",
+  "files.shareFailed": "Could not create the share.",
   "files.extractPrompt": "Extract into this folder. Existing files are kept unless you confirm a replace.",
 
   "rp.sourcesDisabled": "Disabled",
@@ -851,6 +864,21 @@ const en = {
   "shell.palette": "Search pages",
   "shell.paletteHint": "Type a page name, then Enter",
   "shell.paletteEmpty": "No page matches.",
+
+  "jobs.trigger": "Activity",
+  "jobs.title": "Long-running work",
+  "jobs.hint": "Snapshots, backups and restores keep running when you close the page. The list shows what the server is doing and how far it got.",
+  "jobs.empty": "No job yet.",
+  "jobs.unavailable": "The job list is not available to this account.",
+  "jobs.close": "Close the activity list",
+  "jobs.cancel": "Cancel",
+  "jobs.backupNow": "Write a backup now",
+  "jobs.cancelFailed": "Could not cancel this job.",
+  "jobs.state.queued": "queued",
+  "jobs.state.running": "running",
+  "jobs.state.succeeded": "done",
+  "jobs.state.failed": "failed",
+  "jobs.state.cancelled": "cancelled",
 } as const;
 
 export default en;

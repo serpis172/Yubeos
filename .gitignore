@@ -23,3 +23,7 @@ tsconfig.tsbuildinfo
 
 # local verification screenshots
 artifacts/
+
+# Playwright (web/e2e): traces and reports are build output
+web/test-results/
+web/playwright-report/

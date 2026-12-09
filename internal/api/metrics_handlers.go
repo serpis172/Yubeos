@@ -143,8 +143,14 @@ func (l *wsLimiter) release(user string) {
 	l.mu.Unlock()
 }
 
-func (s *Server) wsOriginPatterns() []string {
-	return originPatterns(s.opts.Config.Server.AllowedHosts, s.opts.Demo) // same host is always accepted
+func (s *Server) wsOriginPatterns(r *http.Request) []string {
+	patterns := originPatterns(s.opts.Config.Server.AllowedHosts, s.opts.Demo) // same host is always accepted
+	if s.opts.Demo && r != nil && r.Host != "" {
+		// A demo is opened on whatever address serves it: a tunnel, a proxy, a VM preview. The page is then same-host
+		// for that address, so its own host is accepted next to loopback. A foreign origin still fails.
+		patterns = append(patterns, originPatterns([]string{r.Host}, false)...)
+	}
+	return patterns
 }
 
 // originPatterns turns the allowed hosts into patterns for websocket.Accept, which matches them (path.Match) against
@@ -183,7 +189,7 @@ func (s *Server) metricsWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.ws.release(p.Username)
 
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.wsOriginPatterns()})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.wsOriginPatterns(r)})
 	if err != nil {
 		return // Accept already answered (bad origin, not an upgrade request, …)
 	}

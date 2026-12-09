@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMe } from "../auth/useMe";
+import { useT, type Key } from "../i18n";
+import { ApiError, cancelJob, listJobs, startBackup, type Job } from "../lib/api";
+import styles from "./JobsTray.module.css";
+
+/** A job is worth polling while it runs; a finished one only changes when someone starts a new job. */
+const isActive = (job: Job): boolean => job.state === "queued" || job.state === "running";
+
+/**
+ * The jobs tray (docs/ROADMAP.md follow-ups): the registry behind GET /api/v1/jobs is admin-only, so the button is
+ * drawn only for an administrator. It polls while the page is open, which is the only way a tray can show a job that
+ * another tab started.
+ */
+export function JobsTray() {
+  const t = useT();
+  const me = useMe();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const admin = me.data?.role === "admin";
+
+  const jobs = useQuery({
+    queryKey: ["jobs"],
+    queryFn: ({ signal }) => listJobs("", 20, signal),
+    enabled: admin,
+    retry: false,
+    refetchInterval: (query) => ((query.state.data?.items ?? []).some(isActive) ? 3_000 : 15_000),
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  if (!admin) return null;
+  const items = jobs.data?.items ?? [];
+  const active = items.filter(isActive).length;
+
+  const backup = async () => {
+    setError("");
+    try { await startBackup(); await qc.invalidateQueries({ queryKey: ["jobs"] }); }
+    catch (e) { setError(e instanceof ApiError ? e.message : t("jobs.cancelFailed")); }
+  };
+
+  const cancel = async (id: string) => {
+    setError("");
+    try { await cancelJob(id); await qc.invalidateQueries({ queryKey: ["jobs"] }); }
+    catch (e) { setError(e instanceof ApiError ? e.message : t("jobs.cancelFailed")); }
+  };
+
+  return (
+    <div className={styles.wrap}>
+      <button type="button" className={styles.trigger} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {t("jobs.trigger")}
+        {active > 0 && <span className={styles.badge} aria-hidden="true">{active}</span>}
+        {active > 0 && <span className={styles.srOnly}>{`${active} ${t("jobs.state.running")}`}</span>}
+      </button>
+      {open && (
+        <div className={styles.panel} role="dialog" aria-modal="false" aria-label={t("jobs.title")}>
+          <div className={styles.head}>
+            <strong>{t("jobs.title")}</strong>
+            <button type="button" className={styles.close} aria-label={t("jobs.close")} onClick={() => setOpen(false)}>×</button>
+          </div>
+          <p className={styles.hint}>{t("jobs.hint")}</p>
+          <button type="button" className={styles.backup} onClick={() => void backup()}>{t("jobs.backupNow")}</button>
+          {jobs.isError && <p className={styles.error} role="alert">{t("jobs.unavailable")}</p>}
+          {error && <p className={styles.error} role="alert">{error}</p>}
+          {jobs.data && items.length === 0 && <p className={styles.empty}>{t("jobs.empty")}</p>}
+          {items.length > 0 && (
+            <ul className={styles.list}>
+              {items.map((job) => (
+                <li key={job.id} className={styles.item}>
+                  <div className={styles.row}>
+                    <b>{job.kind}</b>
+                    <span className={styles.state} data-state={job.state}>{t(`jobs.state.${job.state ?? ""}` as Key)}</span>
+                  </div>
+                  <progress className={styles.bar} max={100} value={Math.round(job.progress * 100)} aria-label={job.kind} />
+                  <div className={styles.row}>
+                    <span className={styles.meta}>
+                      {job.error ? job.error : job.message ?? ""}
+                      {job.actor ? ` · ${job.actor}` : ""}
+                    </span>
+                    {isActive(job) && (
+                      <button type="button" className={styles.cancel} onClick={() => void cancel(job.id)}>{t("jobs.cancel")}</button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

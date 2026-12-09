@@ -19,5 +19,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // e2e/ is Playwright's: it needs a running daemon, not jsdom.
+    exclude: ["node_modules/**", "dist/**", "e2e/**"],
   },
 });

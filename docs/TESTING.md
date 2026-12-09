@@ -36,6 +36,18 @@ Fixtures are sanitised (serial numbers, WWNs, hostnames, IPs, MACs replaced) by 
 
 Coverage is a signal, not a goal: ≥ 80 % on `internal/{auth,privd,files,storage,addons,repopapers}`, ≥ 70 % overall. These are targets measured with `make test`/`-cover`, not a CI gate yet. **No merge** with failing required checks, new `// TODO` without issue link, or new debt without a TECH-DEBT entry. Flaky test policy: quarantined within 24 h, fixed within a week or deleted.
 
+### 5.1 End-to-end smoke (Playwright)
+
+`web/e2e/smoke.spec.ts` drives the demo daemon through the screens a unit test cannot reach: the dashboard and the command palette, a ZIP upload and extraction, sharing a folder from the explorer, the add-on rollback, the Repo-Papers source switch, the recordings panel, the activity tray and a backup taken from it.
+
+```bash
+cd web && npm run build && cd ..
+go run ./cmd/yubeosd --demo --no-tls --listen 127.0.0.1:8443 &
+cd web && npm run test:e2e          # YUBEOS_URL overrides the default http://127.0.0.1:8443
+```
+
+It needs a running demo with the built UI and a Chromium that Playwright can launch: `npx playwright install chromium` downloads the browser, and `npx playwright install-deps chromium` (root) installs the system libraries. It is a smoke test, not a replacement for the unit tests: each case proves a screen opens and its main action reaches the API. A machine without the system libraries cannot run it (the browser refuses to start); the VM lab runs it as part of the release checklist.
+
 ## 6. Release checklist (excerpt)
 
 Clean install + upgrade tests on Ubuntu 24.04 and Debian 13 · destructive-operation negative tests · 24 h soak (3 dashboards, 2 terminals, 1 upload loop) · SBOM + signatures verified · docs and screenshots refreshed · CHANGELOG complete.

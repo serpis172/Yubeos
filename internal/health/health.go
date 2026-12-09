@@ -40,6 +40,9 @@ const (
 	RuleDiskSMART       = "disk.smart"
 	RuleDiskTemperature = "disk.temperature"
 	RuleAuthBruteForce  = "auth.bruteforce"
+	RuleSystemLoad      = "system.load"
+	RuleSystemMemory    = "system.memory"
+	RuleBackupStale     = "backup.stale"
 )
 
 // Thresholds. They are constants on purpose: an operator who needs different ones changes them in code, so the
@@ -53,6 +56,14 @@ const (
 	// (docs/AUTHENTICATION.md §8), so a critical alert and a ban are the same event.
 	BruteForceWarning  = 10
 	BruteForceCritical = 20
+	// Load is per core, so a 32-core host is not paged because its load average is 30.
+	LoadWarningPerCore  = 2.0
+	LoadCriticalPerCore = 4.0
+	MemoryWarningPct    = 90
+	MemoryCriticalPct   = 95
+	// A backup that is older than two scheduled runs is late; a week old means the schedule is broken.
+	BackupStaleWarningHours  = 48
+	BackupStaleCriticalHours = 168
 )
 
 // Observation is one subject as the collector saw it. Kind is "pool" or "disk"; Subject is the stable name the
@@ -69,6 +80,11 @@ type Observation struct {
 	TemperatureC *int
 	// Failures is the failed-login count of an `auth` observation (the address is Subject, with the `ip:` prefix).
 	Failures int
+	// LoadPerCore and MemoryPct belong to a `system` observation.
+	LoadPerCore float64
+	MemoryPct   int
+	// BackupAgeHours belongs to a `backup` observation: 0 means the newest archive is fresh.
+	BackupAgeHours int
 }
 
 // Finding is an active problem. Evaluate is pure: same observations, same findings.
@@ -186,6 +202,38 @@ func Evaluate(obs []Observation) []Finding {
 				out = append(out, Finding{Rule: RuleAuthBruteForce, Subject: o.Subject, Severity: Warning,
 					Title:  fmt.Sprintf("Failed logins from %s", label),
 					Detail: fmt.Sprintf("%d failed sign-ins in the last ten minutes: someone is guessing, or a client keeps the old password.", o.Failures)})
+			}
+		case "system":
+			switch {
+			case o.LoadPerCore >= LoadCriticalPerCore:
+				out = append(out, Finding{Rule: RuleSystemLoad, Subject: o.Subject, Severity: Critical,
+					Title:  fmt.Sprintf("Load average %.1f per core on %s", o.LoadPerCore, label),
+					Detail: "Longer than a few minutes at this level means a process is stuck or the machine is swapping; check Settings → System → logs."})
+			case o.LoadPerCore >= LoadWarningPerCore:
+				out = append(out, Finding{Rule: RuleSystemLoad, Subject: o.Subject, Severity: Warning,
+					Title:  fmt.Sprintf("Load average %.1f per core on %s", o.LoadPerCore, label),
+					Detail: "The machine is busier than its cores can serve; a scheduled task may be running."})
+			}
+			switch {
+			case o.MemoryPct >= MemoryCriticalPct:
+				out = append(out, Finding{Rule: RuleSystemMemory, Subject: o.Subject, Severity: Critical,
+					Title:  fmt.Sprintf("Memory is %d%% used on %s", o.MemoryPct, label),
+					Detail: "The kernel starts killing processes when memory runs out; find the large consumer or add RAM."})
+			case o.MemoryPct >= MemoryWarningPct:
+				out = append(out, Finding{Rule: RuleSystemMemory, Subject: o.Subject, Severity: Warning,
+					Title:  fmt.Sprintf("Memory is %d%% used on %s", o.MemoryPct, label),
+					Detail: "A full page cache is normal, but this counts what the caches cannot release: check swap use."})
+			}
+		case "backup":
+			switch {
+			case o.BackupAgeHours >= BackupStaleCriticalHours:
+				out = append(out, Finding{Rule: RuleBackupStale, Subject: o.Subject, Severity: Critical,
+					Title:  fmt.Sprintf("No backup for %d days", o.BackupAgeHours/24),
+					Detail: "The scheduled backup is not running: check that yubeosd can write under <state-dir>/backups and that backup.scheduleHours is not 0."})
+			case o.BackupAgeHours >= BackupStaleWarningHours:
+				out = append(out, Finding{Rule: RuleBackupStale, Subject: o.Subject, Severity: Warning,
+					Title:  fmt.Sprintf("The last backup is %d hours old", o.BackupAgeHours),
+					Detail: "Older than two scheduled runs: the next one may have failed."})
 			}
 		case "disk":
 			if o.SMARTFailed {

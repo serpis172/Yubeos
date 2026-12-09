@@ -167,6 +167,8 @@ type Service struct {
 	follow bool
 	lookup GroupLookup
 	authz  Authorizer
+	// worker, when set, runs the operations as the caller's Linux account (worker.go, ADR-0015 stage 3).
+	worker Factory
 
 	mu    sync.Mutex
 	cache map[string]cachedGroups
@@ -367,23 +369,9 @@ func (s *Service) root(acc Access, id string) (rootEntry, error) {
 // need is the level the operation requires: a folder the caller may not see answers like a missing one, and a write
 // the caller may not perform is refused with ErrAccessDenied rather than pretending the path is absent.
 func (s *Service) open(acc Access, rootID, rel string, need Level) (*os.Root, string, rootEntry, Level, error) {
-	r, err := s.root(acc, rootID)
+	clean, r, level, err := s.policy(acc, rootID, rel, need)
 	if err != nil {
 		return nil, "", rootEntry{}, LevelNone, err
-	}
-	clean, err := CleanPath(rel)
-	if err != nil {
-		return nil, "", rootEntry{}, LevelNone, err
-	}
-	level, visible := s.levelsAt(acc, r, cleanRel(clean))
-	if visible < LevelView {
-		return nil, "", rootEntry{}, LevelNone, ErrNotFound
-	}
-	if level < need {
-		if need >= LevelWrite {
-			return nil, "", rootEntry{}, level, ErrAccessDenied
-		}
-		return nil, "", rootEntry{}, level, ErrNotFound
 	}
 	or, err := os.OpenRoot(r.Path)
 	if err != nil {
@@ -437,6 +425,11 @@ func ValidateName(name string) error {
 
 // List returns one page of dir (sorted by name, folders are not separated: the UI sorts).
 func (s *Service) List(acc Access, rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
+	if sess, err := s.session(acc); err != nil {
+		return ListResult{}, err
+	} else if sess != nil {
+		return s.listWorker(sess, acc, rootID, dir, limit, after, sortBy)
+	}
 	or, clean, root, level, err := s.open(acc, rootID, dir, LevelNone)
 	if err != nil {
 		return ListResult{}, err
@@ -544,6 +537,11 @@ func afterIndex(entries []Entry, after, by string) int {
 
 // Stat describes one path.
 func (s *Service) Stat(acc Access, rootID, p string) (Entry, error) {
+	if sess, err := s.session(acc); err != nil {
+		return Entry{}, err
+	} else if sess != nil {
+		return s.statWorker(sess, acc, rootID, p)
+	}
 	or, clean, _, _, err := s.open(acc, rootID, p, LevelRead)
 	if err != nil {
 		return Entry{}, err
@@ -563,6 +561,20 @@ func (s *Service) Stat(acc Access, rootID, p string) (Entry, error) {
 
 // OpenFile opens a file for download (Range requests are handled by the HTTP layer).
 func (s *Service) OpenFile(acc Access, rootID, p string) (*os.File, fs.FileInfo, error) {
+	if sess, err := s.session(acc); err != nil {
+		return nil, nil, err
+	} else if sess != nil {
+		f, _, err := s.openWorker(sess, acc, rootID, p)
+		if err != nil {
+			return nil, nil, err
+		}
+		info, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return nil, nil, mapErr(err)
+		}
+		return f, info, nil
+	}
 	or, clean, _, _, err := s.open(acc, rootID, p, LevelRead)
 	if err != nil {
 		return nil, nil, err
@@ -590,6 +602,11 @@ func (s *Service) OpenFile(acc Access, rootID, p string) (*os.File, fs.FileInfo,
 // Upload streams r into dir/name atomically: a hidden temporary file in the same directory is fsynced and renamed,
 // so a killed upload never leaves a visible partial file.
 func (s *Service) Upload(acc Access, rootID, dir, name string, r io.Reader, overwrite bool) (Entry, error) {
+	if sess, err := s.session(acc); err != nil {
+		return Entry{}, err
+	} else if sess != nil {
+		return s.uploadWorker(sess, acc, rootID, dir, name, r, overwrite)
+	}
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
@@ -646,6 +663,11 @@ func (s *Service) Upload(acc Access, rootID, dir, name string, r io.Reader, over
 
 // Mkdir creates a folder.
 func (s *Service) Mkdir(acc Access, rootID, dir, name string) (Entry, error) {
+	if sess, err := s.session(acc); err != nil {
+		return Entry{}, err
+	} else if sess != nil {
+		return s.mkdirWorker(sess, acc, rootID, dir, name)
+	}
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
@@ -669,6 +691,11 @@ func (s *Service) Mkdir(acc Access, rootID, dir, name string) (Entry, error) {
 
 // Rename renames a file or folder inside its directory (cross-directory moves are Phase 4 v1.1).
 func (s *Service) Rename(acc Access, rootID, p, newName string) (Entry, error) {
+	if sess, err := s.session(acc); err != nil {
+		return Entry{}, err
+	} else if sess != nil {
+		return s.renameWorker(sess, acc, rootID, p, newName)
+	}
 	if err := ValidateName(newName); err != nil {
 		return Entry{}, err
 	}
@@ -695,6 +722,11 @@ func (s *Service) Rename(acc Access, rootID, p, newName string) (Entry, error) {
 
 // Delete removes a file, a symlink or an empty folder. recursive also removes a non-empty folder tree.
 func (s *Service) Delete(acc Access, rootID, p string, recursive bool) error {
+	if sess, err := s.session(acc); err != nil {
+		return err
+	} else if sess != nil {
+		return s.deleteWorker(sess, acc, rootID, p, recursive)
+	}
 	or, clean, root, _, err := s.open(acc, rootID, p, LevelWrite)
 	if err != nil {
 		return err

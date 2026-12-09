@@ -7,6 +7,7 @@ import { ApiError, getSystemInfo, logout, setCsrfToken } from "../lib/api";
 import { LANGS, useLang, useT, type Key } from "../i18n";
 import { PRESETS } from "../theme/engine";
 import { useTheme } from "../theme/useTheme";
+import { JobsTray } from "../jobs/JobsTray";
 import { CommandPalette } from "./CommandPalette";
 import { Icon } from "./Icon";
 import { navGroups } from "./nav";
@@ -137,6 +138,7 @@ export function Shell() {
         ) : null}
 
         		<span className={styles.spacer} />
+		<JobsTray />
 		<button type="button" className={styles.paletteTrigger} aria-label={t("shell.palette")}
 				title={t("shell.palette")} onClick={() => setPaletteOpen(true)}>
 			⌘K

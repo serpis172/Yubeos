@@ -833,6 +833,19 @@ const it: Dict = {
   "addons.rollbackHint": "Riporta l'add-on alla versione precedente all'ultimo aggiornamento.",
   "addons.rollbackConfirm": "Tornare {name} alla versione precedente?",
 
+  "files.share": "Condividi questa cartella",
+  "files.shareTitle": "Condividi una cartella",
+  "files.shareHint": "La cartella viene esportata in SMB o NFS e la configurazione viene applicata subito. Per SMB serve ancora una password SMB in Condivisione; per NFS serve almeno un client.",
+  "files.shareName": "Nome della condivisione",
+  "files.shareProtocol": "Protocollo",
+  "files.shareClients": "Client (IP o CIDR, separati da virgola)",
+  "files.shareReadOnly": "Sola lettura",
+  "files.shareCreate": "Condividi",
+  "files.shareWorking": "Condivisione…",
+  "files.shareClose": "Chiudi",
+  "files.shareDone": "Condivisa come {name} e applicata.",
+  "files.shareStored": "Salvata come {name}, ma l'applicazione non è riuscita. Riprova da Condivisione.",
+  "files.shareFailed": "Impossibile creare la condivisione.",
   "files.extractPrompt": "Estrai in questa cartella. I file esistenti restano, a meno che tu non confermi la sostituzione.",
 
   "rp.sourcesDisabled": "Disattivata",
@@ -852,6 +865,21 @@ const it: Dict = {
   "shell.palette": "Cerca pagine",
   "shell.paletteHint": "Scrivi il nome di una pagina, poi Invio",
   "shell.paletteEmpty": "Nessuna pagina corrisponde.",
+
+  "jobs.trigger": "Attività",
+  "jobs.title": "Lavori in corso",
+  "jobs.hint": "Snapshot, backup e ripristini continuano anche con la pagina chiusa. L'elenco mostra cosa sta facendo il server e a che punto è.",
+  "jobs.empty": "Nessun lavoro.",
+  "jobs.unavailable": "L'elenco dei lavori non è disponibile per questo account.",
+  "jobs.close": "Chiudi l'elenco dei lavori",
+  "jobs.cancel": "Annulla",
+  "jobs.backupNow": "Crea un backup ora",
+  "jobs.cancelFailed": "Impossibile annullare questo lavoro.",
+  "jobs.state.queued": "in coda",
+  "jobs.state.running": "in corso",
+  "jobs.state.succeeded": "fatto",
+  "jobs.state.failed": "fallito",
+  "jobs.state.cancelled": "annullato",
 };
 
 export default it;

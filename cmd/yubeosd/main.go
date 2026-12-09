@@ -231,7 +231,10 @@ func run(args []string, environ []string) int {
 		for _, r := range cfg.Files.Roots {
 			specs = append(specs, files.Spec{Path: r.Path, Label: r.Label, Groups: r.Groups, ReadOnly: r.ReadOnly()})
 		}
-		fileSvc = files.NewSpecs(specs, cfg.Files.FollowSymlinks).WithAuthorizer(accessPolicy)
+		// Every operation runs as the caller's Linux account through a per-user worker (ADR-0015 stage 3): the
+		// daemon keeps the access model, the kernel enforces the account's permissions.
+		fileSvc = files.NewSpecs(specs, cfg.Files.FollowSymlinks).WithAuthorizer(accessPolicy).
+			WithWorker(&files.PrivWorkers{Caller: priv.NewClient(*privSocket)})
 	}
 
 	// Disk Manager: ZFS through the shell in production, deterministic fixtures in --demo.
@@ -257,6 +260,7 @@ func run(args []string, environ []string) int {
 	// Health alerts: a poller evaluates the pool/disk state the Disk Manager collects and keeps one row per
 	// (rule, subject) in SQLite; a webhook and a mail channel live in the database settings and are never returned
 	// (Item 5). A mail password is treated like the webhook URL: stored, never echoed.
+	backupDir := filepath.Join(state, "backups")
 	alertSvc := &health.Service{Store: &health.SQLStore{SQL: database.DB}, Settings: health.SQLSettings{SQL: database.DB},
 		SMTP: health.SQLSMTP{SQL: database.DB}, Log: log}
 	alertCollect := func(ctx context.Context) ([]health.Observation, error) {
@@ -271,6 +275,15 @@ func run(args []string, environ []string) int {
 			for _, f := range fails {
 				obs = append(obs, health.Observation{Kind: "auth", Subject: "ip:" + f.IP, Label: f.IP, Failures: f.Count})
 			}
+		}
+		// The host itself: load per core and memory pressure. No observation where /proc is not readable.
+		if o, ok := health.ObserveSystem(); ok {
+			obs = append(obs, o)
+		}
+		// A backup older than the schedule is a real failure: nobody notices a silent one until it is needed.
+		if newest, ok := backup.Latest(backupDir); ok {
+			obs = append(obs, health.Observation{Kind: "backup", Subject: "backup", Label: "scheduled backup",
+				BackupAgeHours: int(time.Since(newest).Hours())})
 		}
 		return obs, err
 	}
@@ -311,7 +324,10 @@ func run(args []string, environ []string) int {
 	// Sharing: rendered Samba/NFS configuration applied through the helper; in-memory in --demo.
 	var shareSvc *shares.Service
 	if *demo {
-		shareSvc = &shares.Service{Store: &shares.Mem{}, Applier: &shares.MemoryApplier{}, Roots: cfg.Files.RootPaths(), Accounts: &shares.MemoryAccounts{}}
+		// The demo File Explorer serves <state>/demo-files, not files.roots: sharing must accept the folder the
+		// explorer actually shows, or every share taken from it is refused as outside the roots.
+		shareSvc = &shares.Service{Store: &shares.Mem{}, Applier: &shares.MemoryApplier{},
+			Roots: []string{filepath.Join(state, "demo-files")}, Accounts: &shares.MemoryAccounts{}}
 		shareSvc.SeedDemo(ctx)
 	} else {
 		shareCaller := priv.NewClient(*privSocket)
@@ -362,6 +378,13 @@ func run(args []string, environ []string) int {
 			configForBackup = "/etc/yubeos/config.yaml"
 		}
 	}
+	// Scheduled backups: one archive every backup.scheduleHours under <state-dir>/backups, keeping backup.keep of
+	// them. Each run is a job, so it appears in the activity tray, and the backup.stale rule reads the newest file.
+	backupSched := &backup.Scheduler{DB: database, Dir: backupDir, ConfigPath: configForBackup,
+		AppVersion: version.Version, Every: time.Duration(cfg.Backup.ScheduleHours) * time.Hour, Keep: cfg.Backup.Keep,
+		Jobs: jobSvc, Log: log}
+	go backupSched.Run(ctx)
+
 	handler := api.New(api.Options{Config: cfg, Log: log, Clock: clock.Real{}, Demo: *demo, UI: web.FS(), Auth: authSvc, Net: cls,
 		DB: database, ConfigPath: configForBackup, StateDir: state, LatestSchema: latestSchema,
 		LinuxUsers: linuxUsers,
@@ -369,7 +392,7 @@ func run(args []string, environ []string) int {
 		Storage: storageSvc, Shares: shareSvc, AddonsCatalog: addonCatalog, AddonsMgr: addonMgr,
 		AddonsStore: addonStore, AddonLogs: addonLogs, RepoPapers: rpSvc,
 		VMs: vmSvc, Access: accessPolicy, Accounts: identity.SQLStore{DB: database.DB}, Audit: auditLog,
-		Alerts: alertSvc, AlertsCollect: alertCollect, Logs: journalReader, Jobs: jobSvc,
+		Alerts: alertSvc, AlertsCollect: alertCollect, Logs: journalReader, Jobs: jobSvc, Backups: backupSched,
 		LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,

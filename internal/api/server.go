@@ -14,6 +14,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/addons"
 	"github.com/serpis172/Yubeos/internal/audit"
 	"github.com/serpis172/Yubeos/internal/auth"
+	"github.com/serpis172/Yubeos/internal/backup"
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
@@ -97,6 +98,8 @@ type Options struct {
 	LatestSchema int
 	// Jobs is the registry of long-running work (/jobs, snapshot policy apply); nil answers 503.
 	Jobs *jobs.Service
+	// Backups runs the scheduled state export and POST /backups (nil: the route answers 503).
+	Backups *backup.Scheduler
 	// Alerts owns the health inbox (nil: /alerts/* answer 503), docs/ROADMAP.md Item 5.
 	Alerts *health.Service
 	// AlertsCollect reads the current pool/disk state for POST /alerts/check (nil: the check answers 503).
@@ -167,6 +170,7 @@ func New(o Options) http.Handler {
 	s.registerBackupRoutes(mux)
 	s.registerRestoreRoutes(mux)
 	s.registerJobRoutes(mux)
+	s.registerBackupRunRoutes(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
 	s.registerAddonStoreRoutes(mux)

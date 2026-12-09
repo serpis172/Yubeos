@@ -14,7 +14,7 @@ Yubeos is a **layer** installed on a stock **Ubuntu Server 24.04 LTS** (or Debia
 | `/var/lib/yubeos-priv/` | credential store, pepper and secret keys (root, `0700`) — **never** readable by `yubeosd` |
 | `/etc/pam.d/yubeos` | planned PAM service; `auth.mode: pam` is not implemented (TD-037), so this file is not shipped |
 | `/etc/fail2ban/filter.d/yubeos.conf`, `/etc/fail2ban/jail.d/yubeos.local` | fail2ban filter/jail on `yubeos-auth` log lines (installed if fail2ban present) |
-| `/var/lib/yubeos/` | SQLite database, TLS material, add-on compose files (`0750 yubeos`); the font store and automatic DB backups are not implemented |
+| `/var/lib/yubeos/` | SQLite database, TLS material, add-on compose files (`0750 yubeos`) and the scheduled archives under `backups/`; the font store is not implemented |
 | `/var/lib/yubeos-userd/homes/` | home directories of the Linux accounts created from Settings → Access (`0755` base, `0700` per account; `/home` is not writable inside the unit sandboxes) |
 | `/run/yubeos/priv.sock`, `/run/yubeos-userd/users.sock` | RPC sockets (`0660 root:yubeos`) |
 | `/etc/samba/yubeos.conf`, `/etc/exports.d/yubeos.exports` | managed share fragments (created on first share) |
