@@ -234,23 +234,25 @@ export function FilesPage() {
                   <td className={`${styles.muted} ${styles.nowrap}`}>{fmtDate(e.modifiedAt)}</td>
                   <td>
                     <span className={styles.rowActions}>
-                      {!e.dir && <button className={styles.iconButton} title={t("files.open")} onClick={() => setOpen({ path: e.path, name: e.name })}>↗</button>}
-                      {!e.dir && <a className={styles.iconButton} title={t("files.download")} href={fileDownloadUrl(root, e.path)}>⤓</a>}
+                      {/* The row actions are icon-only: title is the tooltip, aria-label the name a screen reader says. */}
+                      {!e.dir && <button className={styles.iconButton} title={t("files.open")} aria-label={t("files.open")} onClick={() => setOpen({ path: e.path, name: e.name })}>↗</button>}
+                      {!e.dir && <a className={styles.iconButton} title={t("files.download")} aria-label={t("files.download")} href={fileDownloadUrl(root, e.path)}>⤓</a>}
                       {!e.dir && /\.zip$/i.test(e.name) && (
-                        <button className={styles.iconButton} title={t("files.extract")} onClick={() => extract(e.path, e.name)} disabled={busy || readOnly}>⧉</button>
+                        <button className={styles.iconButton} title={t("files.extract")} aria-label={t("files.extract")} onClick={() => extract(e.path, e.name)} disabled={busy || readOnly}>⧉</button>
                       )}
                       {e.dir && canShare && rootPath && (
                         <button
                           className={styles.iconButton}
                           title={t("files.share")}
+                          aria-label={t("files.share")}
                           onClick={() => setSharing({ abs: `${rootPath}/${e.path}`, name: e.name })}
                           disabled={busy}
                         >
                           ⤴
                         </button>
                       )}
-                      <button className={styles.iconButton} title={t("files.rename")} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>✎</button>
-                      <button className={styles.iconButton} title={t("files.delete")} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>✕</button>
+                      <button className={styles.iconButton} title={t("files.rename")} aria-label={t("files.rename")} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>✎</button>
+                      <button className={styles.iconButton} title={t("files.delete")} aria-label={t("files.delete")} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>✕</button>
                     </span>
                   </td>
                 </tr>

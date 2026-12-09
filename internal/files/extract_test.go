@@ -2,6 +2,7 @@ package files
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -50,7 +51,7 @@ func TestExtractZipWritesFilesAndFolders(t *testing.T) {
 		"docs/sub/data.csv": "a,b\n1,2\n",
 	})
 	acc := Access{User: "alice", LinuxUser: "alice"}
-	e, err := svc.ExtractZip(acc, "r1", "bundle.zip", "out", false)
+	e, err := svc.ExtractZip(context.Background(), acc, "r1", "bundle.zip", "out", false)
 	if err != nil {
 		t.Fatalf("ExtractZip: %v", err)
 	}
@@ -70,7 +71,7 @@ func TestExtractZipRefusesTraversal(t *testing.T) {
 	dir := t.TempDir()
 	svc := NewSpecs([]Spec{{Path: dir, Label: "Docs"}}, false)
 	writeZip(t, filepath.Join(dir, "evil.zip"), map[string]string{"../../escape.txt": "x"})
-	_, err := svc.ExtractZip(Access{User: "alice", LinuxUser: "alice"}, "r1", "evil.zip", "out", false)
+	_, err := svc.ExtractZip(context.Background(), Access{User: "alice", LinuxUser: "alice"}, "r1", "evil.zip", "out", false)
 	if !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("err = %v, want ErrInvalidPath", err)
 	}
@@ -90,10 +91,10 @@ func TestExtractZipNeedsOverwriteForExistingFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	acc := Access{User: "alice", LinuxUser: "alice"}
-	if _, err := svc.ExtractZip(acc, "r1", "bundle.zip", "docs", false); !errors.Is(err, ErrExists) {
+	if _, err := svc.ExtractZip(context.Background(), acc, "r1", "bundle.zip", "docs", false); !errors.Is(err, ErrExists) {
 		t.Fatalf("err = %v, want ErrExists", err)
 	}
-	if _, err := svc.ExtractZip(acc, "r1", "bundle.zip", "docs", true); err != nil {
+	if _, err := svc.ExtractZip(context.Background(), acc, "r1", "bundle.zip", "docs", true); err != nil {
 		t.Fatalf("overwrite: %v", err)
 	}
 	body, err := os.ReadFile(filepath.Join(dir, "docs", "a.txt"))
@@ -106,7 +107,7 @@ func TestExtractZipRefusesReadOnlyRoot(t *testing.T) {
 	dir := t.TempDir()
 	svc := NewSpecs([]Spec{{Path: dir, ReadOnly: true}}, false)
 	writeZip(t, filepath.Join(dir, "bundle.zip"), map[string]string{"a.txt": "x"})
-	_, err := svc.ExtractZip(Access{User: "alice", LinuxUser: "alice"}, "r1", "bundle.zip", "out", false)
+	_, err := svc.ExtractZip(context.Background(), Access{User: "alice", LinuxUser: "alice"}, "r1", "bundle.zip", "out", false)
 	if !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("err = %v, want ErrReadOnly", err)
 	}

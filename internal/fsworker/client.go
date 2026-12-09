@@ -128,6 +128,19 @@ func (s *Session) OpenWrite(ctx context.Context, root, rel string, create bool) 
 	return s.open(ctx, root, rel, flags)
 }
 
+// Create opens rel for writing, truncating an existing file when overwrite is true and refusing one otherwise: the
+// O_EXCL answer is the one the extraction budget relies on, exactly as in the daemon.
+func (s *Session) Create(ctx context.Context, root, rel string, overwrite bool) (*os.File, error) {
+	flags := os.O_WRONLY | os.O_CREATE
+	if overwrite {
+		flags |= os.O_TRUNC
+	} else {
+		flags |= os.O_EXCL
+	}
+	f, _, err := s.open(ctx, root, rel, flags)
+	return f, err
+}
+
 func (s *Session) open(ctx context.Context, root, rel string, flags int) (*os.File, Entry, error) {
 	resp, fd, err := s.Call(ctx, Request{Op: OpOpen, Root: root, Path: rel, Flags: flags})
 	if err != nil {

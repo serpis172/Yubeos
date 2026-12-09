@@ -42,7 +42,7 @@ Usage:
   yubeosctl audit verify                                  verify the audit log hash chain
   yubeosctl backup [--out FILE]                           export the daemon database + configuration (no credentials, no file data)
   yubeosctl restore <archive> [--restore-config] [--force]  validate and restore a backup (stop yubeosd first)
-  yubeosctl dropin [--print|--check|--reload]             make files.roots writable for the service (systemd ReadWritePaths= drop-in)
+  yubeosctl dropin [--print|--check|--reload]             make files.roots writable for the file worker (systemd ReadWritePaths= drop-in of yubeos-priv)
   yubeosctl version
 
 Common flags: --config PATH  --socket PATH  --state-dir PATH  --url https://host
@@ -395,7 +395,7 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	credDir := fs.String("priv-state-dir", "/var/lib/yubeos-priv", "helper state directory")
 	usersSock := fs.String("users-socket", "/run/yubeos-userd/users.sock", "yubeos-userd socket (Linux account creation)")
 	linuxHome := fs.String("linux-home", linuxacct.HomeRoot, "home base of the Linux accounts yubeos-userd created (their groups are checked)")
-	dropinDir := fs.String("dropin-dir", sysdunit.DropInDir, "systemd drop-in directory of yubeosd.service")
+	dropinDir := fs.String("dropin-dir", sysdunit.DropInDir, "systemd drop-in directory of "+sysdunit.Unit)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -1048,8 +1048,9 @@ func rootsWithoutGroups(f config.Files) []string {
 	return out
 }
 
-// rootsWritableCheck tells whether the File Explorer can actually write under files.roots: the packaged unit has
-// ProtectSystem=strict, so the roots must be listed in ReadWritePaths= by the generated drop-in.
+// rootsWritableCheck tells whether the File Explorer can actually write under files.roots: yubeos-priv.service, which
+// starts the per-user file worker, has ProtectSystem=strict, so the roots must be listed in ReadWritePaths= by the
+// generated drop-in of that unit.
 func rootsWritableCheck(roots []string, dropinPath string) check {
 	res, err := sysdunit.RenderRootsDropIn(roots)
 	if err != nil {
@@ -1062,7 +1063,7 @@ func rootsWritableCheck(roots []string, dropinPath string) check {
 	if state := dropinState(dropinPath, res.Content); state != "" {
 		return check{"warn", "files.roots", fmt.Sprintf("%s %s; fix: sudo yubeosctl dropin --reload", dropinPath, state)}
 	}
-	return check{"ok", "files.roots", fmt.Sprintf("%d root(s) writable for the service (%s)", len(res.Writable), dropinPath)}
+	return check{"ok", "files.roots", fmt.Sprintf("%d root(s) writable for the file worker through %s (%s)", len(res.Writable), sysdunit.Unit, dropinPath)}
 }
 
 // sambaIncludeCheck: Samba only reads /etc/samba/yubeos.conf (the generated shares) if smb.conf includes it.

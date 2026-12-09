@@ -64,11 +64,15 @@ type Response struct {
 }
 
 // Entry is one directory row (the File Explorer's shape, minus MIME detection which stays in the daemon).
+// Regular is the lstat answer the daemon's own editor path uses to refuse a device or a FIFO: without it the two paths
+// would disagree about what may be opened as text.
 type Entry struct {
-	Name       string    `json:"name"`
-	Path       string    `json:"path"`
-	Dir        bool      `json:"dir"`
-	Link       bool      `json:"link"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Dir     bool   `json:"dir"`
+	Link    bool   `json:"link"`
+	Regular bool   `json:"regular"`
+
 	Size       int64     `json:"size"`
 	Mode       string    `json:"mode"`
 	ModifiedAt time.Time `json:"modifiedAt"`

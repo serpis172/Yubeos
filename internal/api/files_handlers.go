@@ -98,7 +98,7 @@ func (s *Server) filesList(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	res, err := svc.List(filesAccess(r), q.Get("root"), q.Get("path"), limit, q.Get("after"), q.Get("sort"))
+	res, err := svc.List(r.Context(), filesAccess(r), q.Get("root"), q.Get("path"), limit, q.Get("after"), q.Get("sort"))
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -111,7 +111,7 @@ func (s *Server) filesStat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	e, err := svc.Stat(filesAccess(r), r.URL.Query().Get("root"), r.URL.Query().Get("path"))
+	e, err := svc.Stat(r.Context(), filesAccess(r), r.URL.Query().Get("root"), r.URL.Query().Get("path"))
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -125,7 +125,7 @@ func (s *Server) filesDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	f, info, err := svc.OpenFile(filesAccess(r), q.Get("root"), q.Get("path"))
+	f, info, err := svc.OpenFile(r.Context(), filesAccess(r), q.Get("root"), q.Get("path"))
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -156,7 +156,7 @@ func (s *Server) filesArchive(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", contentDisposition("attachment", "yubeos-archive.zip"))
 	w.WriteHeader(http.StatusOK)
-	if err := svc.Archive(filesAccess(r), req.Root, req.Paths, w); err != nil {
+	if err := svc.Archive(r.Context(), filesAccess(r), req.Root, req.Paths, w); err != nil {
 		s.opts.Log.Warn("archive stream ended early", "reqId", RequestID(r.Context()), "err", err)
 	}
 }
@@ -181,7 +181,7 @@ func (s *Server) filesExtract(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Missing destination", "dest is required")
 		return
 	}
-	e, err := svc.ExtractZip(filesAccess(r), req.Root, req.Path, req.Dest, req.Overwrite)
+	e, err := svc.ExtractZip(r.Context(), filesAccess(r), req.Root, req.Path, req.Dest, req.Overwrite)
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -200,7 +200,7 @@ func (s *Server) filesUpload(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Missing name", "name is required")
 		return
 	}
-	e, err := svc.Upload(filesAccess(r), q.Get("root"), q.Get("path"), q.Get("name"), io.LimitReader(r.Body, maxUploadBytes+1), q.Get("overwrite") == "1")
+	e, err := svc.Upload(r.Context(), filesAccess(r), q.Get("root"), q.Get("path"), q.Get("name"), io.LimitReader(r.Body, maxUploadBytes+1), q.Get("overwrite") == "1")
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -224,7 +224,7 @@ func (s *Server) filesMkdir(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	e, err := svc.Mkdir(filesAccess(r), req.Root, req.Path, req.Name)
+	e, err := svc.Mkdir(r.Context(), filesAccess(r), req.Root, req.Path, req.Name)
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -245,7 +245,7 @@ func (s *Server) filesRename(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	e, err := svc.Rename(filesAccess(r), req.Root, req.Path, req.Name)
+	e, err := svc.Rename(r.Context(), filesAccess(r), req.Root, req.Path, req.Name)
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -259,7 +259,7 @@ func (s *Server) filesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	if err := svc.Delete(filesAccess(r), q.Get("root"), q.Get("path"), q.Get("recursive") == "1"); err != nil {
+	if err := svc.Delete(r.Context(), filesAccess(r), q.Get("root"), q.Get("path"), q.Get("recursive") == "1"); err != nil {
 		s.writeFilesError(w, r, err)
 		return
 	}
@@ -273,7 +273,7 @@ func (s *Server) filesContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	tf, err := svc.ReadText(filesAccess(r), q.Get("root"), q.Get("path"))
+	tf, err := svc.ReadText(r.Context(), filesAccess(r), q.Get("root"), q.Get("path"))
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return
@@ -299,7 +299,7 @@ func (s *Server) filesSave(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	tf, err := svc.WriteText(filesAccess(r), req.Root, req.Path, req.Content, req.ETag)
+	tf, err := svc.WriteText(r.Context(), filesAccess(r), req.Root, req.Path, req.Content, req.ETag)
 	if err != nil {
 		s.writeFilesError(w, r, err)
 		return

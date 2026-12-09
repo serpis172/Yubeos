@@ -237,7 +237,7 @@ func list(or *os.Root, clean string, req Request) Response {
 
 func entryOf(name, rel string, info fs.FileInfo) Entry {
 	return Entry{Name: name, Path: rel, Dir: info.IsDir(), Link: info.Mode()&fs.ModeSymlink != 0,
-		Size: info.Size(), Mode: info.Mode().String(), ModifiedAt: info.ModTime()}
+		Regular: info.Mode().IsRegular(), Size: info.Size(), Mode: info.Mode().String(), ModifiedAt: info.ModTime()}
 }
 
 func nameLess(a, b string) bool {

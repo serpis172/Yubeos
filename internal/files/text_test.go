@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,7 +12,7 @@ import (
 
 func TestReadText(t *testing.T) {
 	svc, dir := newSvc(t)
-	tf, err := svc.ReadText(acc, "r1", "docs/a.txt")
+	tf, err := svc.ReadText(context.Background(), acc, "r1", "docs/a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,19 +27,19 @@ func TestReadText(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "img.dat"), []byte{0x89, 'P', 'N', 'G', 0, 0, 1}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tf, err = svc.ReadText(acc, "r1", "img.dat")
+	tf, err = svc.ReadText(context.Background(), acc, "r1", "img.dat")
 	if err != nil || !tf.Binary || tf.Content != "" {
 		t.Fatalf("binary = %+v, %v", tf, err)
 	}
 
 	// Folders are not files, and a symlink is never followed through the editor.
-	if _, err := svc.ReadText(acc, "r1", "docs"); !errors.Is(err, ErrIsDir) {
+	if _, err := svc.ReadText(context.Background(), acc, "r1", "docs"); !errors.Is(err, ErrIsDir) {
 		t.Fatalf("folder: %v", err)
 	}
 	if err := os.Symlink("/etc/passwd", filepath.Join(dir, "passwd")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if _, err := svc.ReadText(acc, "r1", "passwd"); !errors.Is(err, ErrInvalidPath) {
+	if _, err := svc.ReadText(context.Background(), acc, "r1", "passwd"); !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("symlink: %v", err)
 	}
 }
@@ -48,7 +49,7 @@ func TestReadTextTruncates(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "big.log"), bytes.Repeat([]byte("a"), MaxEditBytes+10), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	tf, err := svc.ReadText(acc, "r1", "big.log")
+	tf, err := svc.ReadText(context.Background(), acc, "r1", "big.log")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,18 +60,18 @@ func TestReadTextTruncates(t *testing.T) {
 
 func TestWriteTextIsAtomicAndKeepsMode(t *testing.T) {
 	svc, dir := newSvc(t)
-	before, err := svc.ReadText(acc, "r1", "docs/a.txt")
+	before, err := svc.ReadText(context.Background(), acc, "r1", "docs/a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(filepath.Join(dir, "docs", "a.txt"), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	before, err = svc.ReadText(acc, "r1", "docs/a.txt")
+	before, err = svc.ReadText(context.Background(), acc, "r1", "docs/a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, err := svc.WriteText(acc, "r1", "docs/a.txt", "# Ciao\nriga due\n", before.ETag)
+	after, err := svc.WriteText(context.Background(), acc, "r1", "docs/a.txt", "# Ciao\nriga due\n", before.ETag)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestWriteTextIsAtomicAndKeepsMode(t *testing.T) {
 
 func TestWriteTextRefusesStaleETag(t *testing.T) {
 	svc, dir := newSvc(t)
-	opened, err := svc.ReadText(acc, "r1", "docs/a.txt")
+	opened, err := svc.ReadText(context.Background(), acc, "r1", "docs/a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,25 +108,25 @@ func TestWriteTextRefusesStaleETag(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "docs", "a.txt"), []byte("changed elsewhere"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.WriteText(acc, "r1", "docs/a.txt", "mine", opened.ETag); !errors.Is(err, ErrStale) {
+	if _, err := svc.WriteText(context.Background(), acc, "r1", "docs/a.txt", "mine", opened.ETag); !errors.Is(err, ErrStale) {
 		t.Fatalf("stale save = %v", err)
 	}
 	// An empty etag is an explicit "overwrite anyway" (used by a fresh save after a reload).
-	if _, err := svc.WriteText(acc, "r1", "docs/a.txt", "mine", ""); err != nil {
+	if _, err := svc.WriteText(context.Background(), acc, "r1", "docs/a.txt", "mine", ""); err != nil {
 		t.Fatalf("forced save = %v", err)
 	}
 }
 
 func TestWriteTextRefusesMissingAndReadOnly(t *testing.T) {
 	svc := readOnlySvc(t)
-	if _, err := svc.WriteText(acc, "r1", "docs/missing.txt", "x", ""); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.WriteText(context.Background(), acc, "r1", "docs/missing.txt", "x", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing = %v", err)
 	}
 	// r2 is configured with mode: ro, so even a save with the right ETag is refused.
-	if _, err := svc.WriteText(acc, "r2", "docs/a.txt", "x", ""); !errors.Is(err, ErrReadOnly) {
+	if _, err := svc.WriteText(context.Background(), acc, "r2", "docs/a.txt", "x", ""); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("read-only root = %v", err)
 	}
-	if _, err := svc.WriteText(acc, "r1", "docs/a.txt", strings.Repeat("x", MaxEditBytes+1), ""); !errors.Is(err, ErrTooLarge) {
+	if _, err := svc.WriteText(context.Background(), acc, "r1", "docs/a.txt", strings.Repeat("x", MaxEditBytes+1), ""); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("too large = %v", err)
 	}
 }

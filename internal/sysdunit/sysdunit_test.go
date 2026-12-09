@@ -8,6 +8,21 @@ import (
 	"testing"
 )
 
+// The drop-in must stay with the unit that runs the file worker: moving it back to yubeosd.service would ask the
+// daemon to write inside a root, which ADR-0015 stage 3 removed on purpose.
+func TestDropInBelongsToTheHelperUnit(t *testing.T) {
+	if DropInDir != "/etc/systemd/system/yubeos-priv.service.d" || Unit != "yubeos-priv.service" {
+		t.Fatalf("DropInDir = %q, Unit = %q", DropInDir, Unit)
+	}
+	res, err := RenderRootsDropIn([]string{"/mnt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Content, Unit) {
+		t.Fatalf("the header does not name %s:\n%s", Unit, res.Content)
+	}
+}
+
 func TestRender(t *testing.T) {
 	res, err := RenderRootsDropIn([]string{"/mnt/tank", "/mnt/tank/", "/srv/My Files", `/mnt/we"ird\dir%x`, "/home/alice/share", "/proc/x", "/run/user/1000/x", "/data"})
 	if err != nil {

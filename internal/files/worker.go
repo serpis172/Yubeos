@@ -1,12 +1,15 @@
 package files
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/serpis172/Yubeos/internal/fsworker"
@@ -17,9 +20,12 @@ import (
 // see, which level it has where, which roots are read-only) and the kernel makes the final call: every worker path is
 // resolved inside an os.Root opened for that root, with that account's permissions.
 //
-// Archive and ExtractZip stay in this process for now: they walk and write many members, and moving them needs a
-// streaming design of its own. They are read-only and write-only respectively, and both are refused on a read-only
-// root; the acceptance test for the two-account case (docs/ROADMAP.md Item 7) stays open until they move too.
+// Because the writing side moved here, the packaged units list files.roots in ReadWritePaths= of yubeos-priv.service
+// (the process that runs the worker), not of yubeosd.service: the daemon only reads inside a root, which
+// ProtectSystem=strict still allows. `yubeosctl dropin` renders that drop-in; see docs/modules/files.md §6.
+//
+// Every call carries the caller's context: a browser that closes a download or a request that hits the server's
+// deadline cancels the worker call instead of leaving the goroutine waiting for its own timeout.
 
 // Session is the part of a per-user file worker this package uses. *fsworker.Session implements it; tests use a fake.
 // A session is shared by the factory and must not be closed by the caller.
@@ -28,6 +34,7 @@ type Session interface {
 	Stat(ctx context.Context, root, rel string) (fsworker.Entry, error)
 	OpenRead(ctx context.Context, root, rel string) (*os.File, fsworker.Entry, error)
 	OpenWrite(ctx context.Context, root, rel string, create bool) (*os.File, fsworker.Entry, error)
+	Create(ctx context.Context, root, rel string, overwrite bool) (*os.File, error)
 	Mkdir(ctx context.Context, root, rel string) error
 	Rename(ctx context.Context, root, rel, target string) error
 	Remove(ctx context.Context, root, rel string, recursive bool) error
@@ -45,12 +52,21 @@ func (s *Service) WithWorker(f Factory) *Service {
 }
 
 // workerTimeout bounds one worker call. A worker is a local process and answers in milliseconds; the bound exists so
-// a wedged worker cannot hold an HTTP request forever.
+// a wedged worker cannot hold an HTTP request forever. The caller's own deadline still wins when it is shorter.
 const workerTimeout = 30 * time.Second
+
+// workerCtx derives the context of one worker call from the request's. A nil context (an internal caller, a test) is
+// read as "no caller deadline".
+func workerCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithTimeout(ctx, workerTimeout)
+}
 
 // session returns the worker for acc, or nil when this request stays in the daemon: --demo, an API token without a
 // Linux account, or a daemon started without the helper.
-func (s *Service) session(acc Access) (Session, error) {
+func (s *Service) session(ctx context.Context, acc Access) (Session, error) {
 	if s.worker == nil {
 		return nil, nil
 	}
@@ -58,9 +74,9 @@ func (s *Service) session(acc Access) (Session, error) {
 	if user == "" {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
+	wctx, cancel := workerCtx(ctx)
 	defer cancel()
-	return s.worker.Open(ctx, user)
+	return s.worker.Open(wctx, user)
 }
 
 // policy is the daemon-side half of an operation: which root, which cleaned path, which level. It never opens the
@@ -114,6 +130,19 @@ func entryOf(e fsworker.Entry) Entry {
 	return out
 }
 
+// editableOf is the rule the local editor path applies: only a regular file is opened as text. A symlink is never
+// followed, and a device or a FIFO is never rendered as if it were a file. The worker answers with the lstat view, so
+// the two paths agree instead of one of them quietly following a link.
+func editableOf(e fsworker.Entry) error {
+	switch {
+	case e.Dir:
+		return ErrIsDir
+	case e.Link, !e.Regular:
+		return ErrInvalidPath
+	}
+	return nil
+}
+
 // relOf is the worker's form of a cleaned path: "." (the root itself) is "".
 func relOf(clean string) string {
 	if clean == "." {
@@ -129,14 +158,14 @@ func joinRel(dir, name string) string {
 	return dir + "/" + name
 }
 
-func (s *Service) listWorker(sess Session, acc Access, rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
+func (s *Service) listWorker(ctx context.Context, sess Session, acc Access, rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
 	clean, r, _, err := s.policy(acc, rootID, dir, LevelNone)
 	if err != nil {
 		return ListResult{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	rows, next, err := sess.List(ctx, r.Path, relOf(clean), limit, after, sortBy)
+	wctx, cancel := workerCtx(ctx)
+	rows, next, err := sess.List(wctx, r.Path, relOf(clean), limit, after, sortBy)
+	cancel()
 	if err != nil {
 		return ListResult{}, workerErr(err)
 	}
@@ -156,28 +185,28 @@ func (s *Service) listWorker(sess Session, acc Access, rootID, dir string, limit
 	return res, nil
 }
 
-func (s *Service) statWorker(sess Session, acc Access, rootID, p string) (Entry, error) {
+func (s *Service) statWorker(ctx context.Context, sess Session, acc Access, rootID, p string) (Entry, error) {
 	clean, r, _, err := s.policy(acc, rootID, p, LevelRead)
 	if err != nil {
 		return Entry{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	e, err := sess.Stat(ctx, r.Path, relOf(clean))
+	wctx, cancel := workerCtx(ctx)
+	e, err := sess.Stat(wctx, r.Path, relOf(clean))
+	cancel()
 	if err != nil {
 		return Entry{}, workerErr(err)
 	}
 	return entryOf(e), nil
 }
 
-func (s *Service) openWorker(sess Session, acc Access, rootID, p string) (*os.File, fsworker.Entry, error) {
+func (s *Service) openWorker(ctx context.Context, sess Session, acc Access, rootID, p string) (*os.File, fsworker.Entry, error) {
 	clean, r, _, err := s.policy(acc, rootID, p, LevelRead)
 	if err != nil {
 		return nil, fsworker.Entry{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	f, e, err := sess.OpenRead(ctx, r.Path, relOf(clean))
+	wctx, cancel := workerCtx(ctx)
+	f, e, err := sess.OpenRead(wctx, r.Path, relOf(clean))
+	cancel()
 	if err != nil {
 		return nil, fsworker.Entry{}, workerErr(err)
 	}
@@ -190,7 +219,7 @@ func (s *Service) openWorker(sess Session, acc Access, rootID, p string) (*os.Fi
 
 // uploadWorker keeps the atomic upload: a hidden temporary file next to the target is written, synced and renamed, so
 // a killed upload never leaves a visible partial file. The worker does the writing, not the daemon.
-func (s *Service) uploadWorker(sess Session, acc Access, rootID, dir, name string, rd io.Reader, overwrite bool) (Entry, error) {
+func (s *Service) uploadWorker(ctx context.Context, sess Session, acc Access, rootID, dir, name string, rd io.Reader, overwrite bool) (Entry, error) {
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
@@ -203,13 +232,14 @@ func (s *Service) uploadWorker(sess Session, acc Access, rootID, dir, name strin
 	}
 	dirRel := relOf(cleanDir)
 	target := joinRel(dirRel, name)
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	if _, err := sess.Stat(ctx, r.Path, target); err == nil && !overwrite {
+	if e, err := s.statWorker(ctx, sess, acc, rootID, target); err == nil && !overwrite {
+		_ = e
 		return Entry{}, ErrExists
 	}
 	tmpRel := joinRel(dirRel, ".yubeos-upload-"+strconv.FormatInt(time.Now().UnixNano(), 36))
-	tmp, _, err := sess.OpenWrite(ctx, r.Path, tmpRel, true)
+	wctx, cancel := workerCtx(ctx)
+	tmp, _, err := sess.OpenWrite(wctx, r.Path, tmpRel, true)
+	cancel()
 	if err != nil {
 		return Entry{}, workerErr(err)
 	}
@@ -217,7 +247,10 @@ func (s *Service) uploadWorker(sess Session, acc Access, rootID, dir, name strin
 	defer func() {
 		if !ok {
 			tmp.Close()
-			_ = sess.Remove(context.Background(), r.Path, tmpRel, false)
+			// The cleanup is not the request's work: it must still run when the caller is gone.
+			uctx, ucancel := workerCtx(context.WithoutCancel(ctxOr(ctx)))
+			_ = sess.Remove(uctx, r.Path, tmpRel, false)
+			ucancel()
 		}
 	}()
 	if _, err := io.Copy(tmp, rd); err != nil {
@@ -229,18 +262,17 @@ func (s *Service) uploadWorker(sess Session, acc Access, rootID, dir, name strin
 	if err := tmp.Close(); err != nil {
 		return Entry{}, err
 	}
-	if err := sess.Rename(ctx, r.Path, tmpRel, target); err != nil {
-		return Entry{}, workerErr(err)
-	}
-	ok = true
-	e, err := sess.Stat(ctx, r.Path, target)
+	wctx, cancel = workerCtx(ctx)
+	err = sess.Rename(wctx, r.Path, tmpRel, target)
+	cancel()
 	if err != nil {
 		return Entry{}, workerErr(err)
 	}
-	return entryOf(e), nil
+	ok = true
+	return s.statWorker(ctx, sess, acc, rootID, target)
 }
 
-func (s *Service) mkdirWorker(sess Session, acc Access, rootID, dir, name string) (Entry, error) {
+func (s *Service) mkdirWorker(ctx context.Context, sess Session, acc Access, rootID, dir, name string) (Entry, error) {
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
 	}
@@ -251,20 +283,21 @@ func (s *Service) mkdirWorker(sess Session, acc Access, rootID, dir, name string
 	if r.ReadOnly {
 		return Entry{}, ErrReadOnly
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
 	target := joinRel(relOf(cleanDir), name)
-	if err := sess.Mkdir(ctx, r.Path, target); err != nil {
+	wctx, cancel := workerCtx(ctx)
+	err = sess.Mkdir(wctx, r.Path, target)
+	cancel()
+	if err != nil {
 		return Entry{}, workerErr(err)
 	}
-	e, err := sess.Stat(ctx, r.Path, target)
+	e, err := s.statWorker(ctx, sess, acc, rootID, target)
 	if err != nil {
 		return entryOf(fsworker.Entry{Name: name, Path: target, Dir: true, ModifiedAt: time.Now()}), nil
 	}
-	return entryOf(e), nil
+	return e, nil
 }
 
-func (s *Service) renameWorker(sess Session, acc Access, rootID, p, newName string) (Entry, error) {
+func (s *Service) renameWorker(ctx context.Context, sess Session, acc Access, rootID, p, newName string) (Entry, error) {
 	if err := ValidateName(newName); err != nil {
 		return Entry{}, err
 	}
@@ -279,21 +312,19 @@ func (s *Service) renameWorker(sess Session, acc Access, rootID, p, newName stri
 		return Entry{}, ErrInvalidPath
 	}
 	target := path.Join(path.Dir(clean), newName)
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	if target != clean {
-		if err := sess.Rename(ctx, r.Path, relOf(clean), relOf(target)); err != nil {
-			return Entry{}, workerErr(err)
-		}
+	if target == clean {
+		return s.statWorker(ctx, sess, acc, rootID, target)
 	}
-	e, err := sess.Stat(ctx, r.Path, relOf(target))
+	wctx, cancel := workerCtx(ctx)
+	err = sess.Rename(wctx, r.Path, relOf(clean), relOf(target))
+	cancel()
 	if err != nil {
 		return Entry{}, workerErr(err)
 	}
-	return entryOf(e), nil
+	return s.statWorker(ctx, sess, acc, rootID, target)
 }
 
-func (s *Service) deleteWorker(sess Session, acc Access, rootID, p string, recursive bool) error {
+func (s *Service) deleteWorker(ctx context.Context, sess Session, acc Access, rootID, p string, recursive bool) error {
 	clean, r, _, err := s.policy(acc, rootID, p, LevelWrite)
 	if err != nil {
 		return err
@@ -304,12 +335,12 @@ func (s *Service) deleteWorker(sess Session, acc Access, rootID, p string, recur
 	if clean == "." {
 		return ErrInvalidPath
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
+	wctx, cancel := workerCtx(ctx)
 	defer cancel()
-	return workerErr(sess.Remove(ctx, r.Path, relOf(clean), recursive))
+	return workerErr(sess.Remove(wctx, r.Path, relOf(clean), recursive))
 }
 
-func (s *Service) readTextWorker(sess Session, acc Access, rootID, p string) (TextFile, error) {
+func (s *Service) readTextWorker(ctx context.Context, sess Session, acc Access, rootID, p string) (TextFile, error) {
 	clean, r, level, err := s.policy(acc, rootID, p, LevelRead)
 	if err != nil {
 		return TextFile{}, err
@@ -317,18 +348,26 @@ func (s *Service) readTextWorker(sess Session, acc Access, rootID, p string) (Te
 	if clean == "." {
 		return TextFile{}, ErrIsDir
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	f, e, err := sess.OpenRead(ctx, r.Path, relOf(clean))
+	// lstat first: the worker follows a link that stays inside the root, the local path refuses it, and the two must
+	// answer the same way (see editableOf).
+	wctx, cancel := workerCtx(ctx)
+	info, err := sess.Stat(wctx, r.Path, relOf(clean))
+	cancel()
+	if err != nil {
+		return TextFile{}, workerErr(err)
+	}
+	if err := editableOf(info); err != nil {
+		return TextFile{}, err
+	}
+	wctx, cancel = workerCtx(ctx)
+	f, _, err := sess.OpenRead(wctx, r.Path, relOf(clean))
+	cancel()
 	if err != nil {
 		return TextFile{}, workerErr(err)
 	}
 	defer f.Close()
-	if e.Dir {
-		return TextFile{}, ErrIsDir
-	}
-	out := TextFile{Path: clean, Name: path.Base(clean), Size: e.Size, MIME: mimeOf(clean),
-		ETag: ETag(e.Size, e.ModifiedAt), ModifiedAt: e.ModifiedAt, Writable: level >= LevelWrite && !r.ReadOnly}
+	out := TextFile{Path: clean, Name: path.Base(clean), Size: info.Size, MIME: mimeOf(clean),
+		ETag: ETag(info.Size, info.ModifiedAt), ModifiedAt: info.ModifiedAt, Writable: level >= LevelWrite && !r.ReadOnly}
 	buf, err := io.ReadAll(io.LimitReader(f, MaxEditBytes+1))
 	if err != nil {
 		return TextFile{}, err
@@ -344,7 +383,7 @@ func (s *Service) readTextWorker(sess Session, acc Access, rootID, p string) (Te
 	return out, nil
 }
 
-func (s *Service) writeTextWorker(sess Session, acc Access, rootID, p, content, etag string) (TextFile, error) {
+func (s *Service) writeTextWorker(ctx context.Context, sess Session, acc Access, rootID, p, content, etag string) (TextFile, error) {
 	if len(content) > MaxEditBytes {
 		return TextFile{}, ErrTooLarge
 	}
@@ -358,21 +397,23 @@ func (s *Service) writeTextWorker(sess Session, acc Access, rootID, p, content, 
 	if clean == "." {
 		return TextFile{}, ErrInvalidPath
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), workerTimeout)
-	defer cancel()
-	info, err := sess.Stat(ctx, r.Path, relOf(clean))
+	wctx, cancel := workerCtx(ctx)
+	info, err := sess.Stat(wctx, r.Path, relOf(clean))
+	cancel()
 	if err != nil {
 		return TextFile{}, workerErr(err)
 	}
-	if info.Dir {
-		return TextFile{}, ErrIsDir
+	if err := editableOf(info); err != nil {
+		return TextFile{}, err
 	}
 	if etag != "" && etag != ETag(info.Size, info.ModifiedAt) {
 		return TextFile{}, ErrStale
 	}
 	// Same-folder temporary file, then rename: the reader never sees a half-written note.
 	tmpRel := path.Join(path.Dir(relOf(clean)), ".yubeos-edit-"+strconv.FormatInt(time.Now().UnixNano(), 36))
-	tmp, _, err := sess.OpenWrite(ctx, r.Path, tmpRel, true)
+	wctx, cancel = workerCtx(ctx)
+	tmp, _, err := sess.OpenWrite(wctx, r.Path, tmpRel, true)
+	cancel()
 	if err != nil {
 		return TextFile{}, workerErr(err)
 	}
@@ -380,7 +421,9 @@ func (s *Service) writeTextWorker(sess Session, acc Access, rootID, p, content, 
 	defer func() {
 		if !ok {
 			tmp.Close()
-			_ = sess.Remove(context.Background(), r.Path, tmpRel, false)
+			uctx, ucancel := workerCtx(context.WithoutCancel(ctxOr(ctx)))
+			_ = sess.Remove(uctx, r.Path, tmpRel, false)
+			ucancel()
 		}
 	}()
 	if _, err := io.WriteString(tmp, content); err != nil {
@@ -392,9 +435,145 @@ func (s *Service) writeTextWorker(sess Session, acc Access, rootID, p, content, 
 	if err := tmp.Close(); err != nil {
 		return TextFile{}, err
 	}
-	if err := sess.Rename(ctx, r.Path, tmpRel, relOf(clean)); err != nil {
+	wctx, cancel = workerCtx(ctx)
+	err = sess.Rename(wctx, r.Path, tmpRel, relOf(clean))
+	cancel()
+	if err != nil {
 		return TextFile{}, workerErr(err)
 	}
 	ok = true
-	return s.readTextWorker(sess, acc, rootID, clean)
+	return s.readTextWorker(ctx, sess, acc, rootID, clean)
+}
+
+// mkdirAllWorker creates rel and every missing folder above it, one worker call per level: the worker has no
+// MkdirAll on purpose (one request, one path), and an existing folder is not an error here.
+func mkdirAllWorker(ctx context.Context, sess Session, root, rel string) error {
+	cur := ""
+	for _, seg := range strings.Split(strings.Trim(rel, "/"), "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		cur = joinRel(cur, seg)
+		wctx, cancel := workerCtx(ctx)
+		err := sess.Mkdir(wctx, root, cur)
+		cancel()
+		if err != nil && !errors.Is(workerErr(err), ErrExists) {
+			return workerErr(err)
+		}
+	}
+	return nil
+}
+
+// extractWorker unpacks a ZIP through the worker. The daemon reads the archive (a read inside the root, which the
+// packaged unit allows) and the worker writes every member, so an install where only yubeos-priv is allowed to write
+// inside the roots still extracts — and the kernel applies the caller's account to every file created.
+func (s *Service) extractWorker(ctx context.Context, sess Session, acc Access, rootID, archivePath, destDir string, overwrite bool) (Entry, error) {
+	cleanArchive, r, _, err := s.policy(acc, rootID, archivePath, LevelRead)
+	if err != nil {
+		return Entry{}, err
+	}
+	cleanDest, _, _, err := s.policy(acc, rootID, destDir, LevelWrite)
+	if err != nil {
+		return Entry{}, err
+	}
+	if r.ReadOnly {
+		return Entry{}, ErrReadOnly
+	}
+	if cleanArchive == "." {
+		return Entry{}, ErrIsDir
+	}
+	wctx, cancel := workerCtx(ctx)
+	f, e, err := sess.OpenRead(wctx, r.Path, relOf(cleanArchive))
+	cancel()
+	if err != nil {
+		return Entry{}, extractErr("open archive", workerErr(err))
+	}
+	defer f.Close()
+	if e.Dir {
+		return Entry{}, ErrIsDir
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return Entry{}, extractErr("stat archive", err)
+	}
+	zr, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		return Entry{}, fmt.Errorf("%w: %v", ErrArchive, err)
+	}
+	if len(zr.File) > MaxExtractEntries {
+		return Entry{}, fmt.Errorf("%w: archive has more than %d entries", ErrTooLarge, MaxExtractEntries)
+	}
+	if err := mkdirAllWorker(ctx, sess, r.Path, relOf(cleanDest)); err != nil {
+		return Entry{}, extractErr("create destination", err)
+	}
+	destRel := relOf(cleanDest)
+	var written int64
+	for _, zf := range zr.File {
+		rel, err := CleanPath(zf.Name)
+		if err != nil {
+			return Entry{}, fmt.Errorf("%w: unsafe archive member %q", ErrInvalidPath, zf.Name)
+		}
+		if rel == "." {
+			continue
+		}
+		target := joinRel(destRel, rel)
+		if zf.FileInfo().IsDir() {
+			if err := mkdirAllWorker(ctx, sess, r.Path, target); err != nil {
+				return Entry{}, workerErr(err)
+			}
+			continue
+		}
+		if !zf.Mode().IsRegular() {
+			continue // symlinks, devices and FIFOs are never extracted
+		}
+		if err := mkdirAllWorker(ctx, sess, r.Path, path.Dir(target)); err != nil {
+			return Entry{}, extractErr("create parent folder", err)
+		}
+		wctx, cancel := workerCtx(ctx)
+		out, err := sess.Create(wctx, r.Path, target, overwrite)
+		cancel()
+		if err != nil {
+			return Entry{}, extractErr("create file", workerErr(err))
+		}
+		rc, err := zf.Open()
+		if err != nil {
+			out.Close()
+			return Entry{}, fmt.Errorf("%w: %v", ErrArchive, err)
+		}
+		remain := int64(MaxExtractBytes) - written
+		n, cerr := io.Copy(out, io.LimitReader(rc, remain+1))
+		rc.Close()
+		written += n
+		if cerr == nil {
+			cerr = out.Sync()
+		}
+		if err := out.Close(); cerr == nil {
+			cerr = err
+		}
+		if cerr != nil {
+			s.removeWorkerFile(ctx, sess, r.Path, target)
+			return Entry{}, cerr
+		}
+		if n > remain {
+			s.removeWorkerFile(ctx, sess, r.Path, target)
+			return Entry{}, fmt.Errorf("%w: archive expands past %d bytes", ErrTooLarge, int64(MaxExtractBytes))
+		}
+	}
+	return Entry{Name: path.Base(cleanDest), Path: cleanDest, Dir: true, ModifiedAt: time.Now()}, nil
+}
+
+// removeWorkerFile drops a half-written member. It runs after the request may already be cancelled, so it keeps its
+// own short deadline.
+func (s *Service) removeWorkerFile(ctx context.Context, sess Session, root, rel string) {
+	wctx, cancel := workerCtx(context.WithoutCancel(ctxOr(ctx)))
+	defer cancel()
+	_ = sess.Remove(wctx, root, rel, false)
+}
+
+// ctxOr reads a nil context as "no deadline": an internal caller and a test may pass one.
+func ctxOr(ctx context.Context) context.Context {
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
 }

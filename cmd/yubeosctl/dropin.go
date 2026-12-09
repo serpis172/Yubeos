@@ -20,14 +20,15 @@ var runSystemctl = func(args ...string) error {
 	return nil
 }
 
-// dropinCmd renders the systemd drop-in that lists files.roots in ReadWritePaths= (internal/sysdunit): without it the
-// File Explorer cannot write anywhere, because yubeosd.service runs with ProtectSystem=strict.
+// dropinCmd renders the systemd drop-in that lists files.roots in ReadWritePaths= of yubeos-priv.service
+// (internal/sysdunit): without it the File Explorer cannot write anywhere, because the per-user worker the helper
+// starts runs with ProtectSystem=strict.
 func dropinCmd(args []string, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("dropin", flag.ContinueOnError)
 	fs.SetOutput(errw)
 	var c common
 	c.flags(fs)
-	dir := fs.String("dir", sysdunit.DropInDir, "drop-in directory of yubeosd.service")
+	dir := fs.String("dir", sysdunit.DropInDir, "drop-in directory of "+sysdunit.Unit)
 	printOnly := fs.Bool("print", false, "print the drop-in instead of writing it")
 	check := fs.Bool("check", false, "exit 1 if the installed drop-in does not match the configuration")
 	reload := fs.Bool("reload", false, "after writing, run systemctl daemon-reload and restart yubeosd if it is running")
@@ -66,16 +67,16 @@ func dropinCmd(args []string, out, errw io.Writer) int {
 	}
 	fmt.Fprintf(out, "wrote %s (%d writable root(s))\n", path, len(res.Writable))
 	if !*reload {
-		fmt.Fprintln(out, "apply it with: sudo systemctl daemon-reload && sudo systemctl try-restart yubeosd")
+		fmt.Fprintln(out, "apply it with: sudo systemctl daemon-reload && sudo systemctl try-restart "+sysdunit.Unit)
 		return 0
 	}
-	for _, a := range [][]string{{"daemon-reload"}, {"try-restart", "yubeosd.service"}} {
+	for _, a := range [][]string{{"daemon-reload"}, {"try-restart", sysdunit.Unit}} {
 		if err := runSystemctl(a...); err != nil {
 			fmt.Fprintln(errw, "yubeosctl:", err)
 			return 1
 		}
 	}
-	fmt.Fprintln(out, "systemd reloaded, yubeosd restarted if it was running")
+	fmt.Fprintln(out, "systemd reloaded, "+sysdunit.Unit+" restarted if it was running")
 	return 0
 }
 
@@ -84,7 +85,7 @@ func dropinState(path, want string) string {
 	got, err := os.ReadFile(path)
 	switch {
 	case os.IsNotExist(err):
-		return "does not exist (the File Explorer is read-only under ProtectSystem=strict)"
+		return "does not exist (the file worker cannot write under the roots while ProtectSystem=strict is set)"
 	case err != nil:
 		return "cannot be read: " + err.Error()
 	case string(got) != want:

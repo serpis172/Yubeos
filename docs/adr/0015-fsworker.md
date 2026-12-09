@@ -1,6 +1,6 @@
 # ADR-0015: Per-session file workers running as the user (pending spike S-2)
 
-**Status:** Accepted — stage 1 shipped 2026-12-04, stage 2 worker delivered 2026-12-08 (not yet wired into `/files/*`) · **Date:** 2026-11-11
+**Status:** Accepted — stage 1 shipped 2026-12-04, stage 2 worker delivered 2026-12-08, stage 3 wired 2026-12-09 (kernel enforcement in force; the two-account acceptance test is open) · **Date:** 2026-11-11
 
 ## Context
 File operations must obey real Linux permissions. Go cannot safely change credentials per request.
@@ -32,3 +32,15 @@ Alternatives rejected: application filter alone (a bug in `yubeosd` becomes a da
 `cmd/yubeos-fsworker` now exists, is built by `make build` and is registered by `yubeos-priv` as `fsworker.spawn`: the helper spawns it with the account's `Credential` (uid, gid, supplementary groups) over a socketpair and hands the daemon-side endpoint back with `SCM_RIGHTS`, refusing uid 0 and, without root, any account but its own. The protocol (`internal/fsworker`) is length-prefixed JSON with unknown fields refused and a 1 MiB frame cap; operations are `list`, `stat`, `open`, `mkdir`, `rename`, `remove` and `ping`, paths resolve through `os.Root` inside a root named per request, open flags are masked, and bulk data travels as a descriptor. The worker exits after five idle minutes.
 
 What this addendum does **not** claim: `/files/*` still executes in `yubeosd`, so the kernel does not decide yet and SMB/NFS do not necessarily agree with the File Explorer. Switching `internal/files` onto a per-session worker, moving the generated `ReadWritePaths=` drop-in to `yubeos-priv.service` and passing the two-account acceptance test are the next change, and until they land the trade-off in [ARCHITECTURE §15](../ARCHITECTURE.md#15-trade-offs-and-what-we-will-revisit) stays open.
+
+## Addendum (2026-12-09): stage 3, the switch
+
+The decision above is now implemented. `internal/files` hands list, stat, download, upload, mkdir, rename, delete, view, save and ZIP extraction to the worker; the daemon keeps the policy half and refuses before any call, and a failed spawn is an error rather than a fall back to `yubeos`. Sessions are cached per account for a minute, shorter than the worker's five-minute idle exit, so a cached session is never a dead one.
+
+Three parts of the decision are worth writing down, because they are what makes the switch safe rather than merely present:
+
+1. **The drop-in moved.** `ReadWritePaths=` for `files.roots` now lives in `/etc/systemd/system/yubeos-priv.service.d/10-yubeos-roots.conf`; `yubeosd.service` has none, which is the "read-only file system again" half of the consequence above. `yubeosctl dropin`, the package's `postinst`/`postrm` and the `doctor` check follow the same path, and `postrm` also removes the drop-in an older install left on `yubeosd.service`.
+2. **Extraction had to move with it**, otherwise a packaged install would have lost `POST /files/extract` the moment the daemon lost its write access. The daemon reads the archive (a read inside a root is allowed under `ProtectSystem=strict`), the worker creates every folder and member.
+3. **The two paths answer the same way.** The worker reports the `lstat` view (`link`, `regular`), so a symlink, a device or a FIFO is refused as text by both the local and the worker path instead of one of them following the link. Every call also carries the request's context, so a closed tab cancels the worker call.
+
+Still open, and unchanged by this addendum: the two-account acceptance test on a real host (two Linux accounts in one root, SMB/NFS agreement) and `Archive`, which still reads as the daemon (TD-042). The worker protocol and the transport are covered by tests that run the real worker over a socketpair.

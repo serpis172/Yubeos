@@ -91,7 +91,8 @@ if [ "$1" = "configure" ]; then
         echo "yubeos: AppArmor profile $p not loaded; check 'dmesg' (the service still runs confined by systemd)" >&2
     done
   fi
-  # yubeosd runs with ProtectSystem=strict: files.roots must be listed in ReadWritePaths= or uploads fail with EROFS.
+  # The per-user file worker (started by yubeos-priv, ProtectSystem=strict) needs files.roots in its ReadWritePaths= or
+  # every upload and extraction fails with EROFS.
   if ! /usr/bin/yubeosctl dropin >/dev/null 2>&1; then
     echo "yubeos: could not write the files.roots drop-in; fix /etc/yubeos/config.yaml, then run: sudo yubeosctl dropin --reload" >&2
   fi
@@ -120,6 +121,9 @@ cat > "$stage/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+  rm -f /etc/systemd/system/yubeos-priv.service.d/10-yubeos-roots.conf
+  rmdir /etc/systemd/system/yubeos-priv.service.d 2>/dev/null || true
+  # The drop-in lived under yubeosd.service.d before ADR-0015 stage 3: remove a leftover from an older install.
   rm -f /etc/systemd/system/yubeosd.service.d/10-yubeos-roots.conf
   rmdir /etc/systemd/system/yubeosd.service.d 2>/dev/null || true
 fi

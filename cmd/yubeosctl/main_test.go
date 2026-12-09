@@ -474,7 +474,7 @@ func writeCfg(t *testing.T, roots string) string {
 
 func TestDropinWritesChecksAndReloads(t *testing.T) {
 	cfg := writeCfg(t, `["/mnt", "/srv/My Files"]`)
-	dir := filepath.Join(t.TempDir(), "yubeosd.service.d")
+	dir := filepath.Join(t.TempDir(), "yubeos-priv.service.d")
 
 	// before anything is written, --check fails and says why
 	if code, _, errw := runCtl("dropin", "--config", cfg, "--dir", dir, "--check"); code != 1 || !strings.Contains(errw, "does not exist") {
@@ -494,7 +494,8 @@ func TestDropinWritesChecksAndReloads(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "wrote") {
 		t.Fatalf("write: %d %q %q", code, out, errw)
 	}
-	if strings.Join(calls, ";") != "daemon-reload;try-restart yubeosd.service" {
+	// The drop-in belongs to the helper's unit: that is the process whose worker writes inside the roots.
+	if strings.Join(calls, ";") != "daemon-reload;try-restart yubeos-priv.service" {
 		t.Fatalf("systemctl calls: %v", calls)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "10-yubeos-roots.conf"))

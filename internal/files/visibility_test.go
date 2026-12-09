@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -70,17 +71,17 @@ func TestAdminSeesEveryRoot(t *testing.T) {
 	if got := rootIDs(svc.Roots(admin)); got != "r1,r2,r3" {
 		t.Fatalf("admin sees %q, want r1,r2,r3", got)
 	}
-	if _, err := svc.Mkdir(admin, "r2", ".", "from-admin"); err != nil {
+	if _, err := svc.Mkdir(context.Background(), admin, "r2", ".", "from-admin"); err != nil {
 		t.Fatalf("admin mkdir in bob's root: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(bobDir, "from-admin")); err != nil {
 		t.Fatalf("admin write did not land: %v", err)
 	}
-	if _, err := svc.List(admin, "r1", ".", 0, "", ""); err != nil {
+	if _, err := svc.List(context.Background(), admin, "r1", ".", 0, "", ""); err != nil {
 		t.Fatalf("admin list alice's root: %v", err)
 	}
 	ro := NewSpecs([]Spec{{Path: bobDir, Label: "Archive", Groups: []string{"backup"}, ReadOnly: true}}, false)
-	if _, err := ro.Mkdir(Access{User: "owner", Admin: true}, "r1", ".", "x"); !errors.Is(err, ErrReadOnly) {
+	if _, err := ro.Mkdir(context.Background(), Access{User: "owner", Admin: true}, "r1", ".", "x"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("admin wrote to a read-only root: %v", err)
 	}
 }
@@ -93,17 +94,20 @@ func TestHiddenRootAnswersLikeUnknownRoot(t *testing.T) {
 		name string
 		fn   func() error
 	}{
-		{"list", func() error { _, err := svc.List(alice, "r2", ".", 0, "", ""); return err }},
-		{"stat", func() error { _, err := svc.Stat(alice, "r2", "secret.txt"); return err }},
-		{"download", func() error { _, _, err := svc.OpenFile(alice, "r2", "secret.txt"); return err }},
-		{"archive", func() error { var b strings.Builder; return svc.Archive(alice, "r2", []string{"."}, &b) }},
+		{"list", func() error { _, err := svc.List(context.Background(), alice, "r2", ".", 0, "", ""); return err }},
+		{"stat", func() error { _, err := svc.Stat(context.Background(), alice, "r2", "secret.txt"); return err }},
+		{"download", func() error { _, _, err := svc.OpenFile(context.Background(), alice, "r2", "secret.txt"); return err }},
+		{"archive", func() error {
+			var b strings.Builder
+			return svc.Archive(context.Background(), alice, "r2", []string{"."}, &b)
+		}},
 		{"upload", func() error {
-			_, err := svc.Upload(alice, "r2", ".", "x", strings.NewReader("x"), false)
+			_, err := svc.Upload(context.Background(), alice, "r2", ".", "x", strings.NewReader("x"), false)
 			return err
 		}},
-		{"mkdir", func() error { _, err := svc.Mkdir(alice, "r2", ".", "x"); return err }},
-		{"rename", func() error { _, err := svc.Rename(alice, "r2", "secret.txt", "y"); return err }},
-		{"delete", func() error { return svc.Delete(alice, "r2", "secret.txt", false) }},
+		{"mkdir", func() error { _, err := svc.Mkdir(context.Background(), alice, "r2", ".", "x"); return err }},
+		{"rename", func() error { _, err := svc.Rename(context.Background(), alice, "r2", "secret.txt", "y"); return err }},
+		{"delete", func() error { return svc.Delete(context.Background(), alice, "r2", "secret.txt", false) }},
 	} {
 		if err := call.fn(); !errors.Is(err, ErrRootNotFound) {
 			t.Fatalf("%s on a hidden root: %v, want ErrRootNotFound", call.name, err)
@@ -113,7 +117,7 @@ func TestHiddenRootAnswersLikeUnknownRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bobDir, "own.txt"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := svc.List(bob, "r2", ".", 0, "", "")
+	res, err := svc.List(context.Background(), bob, "r2", ".", 0, "", "")
 	if err != nil || len(res.Entries) != 1 {
 		t.Fatalf("owner listing = %+v, %v", res, err)
 	}
@@ -131,22 +135,22 @@ func TestReadOnlyRootRefusesWrites(t *testing.T) {
 	if len(roots) != 1 || !roots[0].ReadOnly {
 		t.Fatalf("roots = %+v", roots)
 	}
-	if _, err := svc.Upload(me, "r1", ".", "new.txt", strings.NewReader("x"), false); !errors.Is(err, ErrReadOnly) {
+	if _, err := svc.Upload(context.Background(), me, "r1", ".", "new.txt", strings.NewReader("x"), false); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("upload: %v", err)
 	}
-	if _, err := svc.Mkdir(me, "r1", ".", "dir"); !errors.Is(err, ErrReadOnly) {
+	if _, err := svc.Mkdir(context.Background(), me, "r1", ".", "dir"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("mkdir: %v", err)
 	}
-	if _, err := svc.Rename(me, "r1", "keep.txt", "gone.txt"); !errors.Is(err, ErrReadOnly) {
+	if _, err := svc.Rename(context.Background(), me, "r1", "keep.txt", "gone.txt"); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("rename: %v", err)
 	}
-	if err := svc.Delete(me, "r1", "keep.txt", false); !errors.Is(err, ErrReadOnly) {
+	if err := svc.Delete(context.Background(), me, "r1", "keep.txt", false); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("delete: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "new.txt")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("a write reached a read-only root")
 	}
-	f, _, err := svc.OpenFile(me, "r1", "keep.txt")
+	f, _, err := svc.OpenFile(context.Background(), me, "r1", "keep.txt")
 	if err != nil {
 		t.Fatalf("reading a read-only root failed: %v", err)
 	}

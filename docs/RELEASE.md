@@ -124,9 +124,9 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
 - Session recording writes asciicast v2 files under `<state-dir>/recordings` and includes keystrokes; Yubeos has no
   playback page (use `asciinema play`) and tab titles still live only in the browser (TD-034 residual).
 - `auth.mode: pam` is not implemented (TD-037).
-- File operations still run as the daemon account: the filter is shipped and `cmd/yubeos-fsworker` exists with its
-  `fsworker.spawn` method, but `/files/*` does not call it yet, so kernel enforcement and the `ReadWritePaths=` move
-  are still open (TD-039).
+- File operations run as the signed-in user through `cmd/yubeos-fsworker`, and the generated `ReadWritePaths=`
+  drop-in now belongs to `yubeos-priv.service`; the ZIP **download** still reads as the daemon account (TD-042), and
+  the two-account acceptance test in the VM lab is still open (TD-039).
 - Repo star growth comes from Yubeos' own snapshots, so the first days of a fresh install show "estimated" (TD-008).
 - A pool can be created, scrubbed, exported and destroyed from the UI; **replacing a disk and importing an exported
   pool still need a shell** (`zpool replace`, `zpool import`).

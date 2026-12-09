@@ -3,6 +3,7 @@ package files
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -50,7 +51,7 @@ func TestListAndPaging(t *testing.T) {
 	if len(roots) != 1 || roots[0].ID != "r1" {
 		t.Fatalf("roots = %+v", roots)
 	}
-	res, err := svc.List(acc, "r1", "docs", 0, "", "")
+	res, err := svc.List(context.Background(), acc, "r1", "docs", 0, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,21 +64,21 @@ func TestListAndPaging(t *testing.T) {
 	if !res.Entries[1].Dir {
 		t.Fatalf("sub not marked as dir: %+v", res.Entries[1])
 	}
-	page, err := svc.List(acc, "r1", "docs", 1, "", "")
+	page, err := svc.List(context.Background(), acc, "r1", "docs", 1, "", "")
 	if err != nil || len(page.Entries) != 1 || page.Next != "a.txt" {
 		t.Fatalf("page = %+v, %v", page, err)
 	}
-	next, err := svc.List(acc, "r1", "docs", 1, page.Next, "")
+	next, err := svc.List(context.Background(), acc, "r1", "docs", 1, page.Next, "")
 	if err != nil || len(next.Entries) != 1 || next.Entries[0].Name != "sub" {
 		t.Fatalf("second page = %+v, %v", next, err)
 	}
-	if _, err := svc.List(acc, "nope", "docs", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
+	if _, err := svc.List(context.Background(), acc, "nope", "docs", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
 		t.Fatalf("unknown root: %v", err)
 	}
-	if _, err := svc.List(acc, "r1", "missing", 0, "", ""); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.List(context.Background(), acc, "r1", "missing", 0, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing dir: %v", err)
 	}
-	if _, err := svc.List(acc, "r1", "docs/a.txt", 0, "", ""); err == nil {
+	if _, err := svc.List(context.Background(), acc, "r1", "docs/a.txt", 0, "", ""); err == nil {
 		t.Fatal("listing a file succeeded")
 	}
 }
@@ -94,15 +95,15 @@ func TestSymlinkEscapeRefused(t *testing.T) {
 	if err := os.Symlink(filepath.Join(outside, "secret"), filepath.Join(dir, "secret-link")); err != nil {
 		t.Fatal(err)
 	}
-	f, _, err := svc.OpenFile(acc, "r1", "secret-link")
+	f, _, err := svc.OpenFile(context.Background(), acc, "r1", "secret-link")
 	if err == nil {
 		f.Close()
 		t.Fatal("followed a symlink out of the root")
 	}
-	if _, _, err := svc.OpenFile(acc, "r1", "escape/secret"); err == nil {
+	if _, _, err := svc.OpenFile(context.Background(), acc, "r1", "escape/secret"); err == nil {
 		t.Fatal("traversed a symlinked directory out of the root")
 	}
-	res, err := svc.List(acc, "r1", ".", 0, "", "")
+	res, err := svc.List(context.Background(), acc, "r1", ".", 0, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,13 +116,13 @@ func TestSymlinkEscapeRefused(t *testing.T) {
 
 func TestUploadIsAtomicAndReplaceable(t *testing.T) {
 	svc, dir := newSvc(t)
-	if _, err := svc.Upload(acc, "r1", "docs", "new.txt", strings.NewReader("v1"), false); err != nil {
+	if _, err := svc.Upload(context.Background(), acc, "r1", "docs", "new.txt", strings.NewReader("v1"), false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Upload(acc, "r1", "docs", "new.txt", strings.NewReader("v2"), false); !errors.Is(err, ErrExists) {
+	if _, err := svc.Upload(context.Background(), acc, "r1", "docs", "new.txt", strings.NewReader("v2"), false); !errors.Is(err, ErrExists) {
 		t.Fatalf("overwrite without consent: %v", err)
 	}
-	e, err := svc.Upload(acc, "r1", "docs", "new.txt", strings.NewReader("v2"), true)
+	e, err := svc.Upload(context.Background(), acc, "r1", "docs", "new.txt", strings.NewReader("v2"), true)
 	if err != nil || e.Size != 2 {
 		t.Fatalf("replace = %+v, %v", e, err)
 	}
@@ -134,16 +135,16 @@ func TestUploadIsAtomicAndReplaceable(t *testing.T) {
 		t.Fatalf("temporary upload files left behind: %v", temps)
 	}
 	failing := errReader{}
-	if _, err := svc.Upload(acc, "r1", "docs", "broken.txt", failing, false); err == nil {
+	if _, err := svc.Upload(context.Background(), acc, "r1", "docs", "broken.txt", failing, false); err == nil {
 		t.Fatal("failed upload reported success")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "docs", "broken.txt")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("failed upload left a visible partial file")
 	}
-	if _, err := svc.Upload(acc, "r1", "docs", "../evil", strings.NewReader("x"), false); !errors.Is(err, ErrInvalidPath) {
+	if _, err := svc.Upload(context.Background(), acc, "r1", "docs", "../evil", strings.NewReader("x"), false); !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("bad name: %v", err)
 	}
-	if _, err := svc.Upload(acc, "r1", "nope", "x", strings.NewReader("x"), false); err == nil {
+	if _, err := svc.Upload(context.Background(), acc, "r1", "nope", "x", strings.NewReader("x"), false); err == nil {
 		t.Fatal("upload into a missing directory succeeded")
 	}
 }
@@ -154,28 +155,28 @@ func (errReader) Read([]byte) (int, error) { return 0, errors.New("boom") }
 
 func TestMkdirRenameDelete(t *testing.T) {
 	svc, dir := newSvc(t)
-	if _, err := svc.Mkdir(acc, "r1", "docs", "fresh"); err != nil {
+	if _, err := svc.Mkdir(context.Background(), acc, "r1", "docs", "fresh"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Mkdir(acc, "r1", "docs", "fresh"); !errors.Is(err, ErrExists) {
+	if _, err := svc.Mkdir(context.Background(), acc, "r1", "docs", "fresh"); !errors.Is(err, ErrExists) {
 		t.Fatalf("duplicate mkdir: %v", err)
 	}
-	if _, err := svc.Rename(acc, "r1", "docs/a.txt", "renamed.txt"); err != nil {
+	if _, err := svc.Rename(context.Background(), acc, "r1", "docs/a.txt", "renamed.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "docs", "renamed.txt")); err != nil {
 		t.Fatal("rename did not move the file")
 	}
-	if err := svc.Delete(acc, "r1", "docs/sub", false); err == nil {
+	if err := svc.Delete(context.Background(), acc, "r1", "docs/sub", false); err == nil {
 		t.Fatal("non-recursive delete removed a non-empty directory")
 	}
-	if err := svc.Delete(acc, "r1", "docs/sub", true); err != nil {
+	if err := svc.Delete(context.Background(), acc, "r1", "docs/sub", true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "docs", "sub")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("recursive delete left the directory")
 	}
-	if err := svc.Delete(acc, "r1", ".", true); !errors.Is(err, ErrInvalidPath) {
+	if err := svc.Delete(context.Background(), acc, "r1", ".", true); !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("deleting the root was allowed: %v", err)
 	}
 }
@@ -190,7 +191,7 @@ func TestArchiveSkipsSymlinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := svc.Archive(acc, "r1", []string{"docs"}, &buf); err != nil {
+	if err := svc.Archive(context.Background(), acc, "r1", []string{"docs"}, &buf); err != nil {
 		t.Fatal(err)
 	}
 	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
@@ -226,7 +227,7 @@ func TestPagingVisitsEveryEntryOnce(t *testing.T) {
 			if pages > len(names) {
 				t.Fatalf("sort %q: pagination does not terminate", by)
 			}
-			res, err := svc.List(acc, "r1", ".", 5, after, by)
+			res, err := svc.List(context.Background(), acc, "r1", ".", 5, after, by)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -257,14 +258,14 @@ func TestPagingCursorSurvivesDeletedEntry(t *testing.T) {
 		}
 	}
 	svc := New([]string{dir}, false)
-	res, err := svc.List(acc, "r1", ".", 2, "", "name")
+	res, err := svc.List(context.Background(), acc, "r1", ".", 2, "", "name")
 	if err != nil || res.Next != "B" {
 		t.Fatalf("page 1 = %+v, %v", res, err)
 	}
 	if err := os.Remove(filepath.Join(dir, "B")); err != nil {
 		t.Fatal(err)
 	}
-	next, err := svc.List(acc, "r1", ".", 2, res.Next, "name")
+	next, err := svc.List(context.Background(), acc, "r1", ".", 2, res.Next, "name")
 	if err != nil || len(next.Entries) != 2 || next.Entries[0].Name != "c" {
 		t.Fatalf("page 2 = %+v, %v", next, err)
 	}

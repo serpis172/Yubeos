@@ -9,6 +9,7 @@ package files
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -424,11 +425,11 @@ func ValidateName(name string) error {
 }
 
 // List returns one page of dir (sorted by name, folders are not separated: the UI sorts).
-func (s *Service) List(acc Access, rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) List(ctx context.Context, acc Access, rootID, dir string, limit int, after, sortBy string) (ListResult, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return ListResult{}, err
 	} else if sess != nil {
-		return s.listWorker(sess, acc, rootID, dir, limit, after, sortBy)
+		return s.listWorker(ctx, sess, acc, rootID, dir, limit, after, sortBy)
 	}
 	or, clean, root, level, err := s.open(acc, rootID, dir, LevelNone)
 	if err != nil {
@@ -536,11 +537,11 @@ func afterIndex(entries []Entry, after, by string) int {
 }
 
 // Stat describes one path.
-func (s *Service) Stat(acc Access, rootID, p string) (Entry, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) Stat(ctx context.Context, acc Access, rootID, p string) (Entry, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return Entry{}, err
 	} else if sess != nil {
-		return s.statWorker(sess, acc, rootID, p)
+		return s.statWorker(ctx, sess, acc, rootID, p)
 	}
 	or, clean, _, _, err := s.open(acc, rootID, p, LevelRead)
 	if err != nil {
@@ -560,11 +561,11 @@ func (s *Service) Stat(acc Access, rootID, p string) (Entry, error) {
 }
 
 // OpenFile opens a file for download (Range requests are handled by the HTTP layer).
-func (s *Service) OpenFile(acc Access, rootID, p string) (*os.File, fs.FileInfo, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) OpenFile(ctx context.Context, acc Access, rootID, p string) (*os.File, fs.FileInfo, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return nil, nil, err
 	} else if sess != nil {
-		f, _, err := s.openWorker(sess, acc, rootID, p)
+		f, _, err := s.openWorker(ctx, sess, acc, rootID, p)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -601,11 +602,11 @@ func (s *Service) OpenFile(acc Access, rootID, p string) (*os.File, fs.FileInfo,
 
 // Upload streams r into dir/name atomically: a hidden temporary file in the same directory is fsynced and renamed,
 // so a killed upload never leaves a visible partial file.
-func (s *Service) Upload(acc Access, rootID, dir, name string, r io.Reader, overwrite bool) (Entry, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) Upload(ctx context.Context, acc Access, rootID, dir, name string, r io.Reader, overwrite bool) (Entry, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return Entry{}, err
 	} else if sess != nil {
-		return s.uploadWorker(sess, acc, rootID, dir, name, r, overwrite)
+		return s.uploadWorker(ctx, sess, acc, rootID, dir, name, r, overwrite)
 	}
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
@@ -662,11 +663,11 @@ func (s *Service) Upload(acc Access, rootID, dir, name string, r io.Reader, over
 }
 
 // Mkdir creates a folder.
-func (s *Service) Mkdir(acc Access, rootID, dir, name string) (Entry, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) Mkdir(ctx context.Context, acc Access, rootID, dir, name string) (Entry, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return Entry{}, err
 	} else if sess != nil {
-		return s.mkdirWorker(sess, acc, rootID, dir, name)
+		return s.mkdirWorker(ctx, sess, acc, rootID, dir, name)
 	}
 	if err := ValidateName(name); err != nil {
 		return Entry{}, err
@@ -690,11 +691,11 @@ func (s *Service) Mkdir(acc Access, rootID, dir, name string) (Entry, error) {
 }
 
 // Rename renames a file or folder inside its directory (cross-directory moves are Phase 4 v1.1).
-func (s *Service) Rename(acc Access, rootID, p, newName string) (Entry, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) Rename(ctx context.Context, acc Access, rootID, p, newName string) (Entry, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return Entry{}, err
 	} else if sess != nil {
-		return s.renameWorker(sess, acc, rootID, p, newName)
+		return s.renameWorker(ctx, sess, acc, rootID, p, newName)
 	}
 	if err := ValidateName(newName); err != nil {
 		return Entry{}, err
@@ -712,20 +713,20 @@ func (s *Service) Rename(acc Access, rootID, p, newName string) (Entry, error) {
 	}
 	target := path.Join(path.Dir(clean), newName)
 	if target == clean {
-		return s.Stat(acc, rootID, clean)
+		return s.Stat(ctx, acc, rootID, clean)
 	}
 	if err := or.Rename(clean, target); err != nil {
 		return Entry{}, mapErr(err)
 	}
-	return s.Stat(acc, rootID, target)
+	return s.Stat(ctx, acc, rootID, target)
 }
 
 // Delete removes a file, a symlink or an empty folder. recursive also removes a non-empty folder tree.
-func (s *Service) Delete(acc Access, rootID, p string, recursive bool) error {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) Delete(ctx context.Context, acc Access, rootID, p string, recursive bool) error {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return err
 	} else if sess != nil {
-		return s.deleteWorker(sess, acc, rootID, p, recursive)
+		return s.deleteWorker(ctx, sess, acc, rootID, p, recursive)
 	}
 	or, clean, root, _, err := s.open(acc, rootID, p, LevelWrite)
 	if err != nil {
@@ -749,7 +750,9 @@ func (s *Service) Delete(acc Access, rootID, p string, recursive bool) error {
 }
 
 // Archive writes a ZIP of the selected paths to w. It streams (constant memory) and never follows selected symlinks.
-func (s *Service) Archive(acc Access, rootID string, paths []string, w io.Writer) error {
+// It reads inside the root, which the packaged daemon is allowed to do without a ReadWritePaths= entry; the context
+// stops the stream when the browser goes away.
+func (s *Service) Archive(ctx context.Context, acc Access, rootID string, paths []string, w io.Writer) error {
 	or, _, root, _, err := s.open(acc, rootID, ".", LevelNone)
 	if err != nil {
 		return err
@@ -757,6 +760,9 @@ func (s *Service) Archive(acc Access, rootID string, paths []string, w io.Writer
 	defer or.Close()
 	zw := zip.NewWriter(w)
 	for _, p := range paths {
+		if err := ctxOr(ctx).Err(); err != nil {
+			return err
+		}
 		clean, err := CleanPath(p)
 		if err != nil {
 			return err
@@ -832,7 +838,12 @@ const (
 // ExtractZip unpacks a .zip that already lives in the root into destDir (also inside the root). Every member is
 // resolved with CleanPath, so an absolute name or a ".." segment is refused before anything is written (zip-slip).
 // Directories are created, symlinks and devices are skipped, and the write budget bounds a decompression bomb.
-func (s *Service) ExtractZip(acc Access, rootID, archivePath, destDir string, overwrite bool) (Entry, error) {
+func (s *Service) ExtractZip(ctx context.Context, acc Access, rootID, archivePath, destDir string, overwrite bool) (Entry, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
+		return Entry{}, err
+	} else if sess != nil {
+		return s.extractWorker(ctx, sess, acc, rootID, archivePath, destDir, overwrite)
+	}
 	or, _, root, _, err := s.open(acc, rootID, ".", LevelNone)
 	if err != nil {
 		return Entry{}, err

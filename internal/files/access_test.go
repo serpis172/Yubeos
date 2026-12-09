@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -84,29 +85,29 @@ func TestSubtreeRulesFilterListings(t *testing.T) {
 	if len(roots) != 1 || roots[0].Level != LevelNone {
 		t.Fatalf("roots = %+v", roots)
 	}
-	res, err := svc.List(reader, "r1", "", 0, "", "")
+	res, err := svc.List(context.Background(), reader, "r1", "", 0, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := entryNames(res.Entries); got != "Media" {
 		t.Fatalf("root listing = %q", got)
 	}
-	res, err = svc.List(reader, "r1", "Media", 0, "", "")
+	res, err = svc.List(context.Background(), reader, "r1", "Media", 0, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := entryNames(res.Entries); got != "Films" {
 		t.Fatalf("Media listing = %q", got)
 	}
-	res, err = svc.List(reader, "r1", "Media/Films", 0, "", "")
+	res, err = svc.List(context.Background(), reader, "r1", "Media/Films", 0, "", "")
 	if err != nil || entryNames(res.Entries) != "a.mkv" {
 		t.Fatalf("Films listing = %+v, %v", res, err)
 	}
 	// A folder the caller has no access to answers exactly like a missing one.
-	if _, err := svc.List(reader, "r1", "Documents", 0, "", ""); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.List(context.Background(), reader, "r1", "Documents", 0, "", ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unshared folder: %v", err)
 	}
-	if _, _, err := svc.OpenFile(reader, "r1", "Documents/notes.txt"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := svc.OpenFile(context.Background(), reader, "r1", "Documents/notes.txt"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unshared file: %v", err)
 	}
 }
@@ -115,29 +116,32 @@ func TestSubtreeRulesFilterListings(t *testing.T) {
 func TestLevelsGateReadAndWrite(t *testing.T) {
 	svc, dir := setupAccessTree(t)
 	reader := Access{User: "reader", LinuxUser: "reader"}
-	if f, _, err := svc.OpenFile(reader, "r1", "Media/Films/a.mkv"); err != nil {
+	if f, _, err := svc.OpenFile(context.Background(), reader, "r1", "Media/Films/a.mkv"); err != nil {
 		t.Fatalf("read: %v", err)
 	} else {
 		f.Close()
 	}
-	if _, err := svc.Upload(reader, "r1", "Media/Films", "new.mkv", strings.NewReader("x"), false); !errors.Is(err, ErrAccessDenied) {
+	if _, err := svc.Upload(context.Background(), reader, "r1", "Media/Films", "new.mkv", strings.NewReader("x"), false); !errors.Is(err, ErrAccessDenied) {
 		t.Fatalf("upload by a reader: %v", err)
 	}
 	viewer := Access{User: "viewer", LinuxUser: "viewer"}
-	if _, err := svc.List(viewer, "r1", "Media", 0, "", ""); err != nil {
+	if _, err := svc.List(context.Background(), viewer, "r1", "Media", 0, "", ""); err != nil {
 		t.Fatalf("view listing: %v", err)
 	}
-	if _, _, err := svc.OpenFile(viewer, "r1", "Media/Films/a.mkv"); !errors.Is(err, ErrNotFound) {
+	if _, _, err := svc.OpenFile(context.Background(), viewer, "r1", "Media/Films/a.mkv"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("download with view only: %v", err)
 	}
 	for _, op := range []func() error{
 		func() error {
-			_, err := svc.Upload(viewer, "r1", "Media", "x", strings.NewReader("x"), false)
+			_, err := svc.Upload(context.Background(), viewer, "r1", "Media", "x", strings.NewReader("x"), false)
 			return err
 		},
-		func() error { _, err := svc.Mkdir(viewer, "r1", "Media", "x"); return err },
-		func() error { _, err := svc.Rename(viewer, "r1", "Media/Films/a.mkv", "b.mkv"); return err },
-		func() error { return svc.Delete(viewer, "r1", "Media/Films/a.mkv", false) },
+		func() error { _, err := svc.Mkdir(context.Background(), viewer, "r1", "Media", "x"); return err },
+		func() error {
+			_, err := svc.Rename(context.Background(), viewer, "r1", "Media/Films/a.mkv", "b.mkv")
+			return err
+		},
+		func() error { return svc.Delete(context.Background(), viewer, "r1", "Media/Films/a.mkv", false) },
 	} {
 		if err := op(); !errors.Is(err, ErrAccessDenied) {
 			t.Fatalf("write with view only: %v", err)
@@ -157,11 +161,11 @@ func TestUnmanagedRootKeepsConfiguredGroups(t *testing.T) {
 	if got := svc.Roots(Access{User: "nobody"}); len(got) != 0 {
 		t.Fatalf("nobody sees %+v", got)
 	}
-	if _, err := svc.List(Access{User: "nobody"}, "r1", "", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
+	if _, err := svc.List(context.Background(), Access{User: "nobody"}, "r1", "", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
 		t.Fatalf("nobody list: %v", err)
 	}
 	legacy := Access{User: "legacy", LinuxUser: "legacy"}
-	res, err := svc.List(legacy, "r1", "", 0, "", "")
+	res, err := svc.List(context.Background(), legacy, "r1", "", 0, "", "")
 	if err != nil || len(res.Entries) != 2 {
 		t.Fatalf("legacy listing = %+v, %v", res, err)
 	}
@@ -175,7 +179,7 @@ func TestYubeosOnlyAccountSeesOnlyRules(t *testing.T) {
 	if got := svc.Roots(only); len(got) != 0 {
 		t.Fatalf("a Yubeos-only account sees %+v without any rule", got)
 	}
-	if _, err := svc.List(only, "r1", "", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
+	if _, err := svc.List(context.Background(), only, "r1", "", 0, "", ""); !errors.Is(err, ErrRootNotFound) {
 		t.Fatalf("list without a rule: %v", err)
 	}
 	// The mapped Linux account keeps the historical behaviour: a root without groups is visible to it.
@@ -192,11 +196,11 @@ func TestYubeosOnlyAccountSeesOnlyRules(t *testing.T) {
 func TestAdminBypassesRules(t *testing.T) {
 	svc, _ := setupAccessTree(t)
 	admin := Access{User: "owner", Admin: true}
-	res, err := svc.List(admin, "r1", "Media/Private", 0, "", "")
+	res, err := svc.List(context.Background(), admin, "r1", "Media/Private", 0, "", "")
 	if err != nil || entryNames(res.Entries) != "secret.txt" {
 		t.Fatalf("admin listing = %+v, %v", res, err)
 	}
-	if _, _, err := svc.OpenFile(admin, "r1", "Documents/notes.txt"); err != nil {
+	if _, _, err := svc.OpenFile(context.Background(), admin, "r1", "Documents/notes.txt"); err != nil {
 		t.Fatalf("admin read: %v", err)
 	}
 }

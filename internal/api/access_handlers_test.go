@@ -107,11 +107,11 @@ func TestAccessHandlersDriveFileVisibility(t *testing.T) {
 	if len(roots) != 1 || roots[0].Level != files.LevelNone {
 		t.Fatalf("bob roots = %+v", roots)
 	}
-	res, err := svc.List(bob, roots[0].ID, "", 0, "", "")
+	res, err := svc.List(context.Background(), bob, roots[0].ID, "", 0, "", "")
 	if err != nil || len(res.Entries) != 1 || res.Entries[0].Name != "Films" {
 		t.Fatalf("bob root listing = %+v, %v", res, err)
 	}
-	if _, err := svc.Upload(bob, roots[0].ID, "Films", "b.mkv", bytes.NewReader([]byte("x")), false); err == nil {
+	if _, err := svc.Upload(context.Background(), bob, roots[0].ID, "Films", "b.mkv", bytes.NewReader([]byte("x")), false); err == nil {
 		t.Fatal("bob wrote to a read-only grant")
 	}
 

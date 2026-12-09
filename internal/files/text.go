@@ -1,6 +1,7 @@
 package files
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -42,11 +43,11 @@ func ETag(size int64, mod time.Time) string {
 
 // ReadText opens p for the viewer. Binary files answer with no content (the UI shows a download instead) and a file
 // larger than MaxEditBytes is truncated, which the UI must not let the user save.
-func (s *Service) ReadText(acc Access, rootID, p string) (TextFile, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) ReadText(ctx context.Context, acc Access, rootID, p string) (TextFile, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return TextFile{}, err
 	} else if sess != nil {
-		return s.readTextWorker(sess, acc, rootID, p)
+		return s.readTextWorker(ctx, sess, acc, rootID, p)
 	}
 	or, clean, root, level, err := s.open(acc, rootID, p, LevelRead)
 	if err != nil {
@@ -107,11 +108,11 @@ func isBinary(b []byte) bool {
 // WriteText replaces the content of an existing file atomically: a temporary file in the same folder is fsynced and
 // renamed over the target, so a crash never leaves half a note. A non-empty etag adds optimistic concurrency: if the
 // file changed since it was opened the save is refused with ErrStale instead of quietly losing the other edit.
-func (s *Service) WriteText(acc Access, rootID, p, content, etag string) (TextFile, error) {
-	if sess, err := s.session(acc); err != nil {
+func (s *Service) WriteText(ctx context.Context, acc Access, rootID, p, content, etag string) (TextFile, error) {
+	if sess, err := s.session(ctx, acc); err != nil {
 		return TextFile{}, err
 	} else if sess != nil {
-		return s.writeTextWorker(sess, acc, rootID, p, content, etag)
+		return s.writeTextWorker(ctx, sess, acc, rootID, p, content, etag)
 	}
 	if len(content) > MaxEditBytes {
 		return TextFile{}, ErrTooLarge
@@ -165,7 +166,7 @@ func (s *Service) WriteText(acc Access, rootID, p, content, etag string) (TextFi
 		return TextFile{}, mapErr(err)
 	}
 	ok = true
-	return s.ReadText(acc, rootID, clean)
+	return s.ReadText(ctx, acc, rootID, clean)
 }
 
 func min(a, b int64) int64 {
