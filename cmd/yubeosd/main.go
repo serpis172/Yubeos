@@ -261,6 +261,10 @@ func run(args []string, environ []string) int {
 	// Health alerts: a poller evaluates the pool/disk state the Disk Manager collects and keeps one row per
 	// (rule, subject) in SQLite; a webhook and a mail channel live in the database settings and are never returned
 	// (Item 5). A mail password is treated like the webhook URL: stored, never echoed.
+	//
+	// The add-on manager is built before the collector and the poller start: the collector reads its restart ring,
+	// so writing it later would be a data race with the poller's first run.
+	addonMgr = &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
 	backupDir := filepath.Join(state, "backups")
 	alertSvc := &health.Service{Store: &health.SQLStore{SQL: database.DB}, Settings: health.SQLSettings{SQL: database.DB},
 		SMTP: health.SQLSMTP{SQL: database.DB}, Log: log}
@@ -375,8 +379,8 @@ func run(args []string, environ []string) int {
 		go rpRefreshLoop(ctx, rpSvc, log)
 	}
 
-	// Add-on catalogue + lifecycle: Docker work happens in the helper; in --demo everything is recorded locally.
-	addonMgr = &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
+	// Add-on catalogue + lifecycle: Docker work happens in the helper (the manager itself is built above the health
+	// poller, which reads its restart ring).
 	addonCatalog := &addons.CatalogClient{DB: database.DB}
 	// The CasaOS-format app store ships with the binary; every app is converted into a Yubeos package on install.
 	addonStore := &addons.Store{}

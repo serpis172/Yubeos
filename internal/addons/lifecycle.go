@@ -49,6 +49,10 @@ type RestartCount struct {
 	Count int
 }
 
+// restartWindow is how much restart history the ring keeps. The add-on health rule looks at one hour, and a longer
+// ring costs nothing, so a caller may ask for a wider window without finding the history already discarded.
+const restartWindow = 24 * time.Hour
+
 // Install fetches, validates, writes and starts an add-on.
 func (m *Manager) Install(ctx context.Context, entry CatalogEntry, values map[string]string, acceptRisky bool) (Manifest, error) {
 	var (
@@ -184,7 +188,15 @@ func (m *Manager) recordRestart(id string) {
 	if m.restarts == nil {
 		m.restarts = map[string][]time.Time{}
 	}
-	m.restarts[id] = append(m.restarts[id], time.Now())
+	// Keep one window of history: older timestamps can never raise an alert and the ring must not grow forever.
+	cutoff := time.Now().Add(-restartWindow)
+	kept := m.restarts[id][:0]
+	for _, t := range m.restarts[id] {
+		if !t.Before(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	m.restarts[id] = append(kept, time.Now())
 }
 
 // RecentRestarts returns per-add-on restart counts inside the window.
