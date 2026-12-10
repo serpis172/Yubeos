@@ -97,6 +97,10 @@ not require retyping the secret.
 
 ## 6. Not implemented
 
+- `addon.restart` counts the restarts Yubeos itself runs (`start`, `stop`, `restart`, update, rollback through the
+  helper). A container the Docker restart policy brings back after a crash is **not** counted: nothing polls
+  `docker compose ps` yet, and the `Crashed` field of the observation has no producer. The rule catches an add-on that
+  is restarted again and again from the page, not a silent crash loop.
 - API-token rules still wait for per-token last-use history.
 - Per-rule silence windows ("until tomorrow" on this rule only) and a global rate limit: one alert is one message and
   the inbox is bounded, so there is no flood to suppress yet.
