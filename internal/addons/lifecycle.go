@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -35,6 +37,16 @@ type Manager struct {
 	Demo bool
 
 	actions []string
+
+	// restarts is an in-memory ring of restart timestamps per add-on id.
+	restarts  map[string][]time.Time
+	restartMu sync.Mutex
+}
+
+// RestartCount is one add-on's restart count inside a window.
+type RestartCount struct {
+	ID    string
+	Count int
 }
 
 // Install fetches, validates, writes and starts an add-on.
@@ -128,7 +140,11 @@ func (m *Manager) Action(ctx context.Context, id, action string) error {
 	if _, err := os.Stat(filepath.Join(m.Dir, id, "compose.yaml")); err != nil && !m.Demo {
 		return fmt.Errorf("addons: %s is not installed", id)
 	}
-	return m.call(ctx, action, id, false)
+	err := m.call(ctx, action, id, false)
+	if err == nil && action == ActionRestart {
+		m.recordRestart(id)
+	}
+	return err
 }
 
 // Remove stops an add-on. Package files are removed; volumes and bind mounts are kept unless deleteData is set, and
@@ -161,6 +177,39 @@ func (m *Manager) call(ctx context.Context, action, id string, deleteVolumes boo
 
 // Actions lists what the manager was asked to do (tests and demo).
 func (m *Manager) Actions() []string { return append([]string(nil), m.actions...) }
+
+func (m *Manager) recordRestart(id string) {
+	m.restartMu.Lock()
+	defer m.restartMu.Unlock()
+	if m.restarts == nil {
+		m.restarts = map[string][]time.Time{}
+	}
+	m.restarts[id] = append(m.restarts[id], time.Now())
+}
+
+// RecentRestarts returns per-add-on restart counts inside the window.
+func (m *Manager) RecentRestarts(ctx context.Context, window time.Duration) []RestartCount {
+	if window <= 0 {
+		window = time.Hour
+	}
+	cutoff := time.Now().Add(-window)
+	m.restartMu.Lock()
+	defer m.restartMu.Unlock()
+	var out []RestartCount
+	for id, ts := range m.restarts {
+		n := 0
+		for _, t := range ts {
+			if !t.Before(cutoff) {
+				n++
+			}
+		}
+		if n > 0 {
+			out = append(out, RestartCount{ID: id, Count: n})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
 
 // RenderOverride builds compose.yubeos.yaml: the labels Yubeos discovers containers by, plus the hardening options
 // that do not change the application's behaviour.

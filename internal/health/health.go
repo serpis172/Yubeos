@@ -40,6 +40,9 @@ const (
 	RuleDiskSMART       = "disk.smart"
 	RuleDiskTemperature = "disk.temperature"
 	RuleAuthBruteForce  = "auth.bruteforce"
+	RuleAuthNewDevice   = "auth.newdevice"
+	RuleAuthLockout     = "auth.lockout"
+	RuleAddonRestart    = "addon.restart"
 	RuleSystemLoad      = "system.load"
 	RuleSystemMemory    = "system.memory"
 	RuleBackupStale     = "backup.stale"
@@ -56,6 +59,10 @@ const (
 	// (docs/AUTHENTICATION.md §8), so a critical alert and a ban are the same event.
 	BruteForceWarning  = 10
 	BruteForceCritical = 20
+	// New-device, lockout and add-on restart thresholds for the new alert sources.
+	NewDeviceWarning    = 1
+	LockoutWarning      = 2
+	AddonRestartWarning = 3
 	// Load is per core, so a 32-core host is not paged because its load average is 30.
 	LoadWarningPerCore  = 2.0
 	LoadCriticalPerCore = 4.0
@@ -85,6 +92,14 @@ type Observation struct {
 	MemoryPct   int
 	// BackupAgeHours belongs to a `backup` observation: 0 means the newest archive is fresh.
 	BackupAgeHours int
+	// NewDevices belongs to a `device` observation: trusted devices created in the window.
+	NewDevices int
+	// Lockouts belongs to a `lockout` observation: account lockouts in the window.
+	Lockouts int
+	// Restarts belongs to an `addon` observation: restarts (or crashes) in the window.
+	Restarts int
+	// Crashed reports an add-on that transitioned to failed.
+	Crashed bool
 }
 
 // Finding is an active problem. Evaluate is pure: same observations, same findings.
@@ -202,6 +217,30 @@ func Evaluate(obs []Observation) []Finding {
 				out = append(out, Finding{Rule: RuleAuthBruteForce, Subject: o.Subject, Severity: Warning,
 					Title:  fmt.Sprintf("Failed logins from %s", label),
 					Detail: fmt.Sprintf("%d failed sign-ins in the last ten minutes: someone is guessing, or a client keeps the old password.", o.Failures)})
+			}
+		case "device":
+			if o.NewDevices >= NewDeviceWarning {
+				out = append(out, Finding{Rule: RuleAuthNewDevice, Subject: o.Subject, Severity: Warning,
+					Title:  fmt.Sprintf("New trusted device for %s", label),
+					Detail: fmt.Sprintf("%d new trusted device(s) were created for this account in the last day.", o.NewDevices)})
+			}
+		case "lockout":
+			if o.Lockouts >= LockoutWarning {
+				out = append(out, Finding{Rule: RuleAuthLockout, Subject: o.Subject, Severity: Warning,
+					Title:  fmt.Sprintf("Repeated account lockouts for %s", label),
+					Detail: fmt.Sprintf("%d account lockouts in the window: someone is guessing the password or the account is under attack.", o.Lockouts)})
+			}
+		case "addon":
+			if o.Restarts >= AddonRestartWarning || o.Crashed {
+				sev := Warning
+				title := fmt.Sprintf("Add-on %s is restarting repeatedly", label)
+				detail := fmt.Sprintf("%d restarts in the last hour.", o.Restarts)
+				if o.Crashed {
+					title = fmt.Sprintf("Add-on %s crashed", label)
+					detail = "The add-on transitioned to a failed state."
+				}
+				out = append(out, Finding{Rule: RuleAddonRestart, Subject: o.Subject, Severity: sev,
+					Title: title, Detail: detail})
 			}
 		case "system":
 			switch {

@@ -341,6 +341,62 @@ func (s *Service) RecentAuthFailures(ctx context.Context, window time.Duration) 
 	return s.throttle.RecentFailures(ctx, window)
 }
 
+// NewDevice is one account's count of trusted devices created inside the window.
+type NewDevice struct {
+	User  string
+	Count int
+}
+
+// RecentNewDevices groups trusted devices created in the window by account, busiest first.
+func (s *Service) RecentNewDevices(ctx context.Context, window time.Duration) ([]NewDevice, error) {
+	if s == nil || s.Sessions == nil || s.Sessions.db == nil {
+		return nil, nil
+	}
+	if window <= 0 {
+		window = 24 * time.Hour
+	}
+	cutoff := s.clk.Now().Add(-window).UnixMilli()
+	rows, err := s.Sessions.db.QueryContext(ctx, `SELECT username, COUNT(*) FROM trusted_devices WHERE created_at >= ? GROUP BY username ORDER BY 2 DESC, 1`, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NewDevice
+	for rows.Next() {
+		var d NewDevice
+		if err := rows.Scan(&d.User, &d.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// Lockout is one account's count of lockouts inside the window.
+type Lockout struct {
+	User  string
+	Count int
+}
+
+// RecentLockouts groups account lockouts (audit action auth.lockout) in the window by account.
+func (s *Service) RecentLockouts(ctx context.Context, window time.Duration) ([]Lockout, error) {
+	if s == nil || s.audit == nil {
+		return nil, nil
+	}
+	if window <= 0 {
+		window = time.Hour
+	}
+	actors, err := s.audit.RecentActors(ctx, "auth.lockout", window)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Lockout, 0, len(actors))
+	for _, a := range actors {
+		out = append(out, Lockout{User: a.Actor, Count: a.Count})
+	}
+	return out, nil
+}
+
 // Setup consumes a one-time setup link (local origin only) and sets the first password.
 func (s *Service) Setup(ctx context.Context, token, newPassword string, c Client) error {
 	if c.Origin != netx.Local {

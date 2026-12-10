@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/db"
@@ -229,6 +230,36 @@ func (l *Log) List(ctx context.Context, f Filter) ([]Row, error) {
 			r.Params = json.RawMessage(params.String)
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ActorCount is one actor's event count inside a window.
+type ActorCount struct {
+	Actor string
+	Count int
+}
+
+// RecentActors groups audit rows with the given action inside the window by actor.
+func (l *Log) RecentActors(ctx context.Context, action string, window time.Duration) ([]ActorCount, error) {
+	if window <= 0 {
+		window = time.Hour
+	}
+	cutoff := l.clk.Now().Add(-window).UnixMilli()
+	rows, err := l.db.QueryContext(ctx, `SELECT actor, COUNT(*) FROM audit_log WHERE action=? AND ts>=? AND actor IS NOT NULL GROUP BY actor ORDER BY 2 DESC, 1`, action, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ActorCount
+	for rows.Next() {
+		var a ActorCount
+		var actor sql.NullString
+		if err := rows.Scan(&actor, &a.Count); err != nil {
+			return nil, err
+		}
+		a.Actor = actor.String
+		out = append(out, a)
 	}
 	return out, rows.Err()
 }

@@ -29,6 +29,9 @@ plain backend or the demo mock. Delivery happens in `yubeosd` (it owns the netwo
 | `disk.temperature` | warning ≥ 55 °C, critical ≥ 65 °C | the disk runs hot |
 | `pool.scan` | critical | a finished scrub or resilver repaired bytes or counted errors (a clean scan and one in progress are silent) |
 | `auth.bruteforce` | warning ≥ 10 failures, critical ≥ 20 (per address, 10-minute window) | someone is guessing passwords: 20 is also the IP-ban threshold |
+| `auth.newdevice` | warning, ≥ 1 new trusted device (24-hour window) | a new trusted device was created for an account |
+| `auth.lockout` | warning, ≥ 2 account lockouts (1-hour window) | an account was locked repeatedly |
+| `addon.restart` | warning, ≥ 3 restarts (1-hour window) | an add-on restarts repeatedly or crashes in a loop |
 
 Thresholds are constants, not settings: an alert means the same thing on every installation, and a threshold nobody
 remembers cannot drift. An unknown pool state is never treated as healthy.
@@ -94,8 +97,6 @@ not require retyping the secret.
 
 ## 6. Not implemented
 
-- Rules for new devices/API tokens: the trusted-device table has no per-device history the collector can read yet, and
-  a token's `lastUsedAt` alone cannot tell a new client from an old one. Add-on restarts wait for the lifecycle to
-  publish container state.
+- API-token rules still wait for per-token last-use history.
 - Per-rule silence windows ("until tomorrow" on this rule only) and a global rate limit: one alert is one message and
   the inbox is bounded, so there is no flood to suppress yet.

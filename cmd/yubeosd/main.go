@@ -157,8 +157,9 @@ func run(args []string, environ []string) int {
 		return 1
 	}
 	var (
-		authSvc *auth.Service
-		tokens  *auth.Tokens // API bearer tokens (nil in --demo: nothing to authenticate against)
+		authSvc  *auth.Service
+		tokens   *auth.Tokens // API bearer tokens (nil in --demo: nothing to authenticate against)
+		addonMgr *addons.Manager
 	)
 	if !*demo { // demo mode has its own fake principal and no login
 		authSvc = newAuthService(cfg, database, priv.NewClient(*privSocket), log)
@@ -275,10 +276,31 @@ func run(args []string, environ []string) int {
 			for _, f := range fails {
 				obs = append(obs, health.Observation{Kind: "auth", Subject: "ip:" + f.IP, Label: f.IP, Failures: f.Count})
 			}
+			devs, derr := authSvc.RecentNewDevices(ctx, 24*time.Hour)
+			if derr != nil {
+				log.Warn("new device counter failed", "err", derr)
+			}
+			for _, d := range devs {
+				obs = append(obs, health.Observation{Kind: "device", Subject: "user:" + d.User, Label: d.User, NewDevices: d.Count})
+			}
+			lockouts, lerr := authSvc.RecentLockouts(ctx, time.Hour)
+			if lerr != nil {
+				log.Warn("lockout counter failed", "err", lerr)
+			}
+			for _, l := range lockouts {
+				obs = append(obs, health.Observation{Kind: "lockout", Subject: "user:" + l.User, Label: l.User, Lockouts: l.Count})
+			}
 		}
 		// The host itself: load per core and memory pressure. No observation where /proc is not readable.
 		if o, ok := health.ObserveSystem(); ok {
 			obs = append(obs, o)
+		}
+		// Repeated add-on restarts or crash loops are a real failure worth surfacing.
+		if addonMgr != nil {
+			restarts := addonMgr.RecentRestarts(ctx, time.Hour)
+			for _, r := range restarts {
+				obs = append(obs, health.Observation{Kind: "addon", Subject: "addon:" + r.ID, Label: r.ID, Restarts: r.Count})
+			}
 		}
 		// A backup older than the schedule is a real failure: nobody notices a silent one until it is needed.
 		if newest, ok := backup.Latest(backupDir); ok {
@@ -354,7 +376,7 @@ func run(args []string, environ []string) int {
 	}
 
 	// Add-on catalogue + lifecycle: Docker work happens in the helper; in --demo everything is recorded locally.
-	addonMgr := &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
+	addonMgr = &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
 	addonCatalog := &addons.CatalogClient{DB: database.DB}
 	// The CasaOS-format app store ships with the binary; every app is converted into a Yubeos package on install.
 	addonStore := &addons.Store{}
