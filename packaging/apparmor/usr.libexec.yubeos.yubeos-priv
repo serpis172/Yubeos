@@ -1,9 +1,9 @@
 # AppArmor profile for the root helper (P9 hardening).
 # The helper only touches its state directory, the runtime socket, the PTY
-# devices it creates, and the CLI tools it is allowed to run (testparm,
-# exportfs, smbcontrol, docker compose, login shells). Everything else is denied.
-# zpool/zfs are run by yubeosd, not by this helper, so the /dev/zfs and /etc/zfs
-# rules below are only kept for future helper-side storage methods.
+# devices it creates, and the CLI tools it is allowed to run (zpool, zfs,
+# testparm, exportfs, smbcontrol, docker compose, virsh, journalctl, login
+# shells). Everything else is denied. Pool/dataset/snapshot writes run here,
+# so /dev/zfs, the disk nodes zpool opens and /etc/zfs are required.
 # Load with: apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-priv
 # (the .deb does this in postinst when AppArmor is present).
 
@@ -44,8 +44,18 @@ profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,m
   /dev/zero rw,
   /proc/ r,
   /proc/sys/kernel/random/boot_id r,
+  /proc/mounts r,
+  /proc/self/mounts r,
+  /proc/self/mountinfo r,
   /proc/[0-9]*/ r,
   /proc/[0-9]*/** r,
+  # journalctl, for logs.journal.
+  /run/log/journal/ r,
+  /run/log/journal/** r,
+  /run/systemd/journal/ r,
+  /run/systemd/journal/** r,
+  /var/log/journal/ r,
+  /var/log/journal/** r,
 
   # Processes the helper spawns (shells, samba tools, docker compose).
   /usr/bin/ r,
@@ -57,6 +67,14 @@ profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,m
   /sbin/ r,
   /sbin/* ix,
   /usr/libexec/yubeos/ r,
+  # `docker compose` is a CLI plugin, not /usr/bin/docker: the CLI execs it from one of these directories.
+  /usr/libexec/docker/cli-plugins/ r,
+  /usr/libexec/docker/cli-plugins/** ix,
+  /usr/lib/docker/cli-plugins/ r,
+  /usr/lib/docker/cli-plugins/** ix,
+  # The per-user file worker is spawned here with the caller's credentials. It keeps AppArmor, but in its own
+  # DAC-only profile: a profile cannot say "the caller's own files", and inheriting this one would deny files.roots.
+  /usr/libexec/yubeos/yubeos-fsworker px,
 
   # Storage and file-share configuration rendered by the helper.
   /etc/samba/ r,
@@ -69,9 +87,29 @@ profile yubeos-priv /usr/libexec/yubeos/yubeos-priv flags=(attach_disconnected,m
   /run/samba/** rw,
   /run/lock/samba/** rw,
   /var/lib/samba/** rwk,
+  # exportfs reads and updates the kernel export table and the NFS state files.
+  /var/lib/nfs/ r,
+  /var/lib/nfs/** rw,
+  /proc/fs/nfsd/ r,
+  /proc/fs/nfsd/** rw,
+  # Older nfs-utils uses this tree before nfsd is loaded.
+  /proc/fs/nfs/ r,
+  /proc/fs/nfs/** rw,
 
-  # ZFS kernel interfaces.
+  # ZFS kernel interfaces and the block devices `zpool create` opens.
+  /dev/ r,
   /dev/zfs rw,
+  /dev/disk/ r,
+  /dev/disk/** rw,
+  /dev/mapper/ r,
+  /dev/mapper/** rw,
+  /dev/sd* rw,
+  /dev/nvme* rw,
+  /dev/vd* rw,
+  /dev/hd* rw,
+  /dev/dm-* rw,
+  /dev/loop* rw,
+  /run/udev/data/** r,
   /sys/module/zfs/** r,
   /sys/class/block/** r,
 

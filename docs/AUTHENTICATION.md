@@ -106,7 +106,7 @@ After a successful second factor the user may tick **"Trust this device"**.
 | Token | 256-bit random, cookie `__Host-yubeos_device` (`Secure; HttpOnly; SameSite=Strict; Path=/`, `Max-Age = trustedDeviceDays`). Server stores only `SHA-256(token)`. |
 | Lifetime | `auth.trustedDeviceDays` (default **30**, max 90, `0` disables the feature) measured from the **last full second-factor verification** — a trusted device never renews itself: after N days the second factor is asked again. |
 | What it skips | **Only the TOTP prompt** of a normal login, and **only after the password (or passkey) succeeded**. It never replaces the password, never satisfies step-up, never applies to first logins from a new account, never applies to recovery/credential changes. |
-| Rotation | The token is **rotated on every use**. The previous token hash is kept **until the next rotation plus 24 h** (not a short window), so reuse is detected even after hours. Presenting an already-rotated (old) token signals theft or cloning: that device record and all sessions from it are revoked, the user is notified at next login, an audit alert is written, and a full 2FA is demanded. |
+| Rotation | The token is **rotated on every use** (a fresh 256-bit value; only hashes are stored). The previous value stays valid for a **30 s grace window** so the parallel requests of one page load do not fail. After that window, presenting an already-rotated token signals theft or cloning: that device record and all sessions from it are revoked, an `auth.device.reuse` audit event and a warning are written, and a full 2FA is demanded. Measured 2026-12-10: replay at 31 s answered `202` and the session opened through the rotated value answered `401`. Earlier drafts promised a 24 h test window; the hash is kept, but it is accepted only for 30 s. |
 | Binding | Record keeps user-agent family + major version and OS; a big change (browser family/OS) invalidates trust. Not bound to IP (mobile networks change IPs) but IP/time of every use are recorded. |
 | Management | `Settings → Security → Devices`: label (editable), created, last used, last IP, browser/OS, expiry; **revoke one**, **revoke all / sign out everywhere**. Only the caller's own sessions and devices are listed — there is no admin view of another user's devices yet. |
 | Notifications | New-device sign-in raises an in-app notice at next login and an audit event (`auth.device.new`); webhook notification (ntfy/Gotify/generic) in v1.1. |
@@ -173,7 +173,7 @@ A **step-up window of 5 minutes** is opened by `POST /auth/stepup` (password **a
 
 ## 10. Audit events
 
-`auth.login.ok|fail|denied`, `auth.2fa.ok|fail`, `auth.passkey.register|remove|counter-regression`, `auth.totp.enroll|confirm|remove`, `auth.recovery.use|regenerate`, `auth.device.new|trust|rotate|reuse-detected|revoke`, `auth.session.revoke`, `auth.stepup.ok|fail`, `auth.password.change`, `auth.lockout`, `auth.ipban`, `auth.setup-link.create|consume`, account administration `user.create|update|password.reset|delete|2fa.reset` — written by the API with the caller as actor, or by `yubeosctl` with actor `yubeosctl` when the change is made on the machine. Each carries user, IP, user-agent family, request ID, origin class (local/remote), and result; never secrets.
+`auth.login.ok|fail|denied`, `auth.2fa.ok|fail`, `auth.passkey.register|remove|counter-regression`, `auth.totp.enroll|confirm|remove`, `auth.recovery.use|regenerate`, `auth.device.new|reuse|revoke`, `auth.session.revoke`, `auth.stepup.ok|fail`, `auth.password.change`, `auth.lockout`, `auth.ipban`, `auth.setup-link.create|consume`, account administration `user.create|update|password.reset|delete|2fa.reset` — written by the API with the caller as actor, or by `yubeosctl` with actor `yubeosctl` when the change is made on the machine. Each carries user, IP, user-agent family, request ID, origin class (local/remote), and result; never secrets.
 
 ## 11. Acceptance criteria (Phase 1b–1c)
 
@@ -182,3 +182,29 @@ A **step-up window of 5 minutes** is opened by `POST /auth/stepup` (password **a
 3. With `exposure: remote`, a user without 2FA cannot obtain a session from a non-local address (test via forged trusted-proxy headers from an untrusted peer ⇒ header ignored).
 4. Fuzzing of WebAuthn and TOTP request parsing; no panic, bounded memory.
 5. Manual security review of the whole flow with [CODE-REVIEW](engineering/CODE-REVIEW.md) §1 before tagging `v0.1.0`.
+
+### 11.1 Acceptance run 2026-12-10 (userland lab)
+
+Real binaries, fresh state: `yubeosd` and `yubeos-priv` as the same unprivileged user (`--allow-uid`), real SQLite and a
+real HTTPS listener on `127.0.0.1:18443` with a self-signed certificate; `lockoutThreshold=3`, `lockoutMinutes=1`,
+`require2fa=all`. **Not a packaged install:** no root, systemd, AppArmor or WebAuthn-capable browser. Minting a setup
+link needs root by design (`auth.setup.create` answers `method requires a root caller` to the unprivileged
+`yubeosctl`), so the links were minted by the same helper code with uid 0. Every status below is what the daemon
+returned to a real request.
+
+| Item | Result |
+|---|---|
+| Setup link | weak password `422` (`password must be at least 12 characters`); password equal to the username `422`; valid `204`; second use `400 invalid-setup-link`; a link with a 1-minute TTL used after 61 s `400`; from a **remote** origin `403 local-origin-required`, and the same link still worked locally afterwards; the token appears in no daemon or helper log |
+| Lockout, ban, cool-down | 3 failures → `401` each, then the correct password `429` with `Retry-After: 60`; another account answered `401`; after 61 s the same login `200`. IP ban (remote only): 20 failures from `203.0.113.9` → `403 ip-banned` with `Retry-After: 3598`; loopback unaffected; a different remote address was not banned. Global cool-down: 31 failures in the window → login took `2.28 s` and one alert was logged |
+| CSRF / Origin | POST with a valid cookie and no `X-Yubeos-CSRF` → `403 csrf`; with the header and `Origin: https://evil.example` → `403`; with the header and its own origin → `204`; GET with a foreign `Origin` → `200`; WebSocket upgrade with a foreign `Origin` → `403` (`request Origin "evil.example" is not authorized for Host …`), its own origin → `101` |
+| Step-up | pool destroy, snapshot rollback, add-on removal and system restore → `403 step-up-required`; after `POST /auth/stepup` with password + TOTP → the same routes ran (`422`/`400`/`502`/`400`). An admin API token on the step-up routes → `403 step-up-required` |
+| API tokens | `read` token on `POST /files/mkdir` → `403 token-scope`; `files` token: `GET /files/roots` `200`, `POST /files/mkdir` `422` (scope passed, path rejected), `POST /storage/snapshots/rollback` `403`; admin token on a step-up route `403`; a `user`-role account asking for an `admin` token after a password step-up → `403`; revoke → `204`, then `401`; a token whose expiry was moved into the past → `401` |
+| TOTP, recovery codes | enrol + confirm, login challenge, replay of the same TOTP step → `401`; first recovery code `200`, second use `401`, 9 codes left |
+| Trusted device | `trustDevice:true` set the cookie; the next login with it answered `200` with `factors:["password","device"]` and rotated the value; replaying the old value at 31 s → `202`, the session opened through the rotated value → `401`, and `auth.device.reuse` plus a warning were written. Inside the 30 s grace the old value is accepted on purpose (see §5) |
+| Passkeys, hardware key | **deferred**: no WebAuthn-capable browser in this sandbox (Chromium cannot start — missing system libraries, no root to install them), no Firefox/Safari and no hardware key |
+| Hostname change / RP ID | **deferred** with the passkey rows; the behaviour is the one in §4.2 (RP ID = request host, stored per passkey) |
+| Argon2id login, 2 vCPU | correct password `0.169 / 0.186 / 0.219 s`; wrong password `0.133 / 0.135 / 0.159 s`; unknown user `0.144 / 0.206 / 0.212 s` — under the 300 ms target |
+
+Against the five criteria of §11: criterion 1 is covered by the unit and HTTP tests plus the rows above (new:
+`internal/auth/epoch_test.go`); criterion 2 is the Argon2id row (hostile-input suite separate, unchanged); criterion 3
+is the remote refusal row; criterion 4 (fuzzing) and criterion 5 (the 2026-12-07 review) are unchanged.

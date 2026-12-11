@@ -164,3 +164,29 @@ If your ISP uses CGNAT (no public IPv4), option C is impossible; use A or B. For
 5. Rate limit / ban escalation under a simulated distributed guess (k6 script).
 6. HSTS, CSP, cookie attributes verified by an automated header test against a remote-mode instance.
 7. `lockdown on` blocks remote origins within 1 s, keeps local access.
+
+### 9.1 Run 2026-12-10 (userland lab, `exposure: remote`)
+
+Real binaries on a 2-vCPU Ubuntu 24.04 userland: `server.exposure=remote`, `behindProxy=true`,
+`trustedProxies=[127.0.0.1]`, `allowedHosts=[nas.example.org]`, `auth.require2fa=all`, TLS terminated in front of the
+daemon (`X-Forwarded-Proto: https` from the trusted peer). Not a packaged install: no root, no systemd, no ACME.
+
+1. Forged `X-Forwarded-For` from an **untrusted** peer: not run (needs a second address); the ignore rule is
+   unit-tested and the trusted-proxy path is what the other rows use.
+2. Remote login without 2FA: `403 enrollment-required-local`; the same account from loopback: `200`. ✅
+3. Config validation: the remote combination started; a request with `Host: localhost` (not in `allowedHosts`)
+   answered `403 host-not-allowed`. ✅
+4. ACME: not implemented (TD-013) — **deferred**.
+5. Rate limit / ban: 20 failures from `203.0.113.9` → `403 ip-banned`, `Retry-After: 3598`; another remote address
+   was not banned (it answered the enrollment rule instead); loopback unaffected. Escalation ×2 not exercised. ◐
+6. HSTS `max-age=31536000; includeSubDomains` and the CSP on every response; `http://127.0.0.1:18080/setup?token=x`
+   answered `307` to `https://nas.example.org:18443/setup?token=x` (the port comes from the test listener; on `:443`
+   the Location is bare). ✅
+7. `yubeosctl lockdown on` → remote `503 lockdown` visible after 11 ms, local requests unaffected; `lockdown off`
+   visible after 1021 ms (the flag file is polled once per second). ✅
+8. `yubeosctl doctor --remote` ran and printed its checklist; `trusted TLS` now reads **“TLS ends at the trusted
+   proxy (behindProxy=true)”** instead of calling a self-signed certificate trusted (fixed in the same run). ✅
+9. fail2ban: **deferred** — fail2ban is not installed and cannot be installed here (pip has no distribution, apt needs
+   root). The filter's reason list was corrected to the reasons the daemon actually writes:
+   `bad-credentials|no-account|no-role|disabled|bad-current-password|bad-stepup|bad-setup-token`; the log line itself
+   was observed (`yubeos-auth fail user=… ip=… reason=bad-setup-token`).

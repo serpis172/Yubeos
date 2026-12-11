@@ -700,7 +700,7 @@ func remoteChecks(cfg config.Config, stateDir string) []check {
 	out = append(out, check{"ok", "exposure", "server.exposure=" + cfg.Server.Exposure})
 	out = append(out,
 		check{lvl(len(cfg.Server.AllowedHosts) > 0, failL), "allowedHosts", fmt.Sprintf("%v", cfg.Server.AllowedHosts)},
-		check{lvl(cfg.Server.TLS.Mode != "selfsigned" || cfg.Server.BehindProxy, failL), "trusted TLS", "tls.mode=" + cfg.Server.TLS.Mode},
+		check{lvl(cfg.Server.TLS.Mode != "selfsigned" || cfg.Server.BehindProxy, failL), "trusted TLS", tlsCheckDetail(cfg.Server)},
 		check{lvl(cfg.Auth.Mode == "native", failL), "auth mode", cfg.Auth.Mode},
 		check{lvl(cfg.Auth.Require2FA == "all", failL), "2FA policy", "auth.require2fa=" + cfg.Auth.Require2FA},
 		check{lvl(!cfg.Auth.AllowRoot, failL), "root login", fmt.Sprintf("auth.allowRoot=%v", cfg.Auth.AllowRoot)},
@@ -1082,4 +1082,13 @@ func sambaIncludeCheck(smbConf, included string) check {
 		}
 	}
 	return check{"warn", "samba include", fmt.Sprintf("%s does not include %s, so Samba never reads the shares Yubeos generates; fix: sudo /usr/libexec/yubeos/yubeos-samba-include add", smbConf, included)}
+}
+
+// tlsCheckDetail says where TLS ends: a self-signed certificate is acceptable in remote mode only when a trusted
+// proxy in front of the daemon terminates TLS (docs/REMOTE-ACCESS.md §6), so the check must not call it "trusted".
+func tlsCheckDetail(s config.Server) string {
+	if s.TLS.Mode == "selfsigned" && s.BehindProxy {
+		return "TLS ends at the trusted proxy (behindProxy=true)"
+	}
+	return "tls.mode=" + s.TLS.Mode
 }

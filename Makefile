@@ -26,12 +26,12 @@ build: web ## static binaries into dist/
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeos-userd ./cmd/yubeosctl ./cmd/yubeos-fsworker
 
 test: ## Go (race) + web unit tests
-	$(GO) test -race ./cmd/... ./internal/... ./web
+	$(GO) test -race ./cmd/... ./internal/... ./web ./packaging/...
 	cd web && npm test
 
 lint: check-schemas cross-build ## vet, gofmt, tsc, eslint, no-raw-colors
-	@test -z "$$(gofmt -l cmd internal web scripts)" || (gofmt -l cmd internal web scripts; echo "gofmt needed"; exit 1)
-	$(GO) vet ./cmd/... ./internal/... ./web ./scripts/...
+	@test -z "$$(gofmt -l cmd internal web scripts packaging)" || (gofmt -l cmd internal web scripts packaging; echo "gofmt needed"; exit 1)
+	$(GO) vet ./cmd/... ./internal/... ./web ./scripts/... ./packaging/...
 	cd web && npm run typecheck && npm run lint
 
 # Linux-only packages keep non-Linux stubs (internal/pty/pty_other.go, internal/terminal/spawn_other.go, internal/privd's
@@ -45,7 +45,7 @@ check-schemas: ## validate JSON Schemas and the OpenAPI document
 	python3 scripts/validate-schemas.py
 
 fmt: ## format Go sources
-	gofmt -w cmd internal web scripts
+	gofmt -w cmd internal web scripts packaging
 
 demo: web ## everything mocked, NO auth, loopback only: https://$(DEMO_ADDR)
 	$(GO) run ./cmd/yubeosd --demo --listen $(DEMO_ADDR)

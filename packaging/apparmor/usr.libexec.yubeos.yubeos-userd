@@ -38,6 +38,7 @@ profile yubeos-userd /usr/libexec/yubeos/yubeos-userd flags=(attach_disconnected
   /usr/sbin/userdel ix,
   /etc/login.defs r,
   /etc/default/useradd r,
+  /etc/shells r,
   /etc/nsswitch.conf r,
   /etc/skel/ r,
   /etc/skel/** r,
