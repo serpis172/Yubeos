@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"strconv"
@@ -576,4 +577,109 @@ func ctxOr(ctx context.Context) context.Context {
 		return context.Background()
 	}
 	return ctx
+}
+
+// Archive lists the members with the worker's stat and list, and opens every file for the bytes: the daemon writes the
+// ZIP but never reads a user file in the worker path. A selected path is checked against the access model here, as in
+// the local path; a symlink, a device and a FIFO are skipped, and an entry that vanished between the stat and the open
+// is left out rather than failing the whole archive.
+func (s *Service) archiveWorker(ctx context.Context, sess Session, acc Access, rootID string, paths []string, w io.Writer) error {
+	_, r, _, err := s.policy(acc, rootID, ".", LevelNone)
+	if err != nil {
+		return err
+	}
+	zw := zip.NewWriter(w)
+	for _, p := range paths {
+		if err := ctxOr(ctx).Err(); err != nil {
+			return err
+		}
+		clean, err := CleanPath(p)
+		if err != nil {
+			return err
+		}
+		if clean == "." {
+			continue
+		}
+		if level, _ := s.levelsAt(acc, r, clean); level < LevelRead {
+			continue // not shared with the caller at a readable level: leave it out silently
+		}
+		if err := s.addToWorkerZip(ctx, sess, zw, r.Path, relOf(clean)); err != nil {
+			_ = zw.Close()
+			return err
+		}
+	}
+	return zw.Close()
+}
+
+// addToWorkerZip walks one selected path. A folder is listed page by page and its children are handled the same way,
+// so the daemon never recurses inside the filesystem. The stat answer decides: only a regular file is opened.
+func (s *Service) addToWorkerZip(ctx context.Context, sess Session, zw *zip.Writer, root, rel string) error {
+	if err := ctxOr(ctx).Err(); err != nil {
+		return err
+	}
+	wctx, cancel := workerCtx(ctx)
+	info, err := sess.Stat(wctx, root, rel)
+	cancel()
+	if err != nil {
+		if errors.Is(workerErr(err), ErrNotFound) {
+			return nil // vanished before it was reached
+		}
+		return workerErr(err)
+	}
+	if info.Dir {
+		hdr := &zip.FileHeader{Name: rel + "/", Method: zip.Store, Modified: info.ModifiedAt}
+		hdr.SetMode(fs.ModeDir | fs.FileMode(permOf(info, 0o755)))
+		if _, err := zw.CreateHeader(hdr); err != nil {
+			return err
+		}
+		after := ""
+		for {
+			wctx, cancel := workerCtx(ctx)
+			rows, next, err := sess.List(wctx, root, rel, fsworker.MaxListing, after, "")
+			cancel()
+			if err != nil {
+				return workerErr(err)
+			}
+			for _, row := range rows {
+				if err := s.addToWorkerZip(ctx, sess, zw, root, row.Path); err != nil {
+					return err
+				}
+			}
+			if next == "" {
+				return nil
+			}
+			after = next
+		}
+	}
+	if info.Link || !info.Regular {
+		return nil // a symlink, a device or a FIFO is never archived
+	}
+	// Open before the header is written: a member that vanished or that the account cannot open then leaves no
+	// half entry behind, and the ZIP never claims a file it does not hold.
+	wctx, cancel = workerCtx(ctx)
+	f, _, err := sess.OpenRead(wctx, root, rel)
+	cancel()
+	if err != nil {
+		if errors.Is(workerErr(err), ErrNotFound) {
+			return nil // vanished between the stat and the open: skip it, do not fail the archive
+		}
+		return workerErr(err)
+	}
+	defer f.Close()
+	hdr := &zip.FileHeader{Name: rel, Method: zip.Deflate, Modified: info.ModifiedAt}
+	hdr.SetMode(fs.FileMode(permOf(info, 0o644)))
+	out, err := zw.CreateHeader(hdr)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, f)
+	return err
+}
+
+// permOf keeps an archived member's mode, with a sane default when the worker did not report one.
+func permOf(e fsworker.Entry, fallback uint32) uint32 {
+	if e.Perm == 0 {
+		return fallback
+	}
+	return e.Perm
 }

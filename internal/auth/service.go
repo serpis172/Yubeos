@@ -319,8 +319,16 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Authenticate
 				_, _ = s.Sessions.RevokeSID(ctx, sess.Username, sess.SID)
 				return nil, ErrNoSession
 			}
+		} else if sess.Origin == netx.Remote {
+			// TD-023: from a non-local origin the epoch check fails closed. An unreachable helper must not keep a
+			// potentially stale remote session alive, because a reset made on the host (or by the helper) could have
+			// happened while it was down. Local origins keep the old fail-open behaviour so a helper restart does not
+			// sign out someone standing in front of the machine.
+			s.log.Warn("credential epoch check failed on a remote session: signing it out", "err", err, "user", sess.Username)
+			_, _ = s.Sessions.RevokeSID(ctx, sess.Username, sess.SID)
+			return nil, ErrNoSession
 		} else {
-			s.log.Warn("credential epoch check skipped: helper unavailable", "err", err) // availability over strictness, logged
+			s.log.Warn("credential epoch check skipped: helper unavailable (local session)", "err", err)
 		}
 	}
 	return &Authenticated{Session: *sess, Role: info.Role, Source: info.Source, LinuxUser: info.LinuxUser, NewToken: newTok}, nil

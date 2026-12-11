@@ -750,9 +750,16 @@ func (s *Service) Delete(ctx context.Context, acc Access, rootID, p string, recu
 }
 
 // Archive writes a ZIP of the selected paths to w. It streams (constant memory) and never follows selected symlinks.
-// It reads inside the root, which the packaged daemon is allowed to do without a ReadWritePaths= entry; the context
-// stops the stream when the browser goes away.
+// With a worker, the daemon asks it for the shape (stat, list) and the bytes (open) of every member, so the ZIP is read
+// as the caller's account and the daemon never opens a user file itself. Without one, the read stays in-process, which
+// the packaged daemon is allowed to do without a ReadWritePaths= entry. The context stops the stream when the browser
+// goes away.
 func (s *Service) Archive(ctx context.Context, acc Access, rootID string, paths []string, w io.Writer) error {
+	if sess, err := s.session(ctx, acc); err != nil {
+		return err
+	} else if sess != nil {
+		return s.archiveWorker(ctx, sess, acc, rootID, paths, w)
+	}
 	or, _, root, _, err := s.open(acc, rootID, ".", LevelNone)
 	if err != nil {
 		return err
@@ -821,6 +828,9 @@ func addToZip(zw *zip.Writer, or *os.Root, clean string, info fs.FileInfo) error
 	}
 	f, err := or.Open(clean)
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // vanished between the stat and the open: skip it, do not fail the archive
+		}
 		return err
 	}
 	defer f.Close()

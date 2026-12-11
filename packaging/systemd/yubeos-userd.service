@@ -47,6 +47,7 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 UMask=0077
+# Same deny list as the helper: this service never sets the clock, loads modules, does raw I/O or swaps.
 SystemCallFilter=@system-service
 SystemCallFilter=~@clock @debug @module @raw-io @reboot @swap @obsolete
 SystemCallErrorNumber=EPERM

@@ -73,8 +73,11 @@ type Entry struct {
 	Link    bool   `json:"link"`
 	Regular bool   `json:"regular"`
 
-	Size       int64     `json:"size"`
-	Mode       string    `json:"mode"`
+	Size int64  `json:"size"`
+	Mode string `json:"mode"`
+	// Perm is the permission bits of the lstat answer. The ZIP writer uses it so an archived file keeps its mode,
+	// exactly as the daemon's own archive does.
+	Perm       uint32    `json:"perm,omitempty"`
 	ModifiedAt time.Time `json:"modifiedAt"`
 }
 

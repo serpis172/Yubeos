@@ -1,0 +1,22 @@
+# AppArmor profile for the per-user file worker (ADR-0015 stage 3, docs/modules/files.md).
+#
+# yubeos-priv execs this binary with the caller's real uid/gid/groups for every /files request, so the boundary that
+# matters is the kernel's DAC: the worker must reach exactly the files that account may reach inside a files.roots
+# entry, and no profile can express "the caller's own files". This profile is therefore deliberately file-unrestricted
+# (all file access stays subject to DAC) instead of inheriting the root helper's profile, which denies /home and
+# allows only the helper's own state directory. The helper's profile transitions here with `px`; the path is fixed, so
+# the transition cannot run another program.
+#
+# Load with: apparmor_parser -r /etc/apparmor.d/usr.libexec.yubeos.yubeos-fsworker (the .deb does this in postinst).
+
+#include <tunables/global>
+
+profile yubeos-fsworker /usr/libexec/yubeos/yubeos-fsworker flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+
+  # Files stay DAC-checked: the worker never runs as root (fsworker.spawn refuses uid 0).
+  file,
+
+  # The socketpair to the daemon is inherited from yubeos-priv; bulk data travels over it as descriptors.
+  unix,
+}

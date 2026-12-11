@@ -8,17 +8,18 @@ Yubeos is a **layer** installed on a stock **Ubuntu Server 24.04 LTS** (or Debia
 
 | Path | Content |
 |---|---|
-| `/usr/bin/yubeosd`, `/usr/libexec/yubeos/yubeos-priv`, `/usr/libexec/yubeos/yubeos-userd`, `/usr/bin/yubeosctl` | binaries (static, `CGO_ENABLED=0`) |
-| `/lib/systemd/system/{yubeosd,yubeos-priv,yubeos-userd}.service` | units (there is no socket unit: each service creates its own socket) |
-| `/etc/yubeos/config.yaml` | config (conffile; never overwritten without prompt) |
+| `/usr/bin/yubeosd`, `/usr/bin/yubeosctl`, `/usr/libexec/yubeos/yubeos-priv`, `/usr/libexec/yubeos/yubeos-userd`, `/usr/libexec/yubeos/yubeos-fsworker` | binaries (static, `CGO_ENABLED=0`); the helper looks for the file worker next to itself |
+| `/usr/lib/systemd/system/{yubeosd,yubeos-priv,yubeos-userd}.service` | units (there is no socket unit: each service creates its own socket) |
+| `/etc/yubeos/config.yaml` | config (conffile, `root:yubeos` `0640`; never overwritten without prompt). The daemon runs as `yubeos`, so the package's `postinst` sets the group that dpkg unpacks as `root:root` |
 | `/var/lib/yubeos-priv/` | credential store, pepper and secret keys (root, `0700`) — **never** readable by `yubeosd` |
 | `/etc/pam.d/yubeos` | planned PAM service; `auth.mode: pam` is not implemented (TD-037), so this file is not shipped |
-| `/etc/fail2ban/filter.d/yubeos.conf`, `/etc/fail2ban/jail.d/yubeos.local` | fail2ban filter/jail on `yubeos-auth` log lines (installed if fail2ban present) |
+| `/etc/fail2ban/filter.d/yubeos.conf`, `/etc/fail2ban/jail.d/yubeos.local` | fail2ban filter/jail on `yubeos-auth` log lines; the files live in `packaging/fail2ban/` and are **not** installed by the `.deb` yet |
 | `/var/lib/yubeos/` | SQLite database, TLS material, add-on compose files (`0750 yubeos`) and the scheduled archives under `backups/`; the font store is not implemented |
 | `/var/lib/yubeos-userd/homes/` | home directories of the Linux accounts created from Settings → Access (`0755` base, `0700` per account; `/home` is not writable inside the unit sandboxes) |
 | `/run/yubeos/priv.sock`, `/run/yubeos-userd/users.sock` | RPC sockets (`0660 root:yubeos`) |
 | `/etc/samba/yubeos.conf`, `/etc/exports.d/yubeos.exports` | managed share fragments (created on first share) |
-| `/usr/share/yubeos/` | docs (theme presets are compiled into the web bundle; there is no catalogue public key) |
+| `/etc/apparmor.d/usr.libexec.yubeos.{yubeos-priv,yubeos-userd,yubeos-fsworker}` | AppArmor profiles; `yubeos-priv` transitions into the worker's DAC-only profile for every `/files` call |
+| `/usr/share/doc/yubeos/` | copyright and compressed changelog (theme presets are compiled into the web bundle; there is no catalogue public key) |
 
 Packages `Depends:` on `zfsutils-linux`, `smartmontools`, `samba`, `nfs-kernel-server`, `docker-ce`/`docker.io` + `docker-compose-plugin` are `Recommends:` so a minimal install is possible; the UI reflects missing capabilities.
 
@@ -62,8 +63,9 @@ sudo yubeosctl user add <your-user> --admin       # prints the one-time setup li
 ```
 
 - **First run:** generates TLS cert + keys, creates DBs, prints URL and certificate fingerprint. **No default password exists:** create the first admin with `sudo yubeosctl user add <linux-user> --admin`, which prints a one-time setup link (1 h, local origin only) where you choose a password and enrol a passkey/TOTP ([AUTHENTICATION §9](AUTHENTICATION.md#9-bootstrap-recovery-and-administration)).
-- **Upgrade (planned):** `apt upgrade`; `preinst` backs up the DB; migrations run on start; if start fails, the previous binary and DB backup are restored. There is no `yubeosctl rollback` command and no upgrade path has been tested yet.
-- **Uninstall:** `apt remove` leaves data; `apt purge` removes `/var/lib/yubeos` after confirmation. Pools, shares data and containers are **never** removed.
+- **Upgrade:** there is no `preinst` and no rollback command. Before an upgrade run `sudo yubeosctl backup --out /root/pre-upgrade.tar.gz` and keep the old `.deb`. On start the daemon migrates the database forward and writes `<state-dir>/yubeos.db.pre-migrate-<schema>.bak` first. `prerm upgrade` stops the three units; `postinst configure` fixes the conffile group, rewrites the drop-in and starts them again. The cycle still has to be run on a systemd host (TD-044).
+- **Downgrade:** migrations are forward-only, so the old package needs the pre-upgrade data, not just the old binary. With an apt repository: `sudo apt-get install yubeos=<previous>`, `sudo systemctl stop yubeosd`, `sudo yubeosctl restore /root/pre-upgrade.tar.gz --force`, then start `yubeosd`; without one, install the kept `.deb` with `dpkg -i`. A database the new binary already migrated cannot be read by the old one, so the archive is the unit of rollback.
+- **Uninstall:** `apt remove` stops and disables the units, unloads the AppArmor profiles, removes the `smb.conf` include line and keeps the database, the conffile and `/var/lib/yubeos-userd`. `apt purge` also deletes `/var/lib/yubeos`, `/var/lib/yubeos-priv`, the conffile and the generated share fragments (`/etc/samba/yubeos.conf`, `/etc/exports.d/yubeos.exports`), which would otherwise keep exporting a configuration nothing manages. The `yubeos` system user and the `yubeos-admin`/`yubeos-user` groups stay after a purge, as with most `sysusers` accounts, and `/var/lib/yubeos-userd` (home directories of the real Linux accounts) is kept on purpose; remove them by hand if you want them gone. Pools, share data and containers are **never** removed.
 
 ## 4. Network and ports
 
