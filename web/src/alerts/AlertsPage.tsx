@@ -112,10 +112,12 @@ export function AlertsPage() {
       <section className={styles.card} aria-label={t("alerts.history")}>
         {q.isPending && <p className={styles.hint}>{t("alerts.loading")}</p>}
         {!q.isPending && shown.length === 0 && <p className={styles.muted}>{t("alerts.none")}</p>}
+        {/* minWidth 0 on the wrapper: without it the grid item keeps the table width and the page scrolls sideways. */}
         {shown.length > 0 && (
-          <div style={{ overflowX: "auto" }}>
-            {/* A minimum width keeps the alert text readable instead of wrapping one word per line on a narrow card. */}
-            <table className={styles.table} style={{ minWidth: 640 }}>
+          <div style={{ overflowX: "auto", minWidth: 0 }}>
+            {/* A minimum width keeps the alert text readable instead of wrapping one word per line on a narrow card;
+                560 leaves the action column on screen at 1024 px, where the card is about 660 px wide. */}
+            <table className={styles.table} style={{ minWidth: 560 }}>
               <thead>
                 <tr>
                   <th scope="col">{t("alerts.colAlert")}</th>
@@ -123,13 +125,13 @@ export function AlertsPage() {
                   <th scope="col">{t("alerts.colState")}</th>
                   <th scope="col">{t("alerts.colOpened")}</th>
                   <th scope="col">{t("alerts.colDuration")}</th>
-                  <th scope="col">{t("alerts.colActions")}</th>
+                  <th scope="col" className={styles.stickyEnd}>{t("alerts.colActions")}</th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((a) => (
                   <tr key={a.id}>
-                    <td style={{ minWidth: 240 }}>
+                    <td style={{ minWidth: 180 }}>
                       <b>{a.title}</b>
                       <div className={styles.muted}>{a.rule} · {a.subject}{a.detail ? ` — ${a.detail}` : ""}</div>
                       {a.acknowledgedBy ? (
@@ -143,7 +145,7 @@ export function AlertsPage() {
                     <td><span className={`${styles.pill} ${stateTone(a)}`}>{a.state}</span></td>
                     <td className={styles.nowrap} style={{ fontSize: 12 }} title={when(a.openedAt)}>{whenShort(a.openedAt)}</td>
                     <td className={styles.nowrap} style={{ fontSize: 12 }}>{duration(a)}</td>
-                    <td style={{ whiteSpace: "nowrap" }}>
+                    <td style={{ whiteSpace: "nowrap" }} className={styles.stickyEnd}>
                       {/* Stacked, so both actions stay inside the column instead of being pushed off the card. */}
                       <div className={styles.rowActions} style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
                         {admin && a.state === "open" && (

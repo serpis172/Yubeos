@@ -23,6 +23,7 @@
 .field input, .field select, .field textarea { background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 9px 12px; font: inherit; }
 .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .panel { border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 16px; display: grid; gap: 12px; background: var(--y-surface-2); }
 
 /* Shared list/table bits used by the Phase 4–8 pages. */
@@ -58,6 +59,11 @@
 .entryName .link { text-align: left; text-decoration: none; }
 .entryName .link:hover { text-decoration: underline; }
 .nowrap { white-space: nowrap; }
+/* On a phone a wide table scrolls sideways, and the last column (the actions) must stay reachable without a hunt. */
+@media (max-width: 700px) {
+  .stickyEnd { position: sticky; right: 0; background: var(--y-surface-1); box-shadow: inset 1px 0 0 var(--y-border); }
+  .table tr:hover .stickyEnd { background: var(--y-surface-2); }
+}
 .rowActions { display: inline-flex; gap: 2px; }
 .iconButton { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: calc(var(--y-radius) / 1.5); border: 1px solid transparent; background: transparent; color: var(--y-text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
 .iconButton:hover:not(:disabled) { background: var(--y-surface-2); border-color: var(--y-border); color: var(--y-text); }

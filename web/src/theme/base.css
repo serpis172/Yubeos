@@ -11,6 +11,18 @@ body {
 }
 a { color: var(--y-accent); text-decoration: none; }
 code, kbd, pre { font-family: var(--y-font-mono); }
+/* Form controls share one look even on a page that forgets the field class. Checkboxes and file pickers keep the
+   browser's own widget. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select {
+  background: var(--y-surface-2);
+  color: var(--y-text);
+  border: 1px solid var(--y-border);
+  border-radius: var(--y-radius);
+  padding: 8px 10px;
+  font: inherit;
+  max-width: 100%;
+}
+input[type="checkbox"], input[type="radio"] { accent-color: var(--y-accent); }
 :focus-visible { outline: 2px solid var(--y-accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }

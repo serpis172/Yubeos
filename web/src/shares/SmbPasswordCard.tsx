@@ -54,13 +54,17 @@ export function SmbPasswordCard() {
           </span>
         </p>
       )}
-      <label htmlFor={`${uid}-p`}>{t("smb.password")}</label>
-      <input id={`${uid}-p`} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-      <label htmlFor={`${uid}-a`}>{t("smb.repeat")}</label>
-      <input id={`${uid}-a`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+      <div className={styles.field}>
+        <label htmlFor={`${uid}-p`}>{t("smb.password")}</label>
+        <input id={`${uid}-p`} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+      </div>
+      <div className={styles.field}>
+        <label htmlFor={`${uid}-a`}>{t("smb.repeat")}</label>
+        <input id={`${uid}-a`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+      </div>
       {error && <p className={styles.error} role="alert">{error}</p>}
       {done && <p className={styles.notice} role="status">{t("smb.done")}</p>}
-      <button type="submit" disabled={busy || !pw}>{busy ? t("smb.saving") : status.data?.passwordSet ? t("smb.change") : t("smb.save")}</button>
+      <div><button type="submit" className={styles.button} disabled={busy || !pw}>{busy ? t("smb.saving") : status.data?.passwordSet ? t("smb.change") : t("smb.save")}</button></div>
     </form>
   );
 }

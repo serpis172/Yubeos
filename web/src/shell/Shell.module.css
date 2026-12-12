@@ -13,10 +13,13 @@
 .topbar { display: flex; align-items: center; gap: 14px; padding: 0 20px; border-bottom: 1px solid var(--y-border); background: var(--y-surface-1); min-width: 0; overflow: hidden; }
 .spacer { flex: 1 1 auto; min-width: 0; }
 .meta { color: var(--y-text-muted); font-size: 12.5px; white-space: nowrap; flex: 0 0 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1180px) { .hideSm { display: none; } }
+/* Below 1180 px the quick language and theme pickers go: a clipped "Engl…" says less than nothing, and the same
+   two controls sit on the Appearance page. */
+@media (max-width: 1180px) { .hideSm, .select { display: none; } }
 .meta b { color: var(--y-text); font-weight: 600; }
 .demo { background: var(--y-warning); color: var(--y-bg); font-weight: 700; font-size: 11px; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 999px; }
-.select { background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 5px 8px; font: inherit; flex: 0 0 auto; }
+/* A long theme name ("Yubeos Midnight") used to push the select past the right edge; the select now shrinks. */
+.select { background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 5px 8px; font: inherit; flex: 0 1 auto; min-width: 0; max-width: 190px; text-overflow: ellipsis; }
 .select:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
 .main { overflow: auto; padding: 26px 28px 40px; scroll-behavior: smooth; }
 .main:focus { outline: none; }

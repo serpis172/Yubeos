@@ -110,21 +110,29 @@ function SharingPageInner() {
 
       <div className={styles.card}>
         <h2>{t("sharing.create")}</h2>
-        <div className={styles.row}>
-          <label>{t("sharing.name")} <input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} /></label>
-          <label>{t("sharing.protocol")}
-            <select value={protocol} onChange={(e) => setProtocol(e.target.value as "smb" | "nfs")}>
+        <div className={styles.row} style={{ alignItems: "flex-start" }}>
+          <div className={styles.field}>
+            <label htmlFor="share-name">{t("sharing.name")}</label>
+            <input id="share-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} />
+          </div>
+          <div className={styles.field} style={{ maxWidth: 140 }}>
+            <label htmlFor="share-protocol">{t("sharing.protocol")}</label>
+            <select id="share-protocol" value={protocol} onChange={(e) => setProtocol(e.target.value as "smb" | "nfs")}>
               <option value="smb">SMB</option>
               <option value="nfs">NFS</option>
             </select>
-          </label>
+          </div>
         </div>
-        <label>{t("sharing.path")} <input value={path} onChange={(e) => setPath(e.target.value)} /></label>
-        <label>{protocol === "nfs" ? t("sharing.clientsRequired") : t("sharing.clientsOptional")}
-          <input value={clients} onChange={(e) => setClients(e.target.value)} placeholder="192.168.1.0/24, 10.0.0.5" spellCheck={false} aria-required={protocol === "nfs"} />
-        </label>
+        <div className={styles.field}>
+          <label htmlFor="share-path">{t("sharing.path")}</label>
+          <input id="share-path" value={path} onChange={(e) => setPath(e.target.value)} />
+        </div>
+        <div className={styles.field}>
+          <label htmlFor="share-clients">{protocol === "nfs" ? t("sharing.clientsRequired") : t("sharing.clientsOptional")}</label>
+          <input id="share-clients" value={clients} onChange={(e) => setClients(e.target.value)} placeholder="192.168.1.0/24, 10.0.0.5" spellCheck={false} aria-required={protocol === "nfs"} />
+        </div>
         {protocol === "nfs" && <p className={styles.muted}>{t("sharing.clientsHintNfs")}</p>}
-        <label><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> {t("sharing.readOnly")}</label>
+        <label className={styles.check}><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> {t("sharing.readOnly")}</label>
         <div className={styles.row}>
           <button className={styles.button} disabled={busy || !name || !path || (protocol === "nfs" && parseClients(clients).length === 0)} onClick={() => void create()}>{t("sharing.create")}</button>
           <button className={styles.secondary} disabled={busy} onClick={() => void apply()}>{t("sharing.apply")}</button>

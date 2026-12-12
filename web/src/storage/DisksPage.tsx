@@ -116,7 +116,7 @@ export function DisksPage() {
               </span>
               <span className={styles.muted}>{d.tags.join(" · ")}</span>
             </div>
-            {d.smartPassed === false && <span className={`${styles.pill} ${styles.warn}`}>SMART</span>}
+            {d.smartPassed === false && <span className={`${styles.pill} ${styles.fail}`}>{t("disks.smartFailed")}</span>}
             <button className={styles.secondary} onClick={() => void rename(d.id, d.alias ?? "", d.tags)}>{t("disks.alias")}</button>
           </li>
         ))}
