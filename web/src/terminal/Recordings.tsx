@@ -49,8 +49,7 @@ function Player({ name }: { name: string }) {
 
   useEffect(() => {
     let alive = true;
-    setText("");
-    setError("");
+    // The caller mounts one Player per recording (key=name), so empty state is the initial state.
     getRecording(name)
       .then((body) => { if (alive) setText(body); })
       .catch(() => { if (alive) setError(t("terminal.recordingsLoadFailed")); });

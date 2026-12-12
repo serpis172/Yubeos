@@ -30,20 +30,18 @@ export function CommandPalette({ items, open, onClose }: Props) {
   }, [items, query, t]);
 
   useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setActive(0);
-    input.current?.focus();
+    if (open) input.current?.focus();
   }, [open]);
 
-  useEffect(() => {
-    if (active >= filtered.length) setActive(filtered.length === 0 ? 0 : filtered.length - 1);
-  }, [active, filtered.length]);
+  // The highlighted row is derived: a shorter list never points past its end.
+  const current = filtered.length === 0 ? 0 : Math.min(active, filtered.length - 1);
+  const reset = () => { setQuery(""); setActive(0); };
 
   if (!open) return null;
 
   const choose = (item: NavItem | undefined) => {
     if (!item) return;
+    reset();
     onClose();
     navigate(item.to);
   };
@@ -60,10 +58,10 @@ export function CommandPalette({ items, open, onClose }: Props) {
           aria-label={t("shell.palette")}
           onChange={(e) => { setQuery(e.target.value); setActive(0); }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") { onClose(); return; }
+            if (e.key === "Escape") { reset(); onClose(); return; }
             if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.min(i + 1, filtered.length - 1)); }
             if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
-            if (e.key === "Enter") { e.preventDefault(); choose(filtered[active]); }
+            if (e.key === "Enter") { e.preventDefault(); choose(filtered[current]); }
           }}
         />
         <ul className={styles.paletteList}>
@@ -71,7 +69,7 @@ export function CommandPalette({ items, open, onClose }: Props) {
             <li key={item.id}>
               <button
                 type="button"
-                className={`${styles.paletteItem} ${i === active ? styles.paletteActive : ""}`}
+                className={`${styles.paletteItem} ${i === current ? styles.paletteActive : ""}`}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => choose(item)}
               >

@@ -2,7 +2,7 @@
 
 The project is built in **phases**. A phase is *done* only when its Definition of Done (DoD) is met, CI is green and docs are updated. Phases are ordered to avoid rework: **foundations → security spine → read-only features → write features → ecosystem → release.**
 
-> **State at the 2026-12-11 audit: 72 % overall, 73 % of the planned features, ~55 % of the 1.0 release gate.** Every build, lint and test command is green on this tree; what keeps the number down is test depth on the security paths and everything that needs a real systemd/ZFS/Samba/Docker host. The findings, the scorecard and the improvement plan are in [Audit 2026-12-11](#audit-2026-12-11-state-scorecard-and-improvement-plan) below.
+> **State at the 2026-12-12 audit: 72 % overall, 74 % of the planned features, ~55 % of the 1.0 release gate.** The Go side is green: build, vet, `gofmt` and all 35 test packages pass, at 59.0 % statement coverage. The web side is **not**: `npm ci` fails with ERESOLVE and `npm run lint` reports 20 errors, so the `web` CI job is red. Wave 0 of the plan fixes that in about a day; what else keeps the number down is test depth on the security paths and everything that needs a real systemd/ZFS/Samba/Docker host. The findings, the scorecard and the improvement plan are in [Audit 2026-12-12](#audit-2026-12-12-state-scorecard-and-improvement-plan) below.
 
 ## Build rules (apply to every phase)
 
@@ -26,35 +26,33 @@ P1 ─▶ P7 Add-ons (needs P5 datasets for appdata) ─▶ P8 Repo-Papers (inde
 P2..P8 ─▶ P9 Hardening & Release 1.0
 ```
 
-## Audit 2026-12-11: state, scorecard and improvement plan
+## Audit 2026-12-12: state, scorecard and improvement plan
 
-Scope: code, architecture, UI and UX. Everything below was measured on this tree, not copied from the other documents. Items are prefixed `A-` so they do not collide with the roadmap phases, the backlog items (1–13) and the debt register (`TD-`).
+Scope: code, architecture, UI and UX, measured on `main` at `887a766`. This section replaces the audit of 2026-12-11. The item IDs are unchanged (`A-M…` missing, `A-I…` incomplete, `A-E…` inefficient, `A-01…` plan), so a reference from another document still resolves. The new findings are `A-M16`, `A-I14` and `A-E13`, and the plan adds wave 0 for them.
 
 ### A.1 What was run (evidence)
 
-Toolchain: Go 1.27.5 (downloaded, `go.mod` declares 1.26.0), Node 24.22.1, npm 11.19.1, Python 3 + PyYAML + jsonschema.
+Toolchain: Go 1.26.0 (the version `go.mod` declares), Node 24, npm 12, no root, no systemd.
 
 | Command | Result |
 |---|---|
 | `go build ./...` | ✅ exit 0, no warnings |
-| `go test ./cmd/... ./internal/... ./web` | ✅ 30 packages ok, 502 `func Test…`, 108 test files |
-| `go test -cover ./internal/... ./cmd/... ./web` | ✅ **58.7 % total statements** (target 70 %) |
-| `gofmt -l cmd internal web scripts` | ✅ empty |
 | `go vet ./cmd/... ./internal/... ./web ./scripts/...` | ✅ exit 0 |
-| `npm ci` | ✅ 341 packages from the lockfile |
+| `gofmt -l cmd internal web scripts` | ✅ empty |
+| `go test -count=1 ./cmd/... ./internal/... ./web` | ✅ 35 packages ok, 519 `func Test…`, 112 test files, no FAIL |
+| `go test -cover ./cmd/... ./internal/... ./web` | ✅ **59.0 % of statements** (target 70 %) |
+| `npm ci --ignore-scripts` (the exact command of the `web` CI job) | ❌ **ERESOLVE**: `@vitejs/plugin-react@4.7.0` accepts vite 4, 5, 6 or 7 only; the lockfile has `vite 8.4.2` |
+| `npm ci --legacy-peer-deps` | ✅ works, so it hides the break rather than fixing it |
 | `npm run typecheck` (tsc strict) | ✅ exit 0 |
-| `npm run lint` (eslint + no-raw-colors) | ✅ exit 0 |
-| `npx vitest run` | ✅ 26 files, 84 tests |
-| `npm run build` | ✅ `index` 601.75 kB / **181.27 kB gz**, `xterm` 290.59 kB / 72.33 kB gz |
-| `python3 scripts/validate-schemas.py` | ✅ 3 schemas, OpenAPI (117 paths, 578 refs), 6 negative add-on fixtures |
-| `npm run gen` then `git diff` | ✅ `api.gen.ts` matches `api/openapi.yaml` |
-| Route set vs `api/openapi.yaml` | ✅ **116/116 routes documented** (only `/healthz` sits outside the `/api/v1` prefix) |
-| `yubeosd --demo` on `:3007`, then Chromium | ✅ dashboard, files, disks, add-ons render and load data |
-| `/ws/metrics` through the preview proxy | ⚠️ 403 on the handshake (proxy does not upgrade); the dashboard fell back to `Reconnecting…`. Needs a direct-host check, so live metrics stay **unverified** here |
+| `npm test` (vitest) | ✅ 26 files, 84 tests, 47 s wall time |
+| `npm run build` | ✅ `index` 599.85 kB / **176.54 kB gz**, `xterm` 288.46 kB / 68.20 kB gz |
+| `npm run lint` (eslint + no-raw-colors) | ❌ **20 errors in 12 files**, all from `eslint-plugin-react-hooks 7.1.1` |
 
-Not run here: Playwright (`web/e2e`, needs Chromium system libraries — TD-043), the VM-lab suites, `make deb`, `make soak`, `govulncheck`, CodeQL, `npm audit`.
+**Two CI gates are red on `main` today.** The `web` job fails at `npm ci`, before lint runs, and it would fail again at `npm run lint` (17 × `react-hooks/set-state-in-effect`, 3 × `react-hooks/refs`). Both breaks arrived with the Dependabot merges of 2026-12-11: `vite` went to 8 without `@vitejs/plugin-react`, and `eslint-plugin-react-hooks` went to 7.1.1, which turns the new compiler rules into errors.
 
-Size: 53 624 lines of Go (288 files), 17 610 lines of TS/TSX (88 files), 580 lines of CSS (12 files), 854 i18n keys in two flat dictionaries.
+Not run here: Playwright (`web/e2e`, needs Chromium system libraries — TD-043), the VM-lab suites, `make deb`, `make soak`, `govulncheck`, CodeQL, `npm audit`, axe, contract tests.
+
+Size: 54 315 lines of Go in 293 files (36 911 non-test), 18 190 lines of TS/TSX/CSS, 10 CSS modules (580 lines), 854 i18n keys in `en` and 855 in `it`, 117 documented paths in `api/openapi.yaml`, 148 handler and WebSocket registrations, `internal/api` 10 901 lines in 44 files, 16 database migrations.
 
 ### A.2 Scorecard
 
@@ -62,103 +60,119 @@ Percentages are the share of the intended 1.0 scope that is **implemented, teste
 
 | Area | Done | Basis (measured) |
 |---|---:|---|
-| Core platform: config, DB, migrations, API spine, middleware, jobs, backup | 82 % | 116 routes, 16 migrations applied by the demo, `problem`/`origin`/`require` tests green; no contract test, no event stream |
-| Auth & security | 78 % | Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain; coverage 43.6 %, ACME absent, no helper-side step-up ticket |
-| Storage (ZFS) | 72 % | Pools, datasets, snapshots, policies, single-file restore, export; replace/import and SMART test jobs absent, never run on real ZFS |
+| Core platform: config, DB, migrations, API spine, middleware, jobs, backup | 82 % | 117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green; no contract test, no event stream |
+| Auth & security | 78 % | Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); coverage 43.9 %, ACME absent, no helper-side step-up ticket |
+| Storage (ZFS) | 72 % | Pools, datasets, snapshots, policies, single-file restore, export, scrub, destroy; SMART test jobs, replace and import absent, never run on real ZFS |
 | Sharing (SMB/NFS) | 70 % | Renderer, apply, drift, SMB passwords; Windows-client acceptance and reboot persistence open |
-| File Explorer | 82 % | Per-user worker wired for list/stat/upload/mkdir/rename/delete/extract/view/save; `Archive` still on the daemon; no drag-and-drop, no sort, no virtualisation |
-| Terminal | 78 % | PTY, tabs, replay, recordings; ADR-0014 fallback spawner (no `sudo`, no `$HOME`), no mobile key bar |
+| File Explorer | 84 % | Every operation, ZIP included, now runs in the per-user worker (TD-039, TD-042 closed); no drag-and-drop, no sortable columns, no virtualisation |
+| Terminal | 78 % | PTY, tabs, replay, recordings; ADR-0014 fallback spawner, no mobile key bar |
 | Virtual Machines | 60 % | List/create/start/stop/delete/serial console; no snapshots, autostart, VNC proxy, extra disks, cloud-init |
 | Add-ons | 68 % | Catalogue, store, lifecycle, logs, import; no reverse proxy, config form, port allocation, live logs, signed catalogue |
 | Repo-Papers | 85 % | Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry |
 | Dashboard | 85 % | Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector |
-| Frontend platform | 62 % | TS strict, zero `any`, fresh generated types; no component library, no Storybook, one 181 kB gz chunk, 12 ad-hoc CSS modules |
-| UX, accessibility, i18n | 58 % | Skip link, ARIA labels, palette, drawer; no skeletons, icon-only row actions, hardcoded strings, no axe run, no visual regression, no `g d`/`?` shortcuts |
-| Tests & QA | 55 % | 58.7 % Go coverage against a 70 % target; `auth` 43.6 %, `metrics` 13.8 %, `journal` 0 %; e2e cannot start in CI |
-| Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab, no screenshots/video, no independent review |
-| Documentation | 88 % | Specs, ADRs, tutorial; several statements are now false (A.7) |
+| Frontend platform | 60 % | TS strict, zero `any`, fresh generated types; `npm ci` and `lint` repaired on 2026-12-12 (A-M16, A-I14 closed); no component library, one 176.5 kB gz chunk |
+| UX, accessibility, i18n | 58 % | Skip link, ARIA labels, palette, drawer; no skeletons, icon-only row actions, no axe run, no visual regression, no `g d`/`?` shortcuts, no alerts page |
+| Tests & QA | 55 % | 59.0 % Go coverage against a 70 % target; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %, `journal` 0 %; browser e2e cannot start in CI |
+| Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab |
+| Documentation | 86 % | Specs, ADRs, tutorial; the statements in A.7 are false |
 
-**Overall 72 %.** Feature work alone: 73 %. 1.0 gate (tests + release + security acceptance): **~55 %**, because it depends almost entirely on the VM lab (TD-007).
+**Overall 72 %.** Feature work alone: 74 % (the ZIP worker closed the last application-level security gap of the File Explorer). 1.0 gate (tests + release + security acceptance): **~55 %**, because it depends almost entirely on the VM lab (TD-007).
 
-Read it as: *the product is broadly complete and the code is in good shape; the proof is missing.* Do not tag 1.0 before the 1.0 gate moves, and treat the A.3/A.6 items as the path to it.
+Read it as: *the product is broadly complete and the Go side is sound; the front-end gate was red and the proof is still missing.* The gate is repaired (wave 0 closed on 2026-12-12); A.3/A.6 remain the path to 1.0.
 
 ### A.3 Missing (nothing exists)
 
 | ID | Missing | Why it matters | Evidence |
 |---|---|---|---|
-| A-M01 | VM lab runner and nightly real-host suites | Blocks ~8 open items (TD-007, 022, 031, 038, 040, 041, 043; S-2/S-3/S-4). Everything ZFS/Samba/Docker/systemd/AppArmor is fixture-only today | `docs/TESTING.md` §1, TD-007 |
+| A-M01 | VM lab runner and nightly real-host suites | Blocks ~8 open items (TD-007, 022, 031, 038, 040, 041, 043, 044; S-2/S-3/S-4). Everything ZFS/Samba/Docker/systemd/AppArmor is fixture-only today | `docs/TESTING.md` §1, TD-007 |
 | A-M02 | apt repository, package signing, upgrade/rollback path | No security updates for an installed box; P9 open item | ROADMAP Item 13, `packaging/apt/publish.sh` unrun |
-| A-M03 | Built-in ACME | `tls.mode: acme` is refused; every remote install needs certbot/Caddy/Tailscale | TD-013, `cmd/yubeosd/main.go:600` |
-| A-M04 | Add-on reverse proxy and single sign-on into add-ons | Add-ons open as direct links on their own host and port — no SSO, no isolation, no sidebar embed | TD-006, ADR-0018 |
-| A-M05 | Add-on configuration form, port allocation, port-conflict detection, live logs | Install needs hand-edited compose values; logs are a bounded snapshot, not a stream | `docs/API.md` §3, `docs/tutorial/05-sections-tour.md:72` |
-| A-M06 | SMART self-test jobs (`smartctl -t` short and long runs) and their result parsing | The disk page can show health but cannot start the test that proves it | `docs/API.md` §3 |
-| A-M07 | Pool replace and import | A failed disk can only be replaced from the shell | ROADMAP P5 open |
+| A-M03 | Built-in ACME | `tls.mode: acme` is refused; every remote install needs certbot/Caddy/Tailscale | TD-013, `cmd/yubeosd/main.go` |
+| A-M04 | Add-on reverse proxy and single sign-on into add-ons | Add-ons open as direct links on their own host and port — no SSO, no isolation, no sidebar embed | TD-006, ADR-0018, no `ReverseProxy` outside the `BehindProxy` config flag |
+| A-M05 | Add-on configuration form, port allocation, port-conflict detection, live logs | Install needs hand-edited compose values; logs are a bounded snapshot, not a stream | `docs/API.md` §3, `docs/tutorial/05-sections-tour.md` |
+| A-M06 | SMART self-test jobs (`smartctl -t` short and long runs) and their result parsing | The disk page can show health but cannot start the test that proves it | no `smartctl -t` in `internal/storage`, `docs/API.md` §3 |
+| A-M07 | Pool replace and import | A failed disk can only be replaced from the shell | ROADMAP P5 open, no `replace` in `internal/storage` or `internal/privd/storage.go` |
 | A-M08 | VM snapshots, autostart, VNC proxy, extra disks, cloud-init | The section is usable but not a daily driver | `docs/modules/vms.md`, `docs/API.md` §3 |
-| A-M09 | `/ws/events` event stream | Every module polls instead (A-E04) | `docs/API.md` §3 |
+| A-M09 | `/ws/events` event stream | Every module polls instead (A-E03) | `docs/API.md` §3: “not implemented” |
 | A-M10 | Contract tests (response validation against `openapi.yaml`) | The contract is complete but nothing enforces it at runtime | `docs/TESTING.md` §1 (marked planned) |
-| A-M11 | Accessibility and visual-regression automation | `eslint-plugin-jsx-a11y` is configured, but no axe run and no screenshot comparison has ever executed | `docs/TESTING.md` §1, TD-011 |
+| A-M11 | Accessibility and visual-regression automation | `eslint-plugin-jsx-a11y` is configured, but no axe run and no screenshot comparison has ever executed | `docs/TESTING.md` §1, TD-011, no `axe` in `web/package.json` |
 | A-M12 | Mobile terminal key bar (Esc, Tab, Ctrl, arrows) | Promised by [UI-DESIGN §1](UI-DESIGN.md) and needed on a phone | no match for `extraKeys`/`keybar` in `web/src/terminal` |
-| A-M13 | Alerts page and navigation entry | The inbox is a dashboard card only; there is no history, filter or per-rule view | `web/src/shell/nav.ts` |
+| A-M13 | Alerts page and navigation entry | `web/src/alerts/AlertsPanel.tsx` is a dashboard card only; there is no history page, filter or per-rule view, and `web/src/shell/nav.ts` has no entry | `web/src/shell/nav.ts` |
 | A-M14 | Screenshots, demo video, independent security review | Part of the 1.0 gate | `docs/RELEASE.md` |
 | A-M15 | HIBP breach check (setting accepted, lookup absent) and `auth.mode: pam` | Both are accepted/stored settings that do nothing; `breachCheck` only logs a warning | `docs/AUTHENTICATION.md`, TD-037 |
+| ~~A-M16~~ | ~~A `web` CI job that can install its own dependencies~~ **Closed 2026-12-12:** `@vitejs/plugin-react` `^5.2.0` (peer `vite ^8`) and `@eslint/js` `^9.39.5` (peer `eslint ^9`) replace the two versions that made `npm ci` exit 1; the lockfile is regenerated with plain `npm install` | — | — |
 
 ### A.4 Incomplete (exists, but not finished or not proven)
 
 | ID | Incomplete | Measured gap | Target |
 |---|---|---|---|
-| A-I01 | Test depth on the security spine | `internal/auth` **43.6 %**, `internal/api` **56.7 %**, `internal/privd` 53.1 % | ≥ 80 % auth, ≥ 70 % privd, ≥ 65 % api (`docs/TESTING.md` §5) |
+| A-I01 | Test depth on the security spine | `internal/auth` **43.9 %**, `internal/api` **56.6 %**, `internal/privd` 53.1 % | ≥ 80 % auth, ≥ 70 % privd, ≥ 65 % api (`docs/TESTING.md` §5) |
 | A-I02 | Metrics collectors | `internal/metrics` **13.8 %**: `cpu.go`, `mem.go`, `net.go`, `disk.go`, `gpu.go`, `rapl.go`, `collector.go` have parser code and no golden fixtures, although the test policy requires them | every parser with ≥ 2 captured fixtures, fuzz on the parsers |
-| A-I03 | Other thin packages | `internal/journal` **0 %** (the `/system/logs` reader is only tested through an injected runner), `internal/identity` 34 %, `internal/priv` 22.2 %, `internal/backup` 56.3 % | ≥ 70 % each, or an explicit exception in TESTING |
-| A-I04 | Coverage is reported, never enforced | CI prints `go tool cover -func \| tail -1` and continues on any number | fail the job under the agreed threshold, upload the profile |
-| A-I05 | Generated client freshness | `api.gen.ts` is correct today (checked), but no CI step regenerates it; the next spec edit can drift silently | `npm run gen && git diff --exit-code` in the `contracts` job |
-| A-I06 | Browser e2e | 8 Playwright cases exist and are type-checked, never executed (no Chromium libs in CI) | a CI job with `--with-deps chromium`, or a nightly VM-lab job |
-| A-I07 | i18n | Hand-rolled dictionary (`web/src/i18n/index.tsx`, 55 lines) instead of i18next; no ICU plurals; both languages ship in the main chunk; no missing-key check; hardcoded English in `pages/Placeholder.tsx` and the import table headers in `pages/AddonsPage.tsx` (`Host`, `Container`, `Proto`) | i18next (or a documented exception), plural rules, CI key check, strings removed from JSX |
-| A-I08 | File ZIP goes through the daemon | `Archive` still runs as `yubeos`, so a ZIP download is the one path the kernel does not bound to the caller (TD-042) | stream members through the worker |
+| A-I03 | Other thin packages | `internal/journal` **0 %** (its one file has no test file at all), `internal/priv` 22.2 %, `internal/identity` 34 %, `internal/backup` 56.3 %, `internal/shares` 57 % | ≥ 70 % each, or an explicit exception in TESTING |
+| A-I04 | Coverage is reported, never enforced | the CI `go` job prints `go tool cover -func \| tail -1` and continues on any number, while the real figure is 59.0 % | fail the job under the agreed threshold, upload the profile |
+| ~~A-I05~~ | ~~Generated client freshness~~ **Closed:** the `web` job runs `npm run gen` + `git diff --exit-code src/lib/api.gen.ts` (it will work again once A-M16 is fixed) | — | — |
+| A-I06 | Browser e2e | `web/e2e/smoke.spec.ts` is 94 lines, type-checked, never executed (no Chromium libs in CI, no job) | a CI job with `--with-deps chromium`, or a nightly VM-lab job |
+| A-I07 | i18n | Hand-rolled dictionary (`web/src/i18n/index.tsx`) instead of i18next; no ICU plurals; both languages in the main chunk; the `en`/`it` parity test exists but hardcoded strings bypass it entirely; `pages/Placeholder.tsx` prints hardcoded English (“This section is specified in the documentation…”) | i18next (or a documented exception), plural rules, CI key check, strings removed from JSX |
+| A-I08 | ~~File ZIP goes through the daemon~~ **Closed 2026-12-10:** `Archive` walks the worker (TD-042) | — | — |
 | A-I09 | Terminal process model | ADR-0014 fallback: no PAM session, no `loginctl`, and the packaged helper's `NoNewPrivileges=yes` + AppArmor deny `/home/**` block `sudo` and writes in `$HOME` (TD-033) | run S-3 in the lab, then `systemd-run --pty` |
-| A-I10 | Epoch/step-up hardening | Epoch check fails **open** when the helper is unreachable (TD-023); the helper trusts the daemon's step-up window because no ticket is passed | fail closed for remote origins; end-to-end step-up ticket |
-| A-I11 | Deferred 1.0 spikes | S-2 (fsworker performance: p95 < 300 ms on 10 k entries), S-3, S-4 (`zpool status` fixtures from ≥ 10 outputs), S-5 (ACME) still have no result | record each in its ADR addendum |
-| A-I12 | Packaging proof | `make deb` was run once; no install, upgrade, rollback, `systemd-analyze verify/security`, AppArmor denials or `postrm` test has run | one clean-install and one upgrade transcript per distro |
+| A-I10 | Epoch/step-up hardening | the epoch check now fails closed for remote origins (TD-023 closed), but the helper still trusts the daemon's step-up window because no ticket is passed | end-to-end step-up ticket |
+| A-I11 | Deferred 1.0 spikes | S-2 (fsworker p95 < 300 ms on 10 k entries), S-3, S-4 (`zpool status` fixtures from ≥ 10 outputs), S-5 (ACME) still have no result | record each in its ADR addendum |
+| A-I12 | Packaging proof | `make deb` was run once; no install, upgrade, rollback, `systemd-analyze verify/security`, AppArmor denials or `postrm` test has run (TD-044) | one clean-install and one upgrade transcript per distro |
 | A-I13 | Soak/load | `scripts/soak.sh` exists, never executed for an hour | TD-031: 24 h run, 3 dashboards + 2 terminals + upload loop |
+| ~~A-I14~~ | ~~A green lint gate on `main`~~ **Closed 2026-12-12:** the 20 findings of `eslint-plugin-react-hooks` 7.1.1 are fixed in the code, with no `eslint-disable` and no rule downgraded. The 3 `react-hooks/refs` sites now write the ref in an effect; the 17 `react-hooks/set-state-in-effect` sites use derived state (default from query data, a draft keyed by subject or folder, or a remount via `key`) | — | — |
+| A-I15 | Test-suite speed | vitest spends **48 % of its 47 s** creating the jsdom environment 26 times; its own hint is `pool: 'vmThreads'` or `isolate: false` | one environment per worker, suite under 20 s |
 
 ### A.5 Inefficient
 
 | ID | Inefficiency | Where | Effect | Better shape |
 |---|---|---|---|---|
-| A-E01 | One JavaScript chunk for 12 pages | `web/src/app/App.tsx`: only the terminal is `lazy()` | 181 kB gz before the first paint of any page; the “module chunk ≤ 150 kB” budget is met only because there are no module chunks | lazy-route Disk Manager, Files, Add-ons, Repo-Papers, VMs, Settings; assert per-chunk size in CI |
-| A-E02 | No component layer | `docs/UI-DESIGN.md` §3 names `web/src/components`; the folder does not exist. Each module hand-rolls tables, dialogs, pills and loading text in its own CSS module (12 files, 580 lines) | duplicated markup, inconsistent spacing/behaviour, every UI change repeated N times | build the inventory the doc already lists (`Card`, `DataTable`, `Dialog`, `ConfirmDialog`, `Toast`, `Skeleton`, `EmptyState`, `Tabs`, `Badge`) and migrate page by page |
-| A-E03 | Polling replaces events | `JobsTray` 3–15 s, VMs 10 s, terminal sessions 20 s, alerts/add-ons/system/metric-catalog/dashboard-card 30 s, dashboard fallback 2 s | 6–8 background request loops per open tab, each with its own cache key | one `/ws/events` stream (A-M09) for jobs, alerts, add-on state and drift |
+| A-E01 | One JavaScript chunk for 12 pages | `web/src/app/App.tsx`: only the terminal is `lazy()` | 176.5 kB gz before the first paint of any page; the “module chunk ≤ 150 kB” budget is met only because there are no module chunks | lazy-route Disk Manager, Files, Add-ons, Repo-Papers, VMs, Settings; assert per-chunk size in CI |
+| A-E02 | No component layer | `docs/UI-DESIGN.md` §3 names `web/src/components`; the folder does not exist. Each module hand-rolls tables, dialogs, pills and loading text in its own CSS module (10 files, 580 lines) | duplicated markup, inconsistent spacing and behaviour, every UI change repeated N times | build the inventory the doc already lists (`Card`, `DataTable`, `Dialog`, `ConfirmDialog`, `Toast`, `Skeleton`, `EmptyState`, `Tabs`, `Badge`) and migrate page by page |
+| A-E03 | Polling replaces events | 10 query loops: jobs 3–15 s, jobs on System 4 s, system 30 s, metric catalog 30 s, VMs 10 s, alerts 30 s, terminal sessions 20 s, shell 30 s, add-ons 30 s, snapshot job 2 s while queued | up to 8 background request loops per open tab, each with its own cache key | one `/ws/events` stream (A-M09) for jobs, alerts, add-on state and drift |
 | A-E04 | App store renders the whole catalogue | `web/src/pages/AddonsPage.tsx`: one `<img loading="lazy">` per app plus per-icon API calls (183 apps) | hundreds of DOM nodes and requests for a page the user reads one screen at a time | page or virtualise the grid, fetch icons on intersection |
-| A-E05 | God package | `internal/api` is 10 901 lines across 44 files, mixing routing, handlers, middleware, host facts, console tickets | slow review, package-wide test setup, import cycles risk | split by module (`api/handlers/{files,storage,addons,…}`) or move each handler file next to its service |
+| A-E05 | God package | `internal/api` is 10 901 lines across 44 files, mixing routing, handlers, middleware, host facts, console tickets | slow review, package-wide test setup, import-cycle risk | split by module (`api/handlers/{files,storage,addons,…}`) or move each handler file next to its service |
 | A-E06 | Status duplicated in five documents | README, ROADMAP, CHANGELOG, TUTORIAL and module specs each restate phase state | they already disagree (A.7) and cost time at every release | one `docs/status.yaml`, generated tables, prose trimmed |
 | A-E07 | Hand-written client next to the generated one | `web/src/lib/api.ts` (545 lines) + `api.gen.ts` (206 kB) | two ways to describe the same wire format; only the generated one is checked | keep `api.ts` for `ApiError`/`fetch` sugar only, derive every DTO from `components["schemas"]` |
 | A-E08 | Both languages always bundled | `i18n/index.tsx` imports `en` and `it` statically | ~50 kB of strings for one language in the initial chunk | lazy import the non-active dictionary |
 | A-E09 | Metric history prefill asks for every series | `web/src/dashboard/live.ts` requests `cpu.*,mem.*,net.*,gpu.*,disk.*,sys.*` for 5 min on mount | one large response per dashboard mount, even for hidden cards | ask for the cards the layout shows |
-| A-E10 | Per-row icon actions | `FilesPage.tsx` rows: 5–6 12-pixel glyphs (`↗ ⤓ ⧉ ✎ ✕`) | small hit targets, ambiguous meaning, no text for sighted users | a labelled overflow menu with keyboard support, or text buttons at ≥ 32 px |
-| A-E11 | No loading skeletons | only `AddonsPage` prints the word `Loading` | layout shift and “is it broken?” on every slow page | `Skeleton` per card/table, reserved height |
+| A-E10 | Per-row icon actions | `FilesPage.tsx` rows: up to 5 12-pixel glyphs (`↗ ⤓ ⧉ ✎ ✕`) | small hit targets, ambiguous meaning, no text for sighted users | a labelled overflow menu with keyboard support, or text buttons at ≥ 32 px |
+| A-E11 | No loading skeletons | only `AddonsPage` prints a loading sentence (`addons.storeLoading`); every other page shows either nothing or a bare text line | layout shift and “is it broken?” on every slow page | `Skeleton` per card and table, reserved height |
 | A-E12 | Stale phase numbers in navigation | `web/src/shell/nav.ts`: VMs `phase: 9`, Access `phase: 4`, Audit `phase: 9`, all shipped | `Placeholder` can print a phase that is already delivered | derive from the audit/status file, or drop the field |
+| A-E13 | Test environment rebuilt per file | `web/vitest.config.ts` uses the default isolation | 20.4 s of 47 s spent creating jsdom | `pool: 'vmThreads'` or `isolate: false` with the shared `userEvent` setup |
 
 ### A.6 Improvement plan
 
-The order follows cost of delay: wave 1 unblocks the 1.0 tag, wave 2 closes the product gaps a user hits, wave 3 fixes the UI platform, wave 4 pays down architecture and doc debt. Each item names what to do, where, and how to accept it.
+The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unblocks the 1.0 tag, wave 2 closes the product gaps a user hits, wave 3 fixes the UI platform, wave 4 pays down architecture and doc debt. Each item names what to do, where, and how to accept it.
 
-#### Wave 1 — 1.0 gate (do first; ~4–6 weeks of one developer)
+#### Wave 0 — the gate is red (do now; ~1 day)
+
+**A-22 · Make `npm ci` work again (A-M16)** · effort XS · **done 2026-12-12**
+- Bump `@vitejs/plugin-react` from `^4.3.0` to `^5.2.0` (the first release whose peer range includes `vite ^8.0.0`) in `web/package.json`, then regenerate `web/package-lock.json` with plain `npm install` — no `--legacy-peer-deps` anywhere, because CI runs the plain command. Latest is `6.3.1`; take it only if the Vite 8 Babel/oxc peer set is wanted, otherwise `5.2.0` keeps the same plugin API.
+- Remove the `--legacy-peer-deps` habit from the local instructions (`docs/DEVELOPMENT.md`) if it appears there.
+- Acceptance: `npm ci --ignore-scripts` exits 0 from a clean `node_modules`, then `npm run typecheck`, `npm run lint`, `npm test`, `npm run build`, `npm run gen && git diff --exit-code` all pass in that order — the same sequence the `web` job runs.
+
+**A-23 · Make `npm run lint` green (A-I14)** · effort S · **done 2026-12-12** · 20 errors in 12 files
+- Decide the rule policy first and write it in `web/eslint.config.js`: keep `react-hooks/set-state-in-effect` and `react-hooks/refs` at `error` (they catch real render loops), and use a comment plus a scoped `eslint-disable` only where the effect is genuinely a subscription to an external store.
+- Fix the 3 `refs` errors by assigning inside an effect (`useLatest` helper in `web/src/lib/`) instead of during render: `dashboard/live.ts:27`, `prefs/PrefsProvider.tsx:46`, `terminal/TerminalView.tsx:43`.
+- Fix the 17 `set-state-in-effect` errors by removing the derived-state effect: compute with `useMemo` from props/query data, or key the component so it remounts (`FilesPage`, `SharingPage`, `DatasetPanel`, `Recordings`, `TerminalPage`), or move the reset into the event handler that causes it (`AccessPage`, `CommandPalette`, `Shell`, `SystemPage`, `RepoPapersPage`, `FileViewer`).
+- Acceptance: `npm run lint` exit 0 with no new `eslint-disable` without a one-line reason, `npm test` still 84/84, and no page loses its state reset (check the five flows named above in `--demo`).
+
+#### Wave 1 — 1.0 gate (next; ~4–6 weeks of one developer)
 
 **A-01 · VM lab runner (A-M01)** · effort L · depends on nothing · unblocks 8 items
 - Add a self-hosted runner (Ubuntu 24.04 + ZFS module + Samba + Docker + libvirt/KVM) and a nightly workflow that runs: `make e2e` (helper as root, two real Linux users), `make vm-test`, `scripts/soak.sh SOAK_SECONDS=3600`, the Playwright suite, and the `systemd-analyze verify/security` checks.
 - Record one transcript per distro (Ubuntu 24.04, Debian 13) for install → upgrade → rollback.
-- Acceptance: a nightly run that executes S-2, S-3, S-4, TD-022, TD-031, TD-038, TD-040, TD-041 and TD-043 and stores the logs as artifacts; every `TD-` item that says “VM lab” gets its result in the register.
+- Acceptance: a nightly run that executes S-2, S-3, S-4, TD-022, TD-031, TD-038, TD-040, TD-041, TD-043 and TD-044 and stores the logs as artifacts; every `TD-` item that says “VM lab” gets its result in the register.
 
 **A-02 · Coverage gate and security-path tests (A-I01…A-I04)** · effort M
 - Write table tests for `internal/auth` (session lifetime/rotation, idle vs absolute, CSRF/Origin matrix, lockout counters, token scopes, enrollment-only, step-up windows), `internal/api` (RBAC matrix per route family: 401/403/404/409), `internal/privd` (every method's validation failures).
 - Add golden fixtures for `internal/metrics` parsers: `/proc/stat`, `/proc/cpuinfo`, `/proc/meminfo` (with and without ARC), `/proc/net/dev`, `/proc/diskstats`, `nvidia-smi --query-gpu` output, RAPL; plus a fuzz target per parser.
-- Add a test for `internal/journal` and lift `internal/identity` and `internal/priv` above 70 %.
+- Add a test for `internal/journal` and lift `internal/priv` (22.2 %), `internal/identity` (34 %) and `internal/shares` (57 %) above 70 %.
 - Acceptance: total ≥ 70 %, `auth` ≥ 80 %, `privd` ≥ 70 %, `api` ≥ 65 %, and CI fails under the threshold (`-coverprofile` + `go tool cover -func` compared with `awk`).
 
-**A-03 · Front-end checks that never ran (A-I05, A-I06, A-M11)** · effort M
-- `contracts` job: run `npm run gen` and fail on `git diff --exit-code web/src/lib/api.gen.ts`.
-- `web` job: `npx playwright install --with-deps chromium`, start the demo (`--demo --no-tls`), run `npm run test:e2e`.
+**A-03 · Front-end checks that never ran (A-I06, A-M11)** · effort M · after A-22/A-23
+- `web` job: `npx playwright install --with-deps chromium`, start the demo (`--demo --no-tls`), run `npm run test:e2e`; keep the generated-client diff step.
 - Add `@axe-core/playwright`; scan each page in two themes; fail on serious/critical violations.
-- Acceptance: three green jobs in CI, with the Playwright report attached.
+- Acceptance: the `web` job green end to end, with the Playwright report attached.
 
 **A-04 · Release path (A-M02, A-I12)** · effort M–L
 - Publish the apt repository from a real host with a signing key; add the key fingerprint to [DEPLOYMENT](DEPLOYMENT.md).
@@ -166,8 +180,8 @@ The order follows cost of delay: wave 1 unblocks the 1.0 tag, wave 2 closes the 
 - Acceptance: one transcript per distro, `apt install yubeos=<previous>` restores a working binary and schema, `doctor` is clean on a fresh install.
 
 **A-05 · Stale documentation (A.7)** · effort S
-- Correct the false statements listed in A.7 in the same PR as the next doc change; add the A.7 list to the DOC-CHECK step of the release checklist.
-- Acceptance: no statement in A.7 remains, and a reviewer can follow README → ARCHITECTURE → module spec without meeting a contradiction.
+- Correct every statement listed in A.7 in one PR; add that list to the DOC-CHECK step of the release checklist.
+- Acceptance: no statement in A.7 remains, and a reviewer can follow README → ARCHITECTURE → module spec without meeting a contradiction. A link check does not catch a false sentence, so this stays a manual step.
 
 #### Wave 2 — product gaps (v1.1; ~8–10 weeks)
 
@@ -177,7 +191,7 @@ The order follows cost of delay: wave 1 unblocks the 1.0 tag, wave 2 closes the 
 - Acceptance: install an add-on with a required value, reach it under its own hostname with no second login, see logs live, remove it and lose the route.
 
 **A-07 · Storage completion (A-M06, A-M07)** · effort L · needs the lab
-- SMART test start/poll/results; pool replace and import; `zpool`/`zfs` JSON parsers where the version supports them (keep the text parser as fallback); dataset CRUD already in the service — expose the quotas/compression panel the spec describes.
+- SMART test start/poll/results; pool replace and import; `zpool`/`zfs` JSON parsers where the version supports them (keep the text parser as fallback); expose the quotas/compression panel the spec describes.
 - Acceptance: a SMART short test started from the UI finishes and its verdict appears; a pulled mirror disk is replaced from the UI and the pool resilvers; `zpool import` of an exported pool works with the plan/confirm flow.
 
 **A-08 · Virtual Machines (A-M08)** · effort M–L
@@ -185,12 +199,12 @@ The order follows cost of delay: wave 1 unblocks the 1.0 tag, wave 2 closes the 
 - Acceptance: snapshot → change → revert; autostart survives a host reboot; the console opens from a remote browser without a local tunnel.
 
 **A-09 · Alerts surface (A-M13)** · effort S–M
-- `/alerts` page (filters: rule, severity, state, subject; history with resolution time), nav entry, per-rule enable/threshold/silence in Settings, retention bound.
+- `/alerts` page (filters: rule, severity, state, subject; history with resolution time), nav entry under core, per-rule enable/threshold/silence in Settings, retention bound. Reuse `AlertsPanel` for the dashboard card.
 - Acceptance: an alert raised in the demo is findable from the nav, acknowledged and later shown as resolved with its duration.
 
 **A-10 · File Explorer polish (A-E10)** · effort M
-- Drag-and-drop upload with a queue, sortable columns, virtualised listing above ~500 rows, keyboard multi-select, labelled row actions, worker-side `Archive` (A-I08).
-- Acceptance: drop 200 files → one queue with per-file status; sort by size/date; a ZIP of a 5 000-file folder streams through the worker; axe clean on the page.
+- Drag-and-drop upload with a queue, sortable columns, virtualised listing above ~500 rows, keyboard multi-select, labelled row actions.
+- Acceptance: drop 200 files → one queue with per-file status; sort by size/date; axe clean on the page.
 
 **A-11 · Terminal (A-M12, A-I09)** · effort M · needs the lab
 - `systemd-run --pty` spawner when available (S-3) with the fallback kept; mobile key bar; tab titles stored per user so a reload restores them.
@@ -205,36 +219,40 @@ The order follows cost of delay: wave 1 unblocks the 1.0 tag, wave 2 closes the 
 **A-13 · Component library (A-E02)** · effort L
 - Create `web/src/components` with the inventory in [UI-DESIGN §3](UI-DESIGN.md): `Card`, `StatTile`, `Gauge`, `TimeChart`, `DataTable`, `Dialog`, `ConfirmDialog`, `Drawer`, `Toast`, `Badge`, `EmptyState`, `Skeleton`, `Tabs`, `Field`. Tokens only, typed props, tests per component.
 - Migrate in three PRs: (1) Files + Add-ons, (2) Disks + Sharing + VMs, (3) Auth + Settings. Delete the per-module copies in the same PR.
-- Acceptance: no page defines its own table/dialog/pill; the 12 CSS modules shrink to tokens + layout; visual review of all pages.
+- Acceptance: no page defines its own table/dialog/pill; the 10 CSS modules shrink to tokens + layout; visual review of all pages.
 
 **A-14 · Code splitting and budgets (A-E01)** · effort S–M
 - Lazy-route every page except the dashboard and the shell; warm the chunk on link hover.
-- Acceptance: initial JS ≤ 150 kB gz; each page chunk ≤ 150 kB gz; a CI size check (`vite build` output parsed) fails over budget.
+- Acceptance: initial JS ≤ 150 kB gz (it is 176.5 kB today); each page chunk ≤ 150 kB gz; a CI size check (parse the `vite build` output) fails over budget.
 
 **A-15 · i18n (A-I07, A-E08)** · effort M
-- Move to i18next with one namespace per module, ICU plurals, `Intl` for numbers/dates/units; lazy-load the inactive language; remove the hardcoded strings in `Placeholder.tsx` and `AddonsPage.tsx`; add a key-parity + missing-key CI check (the existing test already compares `en`/`it`, keep it as the gate).
+- Move to i18next with one namespace per module, ICU plurals, `Intl` for numbers/dates/units; lazy-load the inactive language; remove the hardcoded English in `Placeholder.tsx`; add a key-parity + missing-key CI check (the existing `i18n.test.ts` compares `en`/`it`, keep it as the gate).
 - Acceptance: `LANG=it` shows no English sentence on the 14 pages; a new key without a translation fails CI.
 
 **A-16 · Loading, empty and error states (A-E11)** · effort S–M
 - `Skeleton` on every data card and table, reserved heights, a single error surface per page (problem title + retry), and a toast when a job finishes.
-- Acceptance: throttled network shows structure, not a blank page; no page prints a bare “Loading”.
+- Acceptance: throttled network shows structure, not a blank page; no page prints a bare “Loading…”.
 
 **A-17 · Accessibility (A-M11)** · effort M
 - Fix the axe findings, focus trap and restore in dialogs and the drawer, table headers and captions, contrast in the three presets, 32 px minimum hit areas, `prefers-reduced-motion`.
 - Acceptance: axe clean (serious/critical) on every page × 2 themes; keyboard-only pass of files, disks, add-ons and settings.
 
+**A-24 · Test speed (A-E13, A-I15)** · effort XS
+- Set `pool: 'vmThreads'` (or `isolate: false`) in `web/vitest.config.ts` and create `userEvent` once in `web/src/test/setup.ts`.
+- Acceptance: `npm test` still 84/84 in under 20 s on the same machine.
+
 #### Wave 4 — architecture and hygiene (continuous)
 
 **A-18 · Split `internal/api` (A-E05)** · effort M
 - Group by module, keep `server.go` as wiring only, move host facts and console tickets into their own files/packages; add handler tests with the existing `helpers_test.go` fixtures.
-- Acceptance: no file over ~600 lines; `server.go` under 250; the route table unchanged (116 paths).
+- Acceptance: no file over ~600 lines; `server.go` under 250; the route table unchanged (117 paths).
 
 **A-19 · Single status source (A-E06, A-E12)** · effort S
 - `docs/status.yaml` (area, phase, percent, blockers) generated into README/ROADMAP tables by `make docs`; `nav.ts` phase numbers derived or removed.
 - Acceptance: one edit changes every status table; a CI check fails when a generated table is out of date.
 
 **A-20 · Event stream (A-M09, A-E03)** · effort M–L
-- `/ws/events` with topics (`job`, `alert`, `addon`, `drift`, `metrics-status`); replace the polling loops one module per PR, keep polling as the fallback.
+- `/ws/events` with topics (`job`, `alert`, `addon`, `drift`, `metrics-status`); replace the ten polling loops one module per PR, keep polling as the fallback.
 - Acceptance: a job started in one tab appears in the tray of a second tab within 1 s; the request count of an idle tab drops to the WebSocket ping.
 
 **A-21 · Contract tests (A-M10)** · effort M
@@ -243,26 +261,26 @@ The order follows cost of delay: wave 1 unblocks the 1.0 tag, wave 2 closes the 
 
 ### A.7 Documentation that is now false
 
-Corrections belong to A-05; they are listed here so the next doc PR is mechanical.
+Corrections belong to A-05; they are listed here so the next doc PR is mechanical. Seven rows of the 2026-12-11 list are still open, and four were added by this audit.
 
 | File | Statement | Reality |
 |---|---|---|
-| `docs/DATA-MODEL.md:24` | “No `snapshot_policies` table: dataset snapshots are not implemented.” | Migration `0014_snapshots.sql` and `internal/storage/policy.go` exist; `0016_rp_source_state` also exists and contradicts the same paragraph |
-| `docs/tutorial/05-sections-tour.md:56` | “Replace/export are not implemented yet.” | Export shipped (`storage.pool.export`, `POST /storage/pools/{name}/export`) |
-| `docs/tutorial/05-sections-tour.md:57` | “dataset CRUD, quotas, snapshot policies and rollback are not implemented.” | All shipped in Item 6 (2026-12-06) |
-| `docs/engineering/TECH-DEBT.md` TD-039 | “`/files/*` does **not** call it yet” | Stage 3 wired the worker on 2026-12-09; only `Archive` remains (TD-042) |
-| `docs/TESTING.md` §1 | “the fsworker binary exists but `/files/*` does not use it yet” | same as above |
+| `README.md` “Try it now” | the remaining gaps are “SMART test jobs, dataset/snapshot CRUD, add-on UI proxy, job registry” | dataset and snapshot CRUD shipped in Item 6 (2026-12-06) and the job registry exists (`internal/jobs`, `GET /jobs`); the true gaps are SMART tests, pool replace/import, the add-on proxy and `/ws/events` |
+| `docs/DATA-MODEL.md:24` | “No `snapshot_policies` table: dataset snapshots are not implemented.” | the table is defined at line 99 of the same file, and migrations `0014_snapshots.sql` / `0016_rp_source_state` exist |
+| `docs/tutorial/05-sections-tour.md:56` | “Replace/export are not implemented yet.” | export shipped (`POST /storage/pools/{name}/export`); only replace is missing |
+| `docs/tutorial/05-sections-tour.md:57` | “dataset CRUD, quotas, snapshot policies and rollback are not implemented.” | all shipped in Item 6 |
+| `docs/API.md:209` | “`GET /repopapers/items/{id}/score` · PATCH `/repopapers/sources` — not implemented” | `PATCH /repopapers/sources` is registered in `internal/api/repopapers_handlers.go` and shipped 2026-12-08 |
 | `docs/UI-DESIGN.md` §3 | component inventory in `web/src/components`, each with a Storybook story | no `web/src/components`, no `.storybook` |
 | `docs/UI-DESIGN.md` §1 | `g d` / `g f` / `g k` / `g t` shortcuts and `?` help | only `Ctrl/Cmd-K` exists (`CommandPalette.tsx`) |
-| `docs/UI-DESIGN.md` §3 | `DataTable` (virtualised), `Toast`, `Skeleton`, uPlot charts | no virtualised table, no toast, no skeleton, charts are hand-rolled SVG |
-| `docs/TESTING.md` §1 | axe-core in Playwright, k6, Lighthouse CI | none of the three runs; Playwright itself does not run in CI (TD-043) |
-| `docs/API.md` §3 | `PATCH /repopapers/sources` not implemented | `internal/api/repopapers_handlers.go:25` registers it |
+| `docs/UI-DESIGN.md` §3, §6 | `DataTable` (virtualised), `Toast`, `Skeleton`, uPlot charts, Lighthouse ≥ 90 | no virtualised table, no toast, no skeleton, charts are hand-rolled SVG, no Lighthouse run |
+| `docs/TESTING.md` §1 | axe-core in Playwright, k6, Lighthouse CI | none of the three runs, and Playwright itself does not run in CI (TD-043) |
+| `docs/DEVELOPMENT.md`, `docs/TESTING.md` | the documented `npm ci` / `make test` sequence is green | it is green since 2026-12-12 (`npm ci`, `lint`, `test`, `build`, generated-client diff); the claim was false from 2026-12-11 to 2026-12-12 (A-M16, A-I14) |
 | `web/src/shell/nav.ts` | phase numbers 9/4/9 for shipped pages | VMs, Access and Audit are implemented |
-| `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/engineering/TECH-DEBT.md` | 11 tables have rows with a different cell count | unescaped `|` inside code spans (e.g. `GET/PUT`, `ro\|rw`) breaks the rows in rendered Markdown; escape them as `\|` |
+| `docs/API.md`, `docs/ARCHITECTURE.md`, `docs/engineering/TECH-DEBT.md` | 11 tables have rows with a different cell count | an unescaped pipe inside a code span breaks the row in rendered Markdown; every pipe in a cell must be escaped (A.1 of this audit shows the escaped form) |
 
 ### A.8 Re-audit triggers
 
-Run this audit again when: the VM lab is green (expect ≥ 85 % on the gate), a new module is added, the front-end platform changes (A-13/A-14), or before the 1.0 tag. Keep the scorecard method: build + lint + tests + coverage + bundle + contract diff + one browser pass.
+Run this audit again when: wave 0 is merged (expect every gate green), the VM lab is green (expect ≥ 85 % on the gate), a new module is added, the front-end platform changes (A-13/A-14), or before the 1.0 tag. Keep the scorecard method: build + vet + lint + tests + coverage + bundle + contract diff + one browser pass, and run it on a clean `node_modules` so an install break cannot hide.
 
 ## Phases
 
@@ -362,7 +380,7 @@ Sources + scheduler + cache → repo snapshots & ranking → papers ranking → 
 Packaging (`.deb`, apt repo, installer, upgrade/rollback tested), AppArmor, full security review ([CODE-REVIEW](engineering/CODE-REVIEW.md) pass over privileged code), pen-test checklist, load/soak tests, docs site, screenshots, demo video, issue triage, tech-debt burn-down ([TECH-DEBT](engineering/TECH-DEBT.md)), 1.0 changelog.
 **Delivered so far:** `scripts/build-deb.sh` + `make deb` (conffile config, sysusers, both units, AppArmor profile, maintainer scripts), `packaging/apparmor/usr.libexec.yubeos.yubeos-priv`, `SystemCallFilter`/capability set/`ReadWritePaths` in `yubeos-priv.service`, `scripts/soak.sh` + `make soak`, the checklist in [RELEASE](RELEASE.md). The units now match the features they host for the file roots (generated `ReadWritePaths` drop-in) and for `zpool` (writes through the helper); the terminal still runs inside the helper's sandbox, so `sudo`, `$HOME` and the network are unavailable there (P3 notes, Item 4).
 **Delivered 2026-12-06:** `.github/workflows/release.yml` (tests, `make build`, `.deb`, CycloneDX SBOM generated from `go.mod`/`package-lock.json` by `scripts/sbom.py`, `SHA256SUMS`, `install.sh`, GitHub release on a `v*` tag), `scripts/install.sh` (checksum-verified install), the Settings → System page, the audit log viewer (`GET /audit` + `/audit`, Item 12) with its unit-log tab (`GET /system/logs`, `logs.journal`), and health alerts (Item 5: `internal/health`, migration `0013`, the dashboard inbox, the webhook channel and `GET|PUT /settings/notifications`).
-**Open:** apt repository and signature/attestation (Item 13), VM-lab acceptance (S-2/S-3/S-4, TD-007/TD-022/TD-031/TD-038/TD-040/TD-041), screenshots, demo video, independent security review (an author self-review is recorded in [CODE-REVIEW §8](engineering/CODE-REVIEW.md#8-10-review-pass-2026-12-07)), and the release notes' VM-lab results. The 2026-12-11 audit ([A.2](#a2-scorecard)) puts this phase at ~55 %: wave 1 of that plan is the release gate. The build-and-package half of the [release gate](RELEASE.md) was executed on 2026-12-07: `make lint`, `make test`, `make build`, `make deb`, `dpkg-deb --info/--contents` and the hostile-input suite, all green.
+**Open:** apt repository and signature/attestation (Item 13), VM-lab acceptance (S-2/S-3/S-4, TD-007/TD-022/TD-031/TD-038/TD-040/TD-041), screenshots, demo video, independent security review (an author self-review is recorded in [CODE-REVIEW §8](engineering/CODE-REVIEW.md#8-10-review-pass-2026-12-07)), and the release notes' VM-lab results. The 2026-12-12 audit ([A.2](#a2-scorecard)) puts this phase at ~55 %: wave 1 of that plan is the release gate. The build-and-package half of the [release gate](RELEASE.md) was executed on 2026-12-07: `make lint`, `make test`, `make build`, `make deb`, `dpkg-deb --info/--contents` and the hostile-input suite, all green. Since the Dependabot merges of 2026-12-11 the web half of that gate is red again (`npm ci` ERESOLVE, 20 lint errors): fix it with wave 0 before the next release run.
 **DoD:** clean install + upgrade from every previous pre-release on Ubuntu 24.04 and Debian 13; all P1–P8 acceptance tests green in nightly VM CI; zero open critical/high security findings.
 
 ## After 1.0 (candidates, unscheduled)

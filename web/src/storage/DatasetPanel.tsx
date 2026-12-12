@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   applyPolicies, createSnapshot, deletePolicy, destroySnapshot, diffSnapshot, getJob, listPolicies, listSnapshots, restoreSnapshotFile,
@@ -23,9 +23,7 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
   const t = useT();
   const qc = useQueryClient();
   const [error, setError] = useState("");
-  const [hourly, setHourly] = useState(0);
-  const [daily, setDaily] = useState(0);
-  const [weekly, setWeekly] = useState(0);
+  const [policyDraft, setPolicyDraft] = useState<{ hourly?: number; daily?: number; weekly?: number }>({});
   const [jobId, setJobId] = useState("");
   const [browse, setBrowse] = useState("");
   const [restored, setRestored] = useState("");
@@ -33,11 +31,10 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
   const snaps = useQuery({ queryKey: ["snapshots", dataset], queryFn: ({ signal }) => listSnapshots(dataset, signal) });
   const policies = useQuery({ queryKey: ["policies"], queryFn: ({ signal }) => listPolicies(signal) });
   const policy = policies.data?.items.find((p) => p.dataset === dataset);
-  useEffect(() => {
-    setHourly(policy?.hourly ?? 0);
-    setDaily(policy?.daily ?? 0);
-    setWeekly(policy?.weekly ?? 0);
-  }, [policy?.hourly, policy?.daily, policy?.weekly]);
+  // The stored policy is the default; a field the administrator edits is kept in the draft.
+  const hourly = policyDraft.hourly ?? policy?.hourly ?? 0;
+  const daily = policyDraft.daily ?? policy?.daily ?? 0;
+  const weekly = policyDraft.weekly ?? policy?.weekly ?? 0;
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["snapshots", dataset] });
@@ -186,17 +183,17 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
           <div className={styles.field}>
             <label htmlFor={`p-h-${dataset}`}>{t("disks.policyHourly")}</label>
             <input id={`p-h-${dataset}`} type="number" min={0} max={168} value={hourly}
-              onChange={(e) => setHourly(Math.max(0, Math.min(168, Number(e.target.value) || 0)))} />
+              onChange={(e) => setPolicyDraft((cur) => ({ ...cur, hourly: Math.max(0, Math.min(168, Number(e.target.value) || 0)) }))} />
           </div>
           <div className={styles.field}>
             <label htmlFor={`p-d-${dataset}`}>{t("disks.policyDaily")}</label>
             <input id={`p-d-${dataset}`} type="number" min={0} max={168} value={daily}
-              onChange={(e) => setDaily(Math.max(0, Math.min(168, Number(e.target.value) || 0)))} />
+              onChange={(e) => setPolicyDraft((cur) => ({ ...cur, daily: Math.max(0, Math.min(168, Number(e.target.value) || 0)) }))} />
           </div>
           <div className={styles.field}>
             <label htmlFor={`p-w-${dataset}`}>{t("disks.policyWeekly")}</label>
             <input id={`p-w-${dataset}`} type="number" min={0} max={168} value={weekly}
-              onChange={(e) => setWeekly(Math.max(0, Math.min(168, Number(e.target.value) || 0)))} />
+              onChange={(e) => setPolicyDraft((cur) => ({ ...cur, weekly: Math.max(0, Math.min(168, Number(e.target.value) || 0)) }))} />
           </div>
         </div>
       )}

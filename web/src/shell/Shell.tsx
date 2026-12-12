@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAddons } from "../addons/useAddons";
 import { useMe } from "../auth/useMe";
@@ -38,10 +38,9 @@ export function Shell() {
   const [lang, setLang] = useLang();
   	const [menuOpen, setMenuOpen] = useState(false);
 	const [paletteOpen, setPaletteOpen] = useState(false);
-	const { pathname } = useLocation();
+	
 
-  // Close the drawer on navigation and on Escape.
-  	useEffect(() => setMenuOpen(false), [pathname]);
+  // The drawer closes on navigation (every link closes it) and on Escape.
 	// Ctrl/Cmd-K opens the palette from anywhere in the shell.
 	useEffect(() => {
 		const onKey = (e: KeyboardEvent) => {
@@ -90,7 +89,7 @@ export function Shell() {
         {visibleGroups.map((group) => (
           <div key={group.id} className={styles.group}>
             {group.items.map((item) => (
-              <NavLink key={item.id} to={item.to} end={item.to === "/"}
+              <NavLink key={item.id} to={item.to} end={item.to === "/"} onClick={() => setMenuOpen(false)}
                        className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ""}`}>
                 <Icon name={item.icon} />
                 {t(`nav.${item.id}` as Key)}
@@ -101,7 +100,7 @@ export function Shell() {
         {installed.length > 0 && (
           <div className={styles.group}>
             {installed.map((a) => (
-              <a key={a.id} className={styles.link} href={a.url} target="_blank" rel="noopener noreferrer">
+              <a key={a.id} className={styles.link} href={a.url} target="_blank" rel="noopener noreferrer" onClick={() => setMenuOpen(false)}>
                 <Icon name="puzzle" />
                 {a.name}
               </a>

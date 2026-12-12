@@ -21,7 +21,7 @@ export function RepoPapersPage() {
   const [tab, setTab] = useState<"repos" | "papers">("repos");
   const [period, setPeriod] = useState<string>("7d");
   const [topic, setTopic] = useState("");
-  const [state, setState] = useState<Record<string, string>>({});
+  const [marks, setMarks] = useState<{ key: string; byId: Record<string, string> }>({ key: "", byId: {} });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [inLibrary, setInLibrary] = useState<Record<string, boolean>>({});
@@ -38,16 +38,16 @@ export function RepoPapersPage() {
     enabled: tab === "papers",
   });
 
-  useEffect(() => {
-    const s = (tab === "repos" ? repos.data?.state : papers.data?.state) ?? {};
-    setState(s);
-  }, [tab, repos.data, papers.data]);
+  // Server state for the current list, with the marks made here on top of it.
+  const listKey = `${tab}|${period}|${topic}`;
+  const base = (tab === "repos" ? repos.data?.state : papers.data?.state) ?? {};
+  const state = marks.key === listKey ? { ...base, ...marks.byId } : base;
 
   const mark = async (id: string, next: "saved" | "hidden" | "read" | "") => {
     setError("");
     try {
       await setRepoState(id, next);
-      setState((cur) => ({ ...cur, [id]: next }));
+      setMarks((cur) => ({ key: listKey, byId: { ...(cur.key === listKey ? cur.byId : {}), [id]: next } }));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t("rp.actionFailed"));
     }

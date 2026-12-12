@@ -32,15 +32,14 @@ function AccessInner() {
   const [groupName, setGroupName] = useState("");
   const [groupDescription, setGroupDescription] = useState("");
   const [picked, setPicked] = useState<Record<string, string>>({});
-  const [root, setRoot] = useState("");
+  const [rootChoice, setRoot] = useState("");
   const [folder, setFolder] = useState("");
   const [kind, setKind] = useState<"user" | "group">("user");
-  const [subject, setSubject] = useState("");
+  const [subjectChoice, setSubject] = useState("");
   const [level, setLevel] = useState<AccessLevel>("read");
   const [modKind, setModKind] = useState<"user" | "group">("group");
-  const [modSubject, setModSubject] = useState("");
-  const [denied, setDenied] = useState<string[]>([]);
-  const [tagText, setTagText] = useState("");
+  const [modSubjectChoice, setModSubject] = useState("");
+  const [modEdit, setModEdit] = useState<{ key: string; denied?: string[]; tags?: string }>({ key: "" });
   const [newUser, setNewUser] = useState({ username: "", password: "", role: "user", linuxUser: "", createLinux: false });
   const [pwTarget, setPwTarget] = useState("");
   const [pwValue, setPwValue] = useState("");
@@ -50,13 +49,24 @@ function AccessInner() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { document.title = `${t("access.title")} · Yubeos`; }, [t]);
-  useEffect(() => {
-    if (!root && access.data?.roots.length) setRoot(access.data.roots[0]!.path);
-  }, [root, access.data]);
-  useEffect(() => {
-    const options = kind === "user" ? access.data?.users.map((u) => u.username) ?? [] : access.data?.groups.map((g) => g.name) ?? [];
-    if (!options.includes(subject)) setSubject(options[0] ?? "");
-  }, [kind, subject, access.data]);
+  // Defaults come from the loaded overview: they are derived on render, never written to state from an effect.
+  const root = rootChoice || access.data?.roots[0]?.path || "";
+  const subjectsOf = (k: "user" | "group"): string[] =>
+    k === "user" ? access.data?.users.map((u) => u.username) ?? [] : access.data?.groups.map((g) => g.name) ?? [];
+  const subjectOptions = subjectsOf(kind);
+  const subject = subjectOptions.includes(subjectChoice) ? subjectChoice : subjectOptions[0] ?? "";
+  const modSubjectOptions = subjectsOf(modKind);
+  const modSubject = modSubjectOptions.includes(modSubjectChoice) ? modSubjectChoice : modSubjectOptions[0] ?? "";
+  // The module editor starts from what the server stores for that subject; edits live under that key.
+  const modKey = `${modKind}:${modSubject}`;
+  const seededDenied = access.data && modSubject
+    ? access.data.denials.filter((d) => d.subjectKind === modKind && d.subject === modSubject).map((d) => d.module)
+    : [];
+  const seedTags = access.data?.tags.find((x) => x.subjectKind === modKind && x.subject === modSubject)?.tags ?? [];
+  const denied = modEdit.key === modKey && modEdit.denied ? modEdit.denied : seededDenied;
+  const tagText = modEdit.key === modKey && modEdit.tags !== undefined ? modEdit.tags : seedTags.join(", ");
+  const setDenied = (next: string[]) => setModEdit((cur) => ({ ...(cur.key === modKey ? cur : { key: modKey }), denied: next }));
+  const setTagText = (value: string) => setModEdit((cur) => ({ ...(cur.key === modKey ? cur : { key: modKey }), tags: value }));
 
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true); setError(""); setNotice("");
@@ -70,22 +80,6 @@ function AccessInner() {
       setBusy(false);
     }
   };
-
-  // The module editor follows the selected account or group: its explicit denials and its tags, as stored.
-  useEffect(() => {
-    const options = modKind === "user" ? access.data?.users.map((u) => u.username) ?? [] : access.data?.groups.map((g) => g.name) ?? [];
-    if (!options.includes(modSubject)) setModSubject(options[0] ?? "");
-  }, [modKind, modSubject, access.data]);
-  useEffect(() => {
-    if (!access.data || !modSubject) {
-      setDenied([]);
-      setTagText("");
-      return;
-    }
-    setDenied(access.data.denials.filter((d) => d.subjectKind === modKind && d.subject === modSubject).map((d) => d.module));
-    const tags = access.data.tags.find((x) => x.subjectKind === modKind && x.subject === modSubject)?.tags ?? [];
-    setTagText(tags.join(", "));
-  }, [access.data, modKind, modSubject]);
 
   const levelLabel = (l: AccessLevel): string => {
     switch (l) {
@@ -176,7 +170,6 @@ function AccessInner() {
     const found = data?.roots.find((r) => r.path === path);
     return found ? `${found.label} (${found.path})` : path;
   };
-  const subjectOptions = kind === "user" ? data?.users.map((u) => u.username) ?? [] : data?.groups.map((g) => g.name) ?? [];
 
   return (
     <section className={styles.page}>

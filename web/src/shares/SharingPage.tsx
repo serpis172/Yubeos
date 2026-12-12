@@ -22,7 +22,7 @@ function SharingPageInner() {
   const shares = useQuery({ queryKey: ["shares"], queryFn: ({ signal }) => listShares(signal) });
   const roots = useQuery({ queryKey: ["file-roots"], queryFn: ({ signal }) => getFileRoots(signal) });
   const [name, setName] = useState("");
-  const [path, setPath] = useState("");
+  const [pathChoice, setPath] = useState("");
   const [protocol, setProtocol] = useState<"smb" | "nfs">("smb");
   const [readOnly, setReadOnly] = useState(true);
   const [clients, setClients] = useState("");
@@ -31,9 +31,8 @@ function SharingPageInner() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { document.title = `${t("sharing.title")} · Yubeos`; }, [t]);
-  useEffect(() => {
-    if (!path && roots.data?.roots.length) setPath(roots.data.roots[0]!.path);
-  }, [path, roots.data]);
+  // The first root is the default, derived on render; a choice from the select wins.
+  const path = pathChoice || roots.data?.roots[0]?.path || "";
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["shares"] });
   const create = async () => {

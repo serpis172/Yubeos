@@ -40,7 +40,7 @@ export function TerminalView({ id, onState, onExit }: Props) {
   const host = useRef<HTMLDivElement>(null);
   // Callbacks in a ref: a parent re-render must not recreate the terminal (and lose scrollback).
   const cb = useRef({ onState, onExit });
-  cb.current = { onState, onExit };
+  useEffect(() => { cb.current = { onState, onExit }; });
 
   useEffect(() => {
     const el = host.current;

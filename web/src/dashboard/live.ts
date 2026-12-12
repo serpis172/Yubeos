@@ -24,7 +24,8 @@ function wsUrl(): string {
 export function useLiveMetrics(opts: LiveOptions = {}): MetricsStore {
   const store = useMemo(() => new MetricsStore(), []);
   const factory = useRef(opts.socketFactory);
-  factory.current = opts.socketFactory;
+  // Written after render, never during it: only connect() reads the factory, and it runs from an effect.
+  useEffect(() => { factory.current = opts.socketFactory; });
 
   useEffect(() => {
     let closed = false;

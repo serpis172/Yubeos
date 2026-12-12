@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, createTerminalSession, killTerminalSession, listTerminalSessions, type TerminalSession } from "../lib/api";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
@@ -44,18 +44,12 @@ function TerminalPageInner() {
   const items = sessions.data?.items ?? EMPTY;
   const forbidden = sessions.error instanceof ApiError && sessions.error.status === 403;
 
-  const [active, setActive] = useState<string | null>(null);
+  const [picked, setActive] = useState<string | null>(null);
   const [conn, setConn] = useState<ConnState>("connecting");
   const [names, setNames] = useState<Record<string, string>>({});
   const [renaming, setRenaming] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (items.length === 0) {
-      if (active !== null) setActive(null);
-      return;
-    }
-    if (!active || !items.some((s) => s.id === active)) setActive(items[0]!.id);
-  }, [items, active]);
+  // The open tab is derived, not stored: a session that left the list falls back to the first one.
+  const active = picked && items.some((s) => s.id === picked) ? picked : (items[0]?.id ?? null);
 
   const create = useMutation({
     mutationFn: () => stepUp(() => createTerminalSession(COLS, ROWS)),

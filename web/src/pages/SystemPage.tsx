@@ -195,12 +195,10 @@ function NotificationsCard() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["notification-settings"], queryFn: ({ signal }) => getNotificationSettings(signal), retry: false });
   const [url, setUrl] = useState("");
-  const [severity, setSeverity] = useState<"warning" | "critical">("warning");
+  const [severityChoice, setSeverity] = useState<"warning" | "critical" | null>(null);
   const [notice, setNotice] = useState("");
-
-  useEffect(() => {
-    if (q.data) setSeverity(q.data.minSeverity === "critical" ? "critical" : "warning");
-  }, [q.data]);
+  // The stored severity is the default until the administrator picks one.
+  const severity = severityChoice ?? (q.data?.minSeverity === "critical" ? "critical" : "warning");
 
   const save = useMutation({
     // The route is step-up: a stale session answers 403, the dialog asks for the factor and the call is retried once.
@@ -251,6 +249,11 @@ function NotificationsCard() {
   );
 }
 
+type SmtpDraft = {
+  host?: string; port?: string; from?: string; to?: string;
+  username?: string; password?: string; security?: "starttls" | "tls" | "none"; severity?: "warning" | "critical";
+};
+
 /**
  * The alert mail channel (docs/modules/health.md §4). The password is a secret: the page never receives it, an empty
  * field keeps the stored one, and the stored password is never sent back to the browser.
@@ -260,26 +263,18 @@ function SmtpCard() {
   const stepUp = useStepUp();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["smtp-settings"], queryFn: ({ signal }) => getSMTPSettings(signal), retry: false });
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState("587");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [security, setSecurity] = useState<"starttls" | "tls" | "none">("starttls");
-  const [severity, setSeverity] = useState<"warning" | "critical">("warning");
+  // One draft of the edited fields: anything untouched falls back to what the server stores.
+  const [draft, setDraft] = useState<SmtpDraft>({});
   const [notice, setNotice] = useState("");
-
-  useEffect(() => {
-    const d = q.data;
-    if (!d) return;
-    setHost(d.host ?? "");
-    setPort(String(d.port ?? 587));
-    setFrom(d.from ?? "");
-    setTo((d.to ?? []).join(", "));
-    setSecurity(d.security === "tls" || d.security === "none" ? d.security : "starttls");
-    setSeverity(d.minSeverity === "critical" ? "critical" : "warning");
-  }, [q.data]);
+  const host = draft.host ?? q.data?.host ?? "";
+  const port = draft.port ?? String(q.data?.port ?? 587);
+  const from = draft.from ?? q.data?.from ?? "";
+  const to = draft.to ?? (q.data?.to ?? []).join(", ");
+  const username = draft.username ?? "";
+  const password = draft.password ?? "";
+  const security = draft.security ?? (q.data?.security === "tls" || q.data?.security === "none" ? q.data.security : "starttls");
+  const severity = draft.severity ?? (q.data?.minSeverity === "critical" ? "critical" : "warning");
+  const set = (patch: SmtpDraft) => setDraft((cur) => ({ ...cur, ...patch }));
 
   const save = useMutation({
     mutationFn: (disable: boolean) =>
@@ -294,7 +289,7 @@ function SmtpCard() {
         minSeverity: severity,
       })),
     onSuccess: () => {
-      setPassword("");
+      set({ password: "" });
       setNotice(t("system.saved"));
       void qc.invalidateQueries({ queryKey: ["smtp-settings"] });
     },
@@ -315,15 +310,15 @@ function SmtpCard() {
       )}
       <div className={styles.field}>
         <label htmlFor="smtp-host">{t("system.smtpHost")}</label>
-        <input id="smtp-host" autoComplete="off" value={host} onChange={(e) => setHost(e.target.value)} maxLength={255} />
+        <input id="smtp-host" autoComplete="off" value={host} onChange={(e) => set({ host: e.target.value })} maxLength={255} />
       </div>
       <div className={styles.field}>
         <label htmlFor="smtp-port">{t("system.smtpPort")}</label>
-        <input id="smtp-port" type="number" min={1} max={65535} value={port} onChange={(e) => setPort(e.target.value)} />
+        <input id="smtp-port" type="number" min={1} max={65535} value={port} onChange={(e) => set({ port: e.target.value })} />
       </div>
       <div className={styles.field}>
         <label htmlFor="smtp-security">{t("system.smtpSecurity")}</label>
-        <select id="smtp-security" value={security} onChange={(e) => setSecurity(e.target.value as "starttls" | "tls" | "none")}>
+        <select id="smtp-security" value={security} onChange={(e) => set({ security: e.target.value as "starttls" | "tls" | "none" })}>
           <option value="starttls">{t("system.smtpStarttls")}</option>
           <option value="tls">{t("system.smtpTls")}</option>
           <option value="none">{t("system.smtpNoneSecurity")}</option>
@@ -331,24 +326,24 @@ function SmtpCard() {
       </div>
       <div className={styles.field}>
         <label htmlFor="smtp-from">{t("system.smtpFrom")}</label>
-        <input id="smtp-from" type="email" autoComplete="off" value={from} onChange={(e) => setFrom(e.target.value)} maxLength={320} />
+        <input id="smtp-from" type="email" autoComplete="off" value={from} onChange={(e) => set({ from: e.target.value })} maxLength={320} />
       </div>
       <div className={styles.field}>
         <label htmlFor="smtp-to">{t("system.smtpTo")}</label>
-        <input id="smtp-to" autoComplete="off" value={to} onChange={(e) => setTo(e.target.value)} />
+        <input id="smtp-to" autoComplete="off" value={to} onChange={(e) => set({ to: e.target.value })} />
       </div>
       <div className={styles.field}>
         <label htmlFor="smtp-username">{t("system.smtpUsername")}</label>
-        <input id="smtp-username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} maxLength={255} />
+        <input id="smtp-username" autoComplete="username" value={username} onChange={(e) => set({ username: e.target.value })} maxLength={255} />
       </div>
       <div className={styles.field}>
         <label htmlFor="smtp-password">{t("system.smtpPassword")}</label>
         <input id="smtp-password" type="password" autoComplete="new-password" value={password}
-          onChange={(e) => setPassword(e.target.value)} placeholder={t("system.smtpPasswordKeep")} />
+          onChange={(e) => set({ password: e.target.value })} placeholder={t("system.smtpPasswordKeep")} />
       </div>
       <div className={styles.field}>
         <label htmlFor="smtp-severity">{t("system.minSeverity")}</label>
-        <select id="smtp-severity" value={severity} onChange={(e) => setSeverity(e.target.value === "critical" ? "critical" : "warning")}>
+        <select id="smtp-severity" value={severity} onChange={(e) => set({ severity: e.target.value === "critical" ? "critical" : "warning" })}>
           <option value="warning">{t("system.severityWarning")}</option>
           <option value="critical">{t("system.severityCritical")}</option>
         </select>

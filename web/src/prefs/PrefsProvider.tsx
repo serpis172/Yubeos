@@ -43,7 +43,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const lastSent = useRef("");   // serialised last state known to the server
   const timer = useRef<number | undefined>(undefined);
   const latest = useRef({ units, temperature, layout });
-  latest.current = { units, temperature, layout };
+  // Written after render, never during it: only the debounced push reads the latest values.
+  useEffect(() => { latest.current = { units, temperature, layout }; });
 
   const snapshot = useCallback((): Preferences => {
     const th = getThemeState();

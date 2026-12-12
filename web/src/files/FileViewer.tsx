@@ -54,6 +54,8 @@ function CsvPreview({ text, sep }: { text: string; sep: string }) {
   );
 }
 
+type Draft = { text: string; baseline: string; etag: string; tab: "source" | "preview"; saved: boolean; stale: boolean };
+
 interface Props {
   root: string;
   path: string;
@@ -76,29 +78,30 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
     refetchOnWindowFocus: false,
   });
   const kind = kindOf(name, q.data?.mime ?? "");
-  const [text, setText] = useState("");
-  const [baseline, setBaseline] = useState("");
-  const [etag, setEtag] = useState("");
-  const [saved, setSaved] = useState(false);
+  // One draft holds every edit. A field the user did not touch falls back to the file as loaded, so a refetch after
+  // a save keeps the other edits. The caller mounts one viewer per file (key), so a draft never crosses files.
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const text = draft?.text ?? q.data?.content ?? "";
+  const baseline = draft?.baseline ?? q.data?.content ?? "";
+  const etag = draft?.etag ?? q.data?.etag ?? "";
+  const saved = draft?.saved ?? false;
+  const stale = draft?.stale ?? false;
+  const tab = draft?.tab ?? (kind === "markdown" || kind === "csv" ? "preview" : "source");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [stale, setStale] = useState(false);
-  const [tab, setTab] = useState<"source" | "preview">("preview");
   const [wrap, setWrap] = useState(false);
   const gutter = useRef<HTMLPreElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
 
-  // Seed the editor once per opened file; a refetch after a save keeps the user's other edits untouched.
-  useEffect(() => {
-    if (!q.data) return;
-    setText(q.data.content);
-    setBaseline(q.data.content);
-    setEtag(q.data.etag);
-    setSaved(false);
-    setStale(false);
-    setError("");
-    setTab(kind === "markdown" || kind === "csv" ? "preview" : "source");
-  }, [q.data, kind]);
+  const patch = useCallback((p: Partial<Draft>) => setDraft((prev) => ({
+    text: prev?.text ?? q.data?.content ?? "",
+    baseline: prev?.baseline ?? q.data?.content ?? "",
+    etag: prev?.etag ?? q.data?.etag ?? "",
+    tab: prev?.tab ?? (kind === "markdown" || kind === "csv" ? "preview" : "source"),
+    saved: prev?.saved ?? false,
+    stale: prev?.stale ?? false,
+    ...p,
+  })), [kind, q.data?.content, q.data?.etag]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -112,20 +115,18 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
 
   const save = useCallback(async () => {
     if (!q.data || !editable || saving) return;
-    setSaving(true); setError(""); setStale(false);
+    setSaving(true); setError(""); patch({ stale: false });
     try {
       const next = await saveFileContent({ root, path, content: text, etag });
-      setEtag(next.etag);
-      setBaseline(text); // what is in the editor is now what is on disk
-      setSaved(true);
+      patch({ etag: next.etag, baseline: text, saved: true }); // the editor now matches the disk
       onSaved?.();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) setStale(true);
+      if (e instanceof ApiError && e.status === 409) patch({ stale: true });
       else setError(e instanceof ApiError ? e.message : t("files.actionFailed"));
     } finally {
       setSaving(false);
     }
-  }, [editable, etag, onSaved, path, q.data, root, saving, t, text]);
+  }, [editable, etag, onSaved, patch, path, q.data, root, saving, t, text]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -184,10 +185,10 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
 
         {(kind === "markdown" || kind === "csv") && (
           <div className={styles.tabs} role="tablist">
-            <button role="tab" aria-selected={tab === "preview"} className={`${styles.tab} ${tab === "preview" ? styles.tabActive : ""}`} onClick={() => setTab("preview")}>
+            <button role="tab" aria-selected={tab === "preview"} className={`${styles.tab} ${tab === "preview" ? styles.tabActive : ""}`} onClick={() => patch({ tab: "preview" })}>
               {t("files.preview")}
             </button>
-            <button role="tab" aria-selected={tab === "source"} className={`${styles.tab} ${tab === "source" ? styles.tabActive : ""}`} onClick={() => setTab("source")}>
+            <button role="tab" aria-selected={tab === "source"} className={`${styles.tab} ${tab === "source" ? styles.tabActive : ""}`} onClick={() => patch({ tab: "source" })}>
               {t("files.source")}
             </button>
           </div>
@@ -227,7 +228,7 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
                     value={text}
                     spellCheck={false}
                     aria-label={name}
-                    onChange={(e) => { setText(e.target.value); setSaved(false); }}
+                    onChange={(e) => patch({ text: e.target.value, saved: false })}
                     onScroll={(e) => { if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop; }}
                   />
                 </div>
@@ -238,7 +239,7 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
           {stale && (
             <p className={`${styles.note} ${styles.warn}`} role="alert">
               {t("files.stale")}{" "}
-              <button className={styles.secondary} onClick={() => void q.refetch()}>{t("files.reload")}</button>
+              <button className={styles.secondary} onClick={() => { setDraft(null); void q.refetch(); }}>{t("files.reload")}</button>
             </p>
           )}
           {error && <p className={`${styles.note} ${styles.error}`} role="alert">{error}</p>}

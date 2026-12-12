@@ -36,27 +36,35 @@ function fileGlyph(name: string, dir: boolean, link: boolean): string {
 
 /** File Explorer (docs/modules/files.md): one root at a time, fold-in table, atomic uploads, streamed ZIP, and a
  *  viewer/editor for the files that make sense to open in the browser. */
+const NO_PATHS: string[] = [];
+
 export function FilesPage() {
   const t = useT();
   const qc = useQueryClient();
   const roots = useQuery({ queryKey: ["file-roots"], queryFn: ({ signal }) => getFileRoots(signal) });
-  const [root, setRoot] = useState("");
+  const [rootChoice, setRoot] = useState("");
   const [path, setPath] = useState(".");
-  const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [filter, setFilter] = useState("");
   const [open, setOpen] = useState<{ path: string; name: string } | null>(null);
   const [sharing, setSharing] = useState<{ abs: string; name: string } | null>(null);
   const me = useMe();
   const canShare = me.data?.role === "admin";
 
-  useEffect(() => {
-    if (!root && roots.data?.roots.length) setRoot(roots.data.roots[0]!.id);
-  }, [root, roots.data]);
+  const root = rootChoice || roots.data?.roots[0]?.id || "";
+  // A selection and a filter belong to one folder: both are keyed by it and never carried into another folder.
+  const folderKey = `${root}\u0000${path}`;
+  const [selection, setSelection] = useState<{ key: string; paths: string[] }>({ key: "", paths: NO_PATHS });
+  const [filterState, setFilter] = useState<{ key: string; value: string }>({ key: "", value: "" });
+  const selected = selection.key === folderKey ? selection.paths : NO_PATHS;
+  const filter = filterState.key === folderKey ? filterState.value : "";
+  const setSelected = (next: string[] | ((cur: string[]) => string[])) =>
+    setSelection((cur) => {
+      const base = cur.key === folderKey ? cur.paths : NO_PATHS;
+      return { key: folderKey, paths: typeof next === "function" ? next(base) : next };
+    });
+
   useEffect(() => { document.title = `${t("files.title")} · Yubeos`; }, [t]);
-  // A selection belongs to one folder: never carry it into another (the ZIP would pick the wrong items).
-  useEffect(() => { setSelected([]); setFilter(""); }, [root, path]);
 
   // The server pages large folders (cursor = last name of the previous page): keep fetching on demand.
   const list = useInfiniteQuery({
@@ -164,7 +172,7 @@ export function FilesPage() {
           value={filter}
           placeholder={t("files.filter")}
           aria-label={t("files.filter")}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => setFilter({ key: folderKey, value: e.target.value })}
         />
       </div>
 
@@ -268,7 +276,7 @@ export function FilesPage() {
       )}
 
       {open && (
-        <FileViewer root={root} path={open.path} name={open.name}
+        <FileViewer key={`${root}:${open.path}`} root={root} path={open.path} name={open.name}
                     onClose={() => setOpen(null)} onSaved={() => void qc.invalidateQueries({ queryKey: ["files"] })} />
       )}
 
