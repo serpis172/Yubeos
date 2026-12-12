@@ -37,6 +37,7 @@ It is a **platform layer**, not a new kernel or distribution. Linux, ZFS, Samba 
 
 ## Documentation map
 
+- **New here:** [Tutorial](docs/tutorial/README.md) — eight chapters from `make demo` to a real install, then the sections tour and the command reference.
 - **Start here:** [Architecture](docs/ARCHITECTURE.md) → [Security](docs/SECURITY.md) → [Authentication](docs/AUTHENTICATION.md) → [Remote access](docs/REMOTE-ACCESS.md) → [Roadmap](docs/ROADMAP.md)
 - **Contracts:** [API](docs/API.md) · [Data model](docs/DATA-MODEL.md) · [`schemas/`](schemas/)
 - **Front end:** [UI design](docs/UI-DESIGN.md) · [Appearance module](docs/modules/appearance.md)
@@ -70,7 +71,7 @@ make dev                   # hot reload: backend (plain HTTP) + Vite on http://l
 make test lint             # Go (race) + web tests, vet, tsc, eslint, schema checks
 ```
 
-Needs Go ≥ 1.26 and Node ≥ 22. `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), the File Explorer, the Disk Manager, SMB/NFS sharing, the Add-ons catalogue and lifecycle (opened as direct links in a new tab), Repo-Papers, appearance preferences, and the security page with the remote-access checklist and lockdown. Built-in ACME is **not** implemented yet: use `tls.mode: files` or a reverse proxy ([TD-013](docs/engineering/TECH-DEBT.md)). The remaining gaps are listed in the [ROADMAP](docs/ROADMAP.md) (SMART test jobs, dataset/snapshot CRUD, add-on UI proxy, job registry).
+Needs Go ≥ 1.26 and Node ≥ 22 (the CI uses Node 22; `npm ci` installs the locked versions). `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), the File Explorer, the Disk Manager, SMB/NFS sharing, the Add-ons catalogue and lifecycle (opened as direct links in a new tab), Repo-Papers, appearance preferences, and the security page with the remote-access checklist and lockdown. Built-in ACME is **not** implemented yet: use `tls.mode: files` or a reverse proxy ([TD-013](docs/engineering/TECH-DEBT.md)). The remaining gaps are listed in the [ROADMAP](docs/ROADMAP.md#a3-missing-nothing-exists): SMART self-test jobs, pool replace and import, VM snapshots, the add-on reverse proxy and the `/ws/events` stream.
 
 ## License
 

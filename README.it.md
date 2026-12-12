@@ -17,14 +17,15 @@ le operazioni autorizzate.
 - **Terminale** — sessioni PTY nel browser, tab, riconnessione, registrazione delle sessioni.
 - **Macchine virtuali** — elenco, creazione, avvio, spegnimento e console seriale dei domini libvirt.
 - **Add-on** — catalogo CasaOS, import di un file compose, log dei container, aggiornamento e rollback.
-- **Repo-Papers** — repository e paper ordinati per rilevanza, con sorgenti GitHub, arXiv e Hugging Face.
+- **Repo-Papers** — repository e paper ordinati per rilevanza, con sorgenti GitHub e arXiv (ogni sorgente si accende
+  o si spegne dal pannello Sources).
 - **Sicurezza** — Argon2id, passkey WebAuthn, TOTP, dispositivi fidati, token API, audit con catena di hash,
   blocco degli indirizzi e modalità remota con HSTS.
 
 ## Requisiti
 
 - Linux x86_64: Ubuntu 24.04 (primario) o Debian 13.
-- Go 1.26 o successivo per compilare, Node 20 o successivo per la parte web.
+- Go 1.26 o successivo per compilare, Node 22 o successivo per la parte web (è la versione della CI).
 - Per i pool reali: OpenZFS 2.2 o successivo. Per le VM: libvirt/QEMU. Per gli add-on: Docker con Compose.
 
 ## Installazione rapida
@@ -77,7 +78,9 @@ terminal:
 - [Sicurezza](docs/SECURITY.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Debito tecnico](docs/engineering/TECH-DEBT.md)
-- [Manuale e tutorial](docs/tutorial/README.md)
+- [Manuale e tutorial](docs/tutorial/README.md) — da `make demo` all'installazione reale, giro delle sezioni e
+  riferimento dei comandi
+- [API](docs/API.md) · [Modello dei dati](docs/DATA-MODEL.md) · [Prova e test](docs/TESTING.md)
 
 ## Licenza
 

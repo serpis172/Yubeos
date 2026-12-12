@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAddons } from "../addons/useAddons";
 import { useMe } from "../auth/useMe";
 import { ApiError, getSystemInfo, logout, setCsrfToken } from "../lib/api";
+import { hardNavigate } from "../lib/navigate";
 import { LANGS, useLang, useT, type Key } from "../i18n";
 import { PRESETS } from "../theme/engine";
 import { useTheme } from "../theme/useTheme";
@@ -73,7 +74,7 @@ export function Shell() {
     try { await logout(); } finally {
       setCsrfToken("");
       qc.clear();
-      window.location.assign("/");
+      hardNavigate("/");
     }
   }
 

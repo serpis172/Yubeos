@@ -22,6 +22,9 @@ gen: ## regenerate the TypeScript API client from api/openapi.yaml
 web: ## build the web UI into web/dist (embedded by the Go build)
 	cd web && npm run build
 
+size: web ## fail when a web chunk is over its gzip budget (docs/ROADMAP.md A-14)
+	cd web && npm run size
+
 build: web ## static binaries into dist/
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o dist/ ./cmd/yubeosd ./cmd/yubeos-priv ./cmd/yubeos-userd ./cmd/yubeosctl ./cmd/yubeos-fsworker
 

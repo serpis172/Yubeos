@@ -23,9 +23,9 @@ Visual language: **TrueNAS-inspired** — persistent left sidebar, top bar with 
 └──────────────┴──────────────────────────────────────────────────────────────────────┘
 ```
 
-- Sidebar: 248 px (token), collapsible to 64 px icons, groups separated as in the sketch (core sections · Add-ons & Repo-Papers · installed add-ons). Active item highlighted with accent bar; keyboard `g d` / `g f` / `g k` / `g t` shortcuts; `?` shows help.
-- Mobile (< 900 px): sidebar becomes a drawer; cards stack; File Explorer becomes list view; Terminal usable with an on-screen extra-keys bar (Esc, Tab, Ctrl, arrows).
-- Global: command palette (`Ctrl/Cmd-K`) to jump to sections/disks/shares/add-ons.
+- Sidebar: 248 px (token), collapsible to 64 px icons, groups separated as in the sketch (core sections · Add-ons & Repo-Papers · installed add-ons). Active item highlighted with accent bar. **Not implemented:** the `g d` / `g f` / `g k` / `g t` shortcuts and the `?` help overlay (planned in A-17).
+- Mobile (< 900 px): sidebar becomes a drawer; cards stack; File Explorer becomes list view; the Terminal shows an on-screen key bar below the tab strip (Esc, Tab, ^C, ^D, ^Z and the four arrows — A-M12, since 2026-12-12).
+- Global: command palette (`Ctrl/Cmd-K`) to jump to every visible section (`CommandPalette.tsx`).
 
 ## 2. Page specifications (from the sketches)
 
@@ -54,7 +54,9 @@ Tabs **Repos | Papers | Topics | Sources**; window selector (7 d / 30 d / 90 d /
 ### Appearance
 Left: preset list + "My themes"; centre: live editor (colour pickers with contrast badges, font selectors, sliders); right: live preview pane (mini dashboard). Details: [appearance](modules/appearance.md).
 
-## 3. Component inventory (`web/src/components`)
+## 3. Component inventory (`web/src/components`) — planned, not built
+
+**Status 2026-12-12:** there is no `web/src/components` folder yet. Each page defines its own table, card, pill, dialog and loading text in its own CSS module (10 files), which is why the same widget looks slightly different on two pages (A-E02). This is the inventory the shared layer must provide (A-13); treat it as a design target, not as existing code.
 
 `Card`, `StatTile`, `Gauge`, `Sparkline/TimeChart` (uPlot wrapper, token-aware), `CoreHeatGrid`, `DataTable` (virtualised, sortable), `TreeRow`, `Breadcrumb`, `Tabs`, `Dialog`, `ConfirmDialog` (typed-name + step-up password), `Drawer`, `Toast`, `Tooltip`, `HoverCard`, `Badge/StatusChip`, `Form*` (schema-driven for add-on config), `EmptyState`, `Skeleton`, `ColorField`, `FontField`, `CommandPalette`, `JobProgress`.
 

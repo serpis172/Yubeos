@@ -19,6 +19,9 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
+    // One jsdom instance per worker instead of one per test file: building the environment was half of the suite's
+    // wall time (A-E13, A-I15). Every file still runs in its own VM context, so module state cannot leak between them.
+    pool: "vmThreads",
     // e2e/ is Playwright's: it needs a running daemon, not jsdom.
     exclude: ["node_modules/**", "dist/**", "e2e/**"],
   },

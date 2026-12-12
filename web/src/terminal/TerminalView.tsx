@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -12,6 +12,8 @@ interface Props {
   id: string;
   onState: (state: ConnState) => void;
   onExit: () => void;
+  /** Filled with the "write to the shell" function while the session is mounted: the on-screen key bar uses it. */
+  sendRef?: RefObject<((data: string) => void) | null>;
 }
 
 /** Colours come from the active theme tokens, so the terminal follows Appearance like every other surface. */
@@ -36,7 +38,7 @@ const MAX_RECONNECTS = 8;
  * One xterm.js instance bound to one session. Reconnects with backoff and resets the terminal on the replay
  * frame, so a reload/network blip never duplicates output (the server keeps a 1 MiB ring buffer).
  */
-export function TerminalView({ id, onState, onExit }: Props) {
+export function TerminalView({ id, onState, onExit, sendRef }: Props) {
   const host = useRef<HTMLDivElement>(null);
   // Callbacks in a ref: a parent re-render must not recreate the terminal (and lose scrollback).
   const cb = useRef({ onState, onExit });
@@ -75,6 +77,7 @@ export function TerminalView({ id, onState, onExit }: Props) {
     const send = (data: string) => {
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(data);
     };
+    if (sendRef) sendRef.current = send;
     const sendResize = () => send(JSON.stringify({ t: "resize", cols: term.cols, rows: term.rows } satisfies TerminalControl));
 
     const connect = () => {
@@ -143,12 +146,13 @@ export function TerminalView({ id, onState, onExit }: Props) {
       disposed = true;
       window.clearTimeout(reconnectTimer);
       window.clearInterval(pingTimer);
+      if (sendRef) sendRef.current = null;
       observer.disconnect();
       data.dispose();
       ws?.close();
       term.dispose();
     };
-  }, [id]);
+  }, [id, sendRef]);
 
   return <div ref={host} className={styles.host} />;
 }

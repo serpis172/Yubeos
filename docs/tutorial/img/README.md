@@ -1,6 +1,6 @@
 # Tutorial screenshots
 
-All captures show the real web UI rendered by headless Chromium. `01`–`04`, `06`, `14`, `16`–`18` come from a **real `yubeosd --demo` instance** (mock hardware, real WebSocket). `07`–`13` and `15` (sign-in, enrolment, Security) come from the production build with **simulated API answers** because demo mode has no sign-in; retaking them against a real instance is tracked as [TD-030](../../engineering/TECH-DEBT.md). Themes and language are chosen through the `yubeos.theme` and `yubeos.lang` entries the UI keeps in `localStorage`.
+All captures show the real web UI rendered by headless Chromium. `01`–`04`, `06`, `14`, `16`–`18`, `alerts-page` and `terminal-keys` come from a **real `yubeosd --demo` instance** (mock hardware, real WebSocket). `07`–`13` and `15` (sign-in, enrolment, Security) come from the production build with **simulated API answers** because demo mode has no sign-in; retaking them against a real instance is tracked as [TD-030](../../engineering/TECH-DEBT.md). Themes and language are chosen through the `yubeos.theme` and `yubeos.lang` entries the UI keeps in `localStorage`.
 
 | File | Screen | Theme / language |
 |---|---|---|
@@ -20,5 +20,7 @@ All captures show the real web UI rendered by headless Chromium. `01`–`04`, `0
 | `17-dashboard-mobile.png` | Dashboard on a narrow screen (demo) | blue / en |
 | `18-dashboard-it-bits.png` | Dashboard in Italian, bits/s, °F (demo) | midnight / it |
 | `15-security-italian.png` | Security page in Italian | blue / it |
+| `alerts-page.png` | The Alerts page with two open demo alerts (demo) | blue / en |
+| `terminal-keys.png` | The terminal on a 420 px viewport, with the on-screen key bar (demo) | blue / en |
 
 Do not edit them by hand. Screenshots must show the real UI, never mock-ups.

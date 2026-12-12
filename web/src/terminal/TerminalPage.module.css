@@ -1,4 +1,12 @@
-.page { display: grid; grid-template-rows: auto auto minmax(320px, 1fr); gap: 12px; height: calc(100dvh - var(--y-topbar-height) - 48px); min-height: 460px; }
+.page { display: grid; grid-template-rows: auto auto auto minmax(320px, 1fr); gap: 12px; height: calc(100dvh - var(--y-topbar-height) - 48px); min-height: 460px; }
+/* On-screen keys for phones and tablets: a touch keyboard has no Escape, Tab or Control. Hidden when a real keyboard
+   is likely (docs/UI-DESIGN.md §1). 36 px targets stay above the 32 px minimum. */
+.keybar { display: none; gap: 6px; flex-wrap: wrap; }
+.keybar[data-hidden="true"] { visibility: hidden; }
+.key { min-width: 44px; min-height: 36px; padding: 6px 10px; background: var(--y-surface-1); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.key:active { background: var(--y-surface-2); }
+.key:disabled { opacity: 0.45; cursor: default; }
+@media (max-width: 900px) { .keybar { display: flex; } }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .top h1 { margin: 0; font-family: var(--y-font-display); font-size: 24px; }
 .tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--y-text-muted); }

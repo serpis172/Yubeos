@@ -10,10 +10,10 @@
 | Unit (UI) | Vitest + Testing Library | hooks, components, theme engine, formatters | every PR |
 | Component visual | 🟦 planned (Storybook + Playwright screenshots, TD-011) | components & key pages in `--demo` | every PR (planned) |
 | E2E | 🟦 planned Playwright suite (TD-011); Go HTTP-flow tests cover the auth/API paths today | login, dashboard live data, file ops, disk alias, add-on install, theme change | every PR (planned) |
-| Integration (real) | VM lab (QEMU); `make vm-test` runs the `-tags vmlab` libvirt/QEMU smoke (create, start, console, stop, delete) on a real host | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (the fsworker binary exists but `/files/*` does not use it yet; no ACME) | nightly + before release |
+| Integration (real) | VM lab (QEMU); `make vm-test` runs the `-tags vmlab` libvirt/QEMU smoke (create, start, console, stop, delete) on a real host | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (`/files/*` runs through the per-user fsworker since 2026-12-09; no ACME) | nightly + before release |
 | Security | `govulncheck`, CodeQL (workflow present), `gitleaks` (CI), `npm audit`, `gosec` (planned), ZAP baseline vs demo, hostile-input suites, fuzzing (`go test -fuzz`) on parsers/path/manifest | | PR (static) / nightly (dynamic) |
-| Performance | `k6` (API), soak script (metrics/ws), Lighthouse CI | budgets from ARCHITECTURE §1 & UI-DESIGN §6 | nightly |
-| Accessibility | axe-core in Playwright | each page × 2 themes | every PR |
+| Performance | 🟦 planned: `k6` (API) and Lighthouse CI have never run; the soak script (`make soak`) exists and needs the VM lab | budgets from ARCHITECTURE §1 & UI-DESIGN §6 | nightly (planned) |
+| Accessibility | 🟦 planned: axe-core in Playwright has never run (A-M11); `eslint-plugin-jsx-a11y` does run in `make lint` | each page × 2 themes | every PR (planned) |
 
 ## 2. What must always have tests
 

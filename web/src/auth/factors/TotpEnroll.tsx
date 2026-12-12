@@ -1,5 +1,4 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import QRCode from "qrcode";
 import { totpConfirm, totpEnroll } from "../../lib/api";
 import { useT } from "../../i18n";
 import { authErrorMessage } from "../messages";
@@ -19,6 +18,8 @@ export function TotpEnroll({ onEnrolled, onCancel }: { onEnrolled: (recoveryCode
     let live = true;
     totpEnroll()
       .then(async (r) => {
+        // The QR encoder is ~15 kB: load it only when someone actually enrols a second factor.
+        const { default: QRCode } = await import("qrcode");
         const img = await QRCode.toDataURL(r.otpauthUri, { margin: 2, width: 200, errorCorrectionLevel: "M" });
         if (live) { setSecret(r.secret); setQr(img); }
       })

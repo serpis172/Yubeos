@@ -1,28 +1,39 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { RequireAuth } from "../auth/RequireAuth";
 import { SetupPage } from "../auth/SetupPage";
 import { DashboardPage } from "../pages/DashboardPage";
-import { AppearancePage } from "../pages/AppearancePage";
 import { PrefsProvider } from "../prefs/PrefsProvider";
-import { AddonsPage } from "../pages/AddonsPage";
-import { FilesPage } from "../files/FilesPage";
-import { DisksPage } from "../storage/DisksPage";
-import { SharingPage } from "../shares/SharingPage";
-import { RepoPapersPage } from "../repopapers/RepoPapersPage";
-import { VMsPage } from "../vms/VMsPage";
 import { Placeholder } from "../pages/Placeholder";
-import { SystemPage } from "../pages/SystemPage";
-import { AuditPage } from "../audit/AuditPage";
-import { SecurityPage } from "../pages/SecurityPage";
-import { AccessPage } from "../access/AccessPage";
 import { Shell } from "../shell/Shell";
 import { allNavItems } from "../shell/nav";
+import { useT } from "../i18n";
 import { ErrorBoundary } from "./ErrorBoundary";
 
-// xterm.js is ~300 kB: load it only when someone opens the terminal.
+// Only the dashboard and the sign-in/setup pages are in the initial chunk. Every other page loads on first visit
+// (A-E01/A-14): the terminal brings xterm.js with it, and the disk, file and add-on pages bring their own code.
 const TerminalPage = lazy(() => import("../terminal/TerminalPage").then((m) => ({ default: m.TerminalPage })));
+const FilesPage = lazy(() => import("../files/FilesPage").then((m) => ({ default: m.FilesPage })));
+const DisksPage = lazy(() => import("../storage/DisksPage").then((m) => ({ default: m.DisksPage })));
+const SharingPage = lazy(() => import("../shares/SharingPage").then((m) => ({ default: m.SharingPage })));
+const AddonsPage = lazy(() => import("../pages/AddonsPage").then((m) => ({ default: m.AddonsPage })));
+const RepoPapersPage = lazy(() => import("../repopapers/RepoPapersPage").then((m) => ({ default: m.RepoPapersPage })));
+const VMsPage = lazy(() => import("../vms/VMsPage").then((m) => ({ default: m.VMsPage })));
+const AlertsPage = lazy(() => import("../alerts/AlertsPage").then((m) => ({ default: m.AlertsPage })));
+const AppearancePage = lazy(() => import("../pages/AppearancePage").then((m) => ({ default: m.AppearancePage })));
+const SecurityPage = lazy(() => import("../pages/SecurityPage").then((m) => ({ default: m.SecurityPage })));
+const AccessPage = lazy(() => import("../access/AccessPage").then((m) => ({ default: m.AccessPage })));
+const SystemPage = lazy(() => import("../pages/SystemPage").then((m) => ({ default: m.SystemPage })));
+const AuditPage = lazy(() => import("../audit/AuditPage").then((m) => ({ default: m.AuditPage })));
+
+/** Reserves the page area while a route chunk downloads, so the shell does not jump. */
+function PageFallback() {
+  const t = useT();
+  return <p role="status" aria-live="polite">{t("shell.loading")}</p>;
+}
+
+const page = (element: ReactNode) => <Suspense fallback={<PageFallback />}>{element}</Suspense>;
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false } } });
 
@@ -37,19 +48,20 @@ export function App() {
             <Route element={<RequireAuth />}>
               <Route element={<PrefsProvider><Shell /></PrefsProvider>}>
                 <Route path="/" element={<DashboardPage />} />
-                <Route path="/settings/appearance" element={<AppearancePage />} />
-                <Route path="/settings/security" element={<SecurityPage />} />
-                <Route path="/settings/access" element={<AccessPage />} />
-                <Route path="/settings/system" element={<SystemPage />} />
-                <Route path="/audit" element={<AuditPage />} />
-                <Route path="/addons" element={<AddonsPage />} />
-                <Route path="/files" element={<FilesPage />} />
-                <Route path="/disks" element={<DisksPage />} />
-                <Route path="/sharing" element={<SharingPage />} />
-                <Route path="/repo-papers" element={<RepoPapersPage />} />
-                <Route path="/terminal" element={<Suspense fallback={null}><TerminalPage /></Suspense>} />
-                <Route path="/vms" element={<VMsPage />} />
-                {allNavItems.filter((i) => !["appearance", "security", "access", "system", "audit", "dashboard", "addons", "terminal", "files", "disks", "sharing", "repo-papers", "vms"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
+                <Route path="/alerts" element={page(<AlertsPage />)} />
+                <Route path="/settings/appearance" element={page(<AppearancePage />)} />
+                <Route path="/settings/security" element={page(<SecurityPage />)} />
+                <Route path="/settings/access" element={page(<AccessPage />)} />
+                <Route path="/settings/system" element={page(<SystemPage />)} />
+                <Route path="/audit" element={page(<AuditPage />)} />
+                <Route path="/addons" element={page(<AddonsPage />)} />
+                <Route path="/files" element={page(<FilesPage />)} />
+                <Route path="/disks" element={page(<DisksPage />)} />
+                <Route path="/sharing" element={page(<SharingPage />)} />
+                <Route path="/repo-papers" element={page(<RepoPapersPage />)} />
+                <Route path="/terminal" element={page(<TerminalPage />)} />
+                <Route path="/vms" element={page(<VMsPage />)} />
+                {allNavItems.filter((i) => !["alerts", "appearance", "security", "access", "system", "audit", "dashboard", "addons", "terminal", "files", "disks", "sharing", "repo-papers", "vms"].includes(i.id)).map((i) => <Route key={i.id} path={i.to} element={<Placeholder />} />)}
                 <Route path="*" element={<Placeholder />} />
               </Route>
             </Route>

@@ -35,12 +35,13 @@ Commit both files. After that `make lint test` and `make e2e` are the full local
 |---|---|
 | `make dev` | demo backend (plain HTTP on loopback) + Vite HMR, both stopped with Ctrl-C |
 | `make demo` | everything mocked, deterministic |
-| `make test` | `go test ./... -race` + `vitest` |
+| `make test` | `go test ./... -race` + `vitest` (the web suite is about 9 s: `pool: "vmThreads"` in `web/vite.config.ts`) |
 | `make lint` | `golangci-lint`, `go vet`, ESLint, Stylelint (`no-raw-colors`), `tsc --noEmit`, OpenAPI + JSON-Schema lint |
 | `make cross-build` | builds `internal/pty`, `internal/terminal` and `internal/privd` for darwin, so their non-Linux stubs (`pty_other.go`, `spawn_other.go`, `peercred_other.go`, `snapshot_restore_other.go`, …) are type-checked against their call sites; part of `make lint` |
 | `make gen` | regenerate TS client from OpenAPI, Go types from schemas |
 | `make build` | embeds `web/dist` and builds static binaries into `dist/` |
-| `make deb` | **planned (Phase 9)** — prints a notice and fails for now |
+| `make deb` | builds `dist/yubeos_<version>_<arch>.deb` with `scripts/build-deb.sh` (needs `dpkg-deb`; see [RELEASE](RELEASE.md)) |
+| `make size` | builds the web UI, then fails when the initial chunk is over 150 kB gzip or a lazy chunk over 400 kB (`scripts/check-bundle.mjs`, the same check the `web` job runs) |
 | `make e2e` | builds the three binaries and runs `test/e2e/auth-smoke.sh` (needs root; creates test users — use the VM lab or a container) |
 | `make vm-test` | VM-lab smoke of the real libvirt/QEMU path: creates a domain, waits for it, opens and kills the serial console, stops and deletes it (needs root, libvirt, KVM and `/dev/kvm`; skips otherwise) |
 | `make docs` | link-check and render docs |

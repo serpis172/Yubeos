@@ -2,7 +2,7 @@
 
 The project is built in **phases**. A phase is *done* only when its Definition of Done (DoD) is met, CI is green and docs are updated. Phases are ordered to avoid rework: **foundations → security spine → read-only features → write features → ecosystem → release.**
 
-> **State at the 2026-12-12 audit: 72 % overall, 74 % of the planned features, ~55 % of the 1.0 release gate.** The Go side is green: build, vet, `gofmt` and all 35 test packages pass, at 59.0 % statement coverage. The web side is **not**: `npm ci` fails with ERESOLVE and `npm run lint` reports 20 errors, so the `web` CI job is red. Wave 0 of the plan fixes that in about a day; what else keeps the number down is test depth on the security paths and everything that needs a real systemd/ZFS/Samba/Docker host. The findings, the scorecard and the improvement plan are in [Audit 2026-12-12](#audit-2026-12-12-state-scorecard-and-improvement-plan) below.
+> **State after the second pass of 2026-12-12: 75 % overall, 76 % of the planned features, ~55 % of the 1.0 release gate.** Both halves build and test green: the Go side passes build, vet, `gofmt` and all 35 test packages, and the web job now runs its own sequence end to end (`npm ci`, typecheck, lint, 86 tests in 8.5 s, build, bundle budget, generated-client diff). Wave 0 (the red gate) is closed, and four items of waves 2–4 were finished in the same pass: the Alerts page (A-M13), the terminal key bar (A-M12), lazy routes with a CI size gate (A-E01/A-14) and the test-environment fix (A-E13/A-I15). What keeps the number down now is test depth on the security paths and everything that needs a real systemd/ZFS/Samba/Docker host. The findings, the scorecard and the improvement plan are in [Audit 2026-12-12](#audit-2026-12-12-state-scorecard-and-improvement-plan) below; [A.9](#a9-second-pass-2026-12-12-evening) records what changed after they were written.
 
 ## Build rules (apply to every phase)
 
@@ -28,7 +28,7 @@ P2..P8 ─▶ P9 Hardening & Release 1.0
 
 ## Audit 2026-12-12: state, scorecard and improvement plan
 
-Scope: code, architecture, UI and UX, measured on `main` at `887a766`. This section replaces the audit of 2026-12-11. The item IDs are unchanged (`A-M…` missing, `A-I…` incomplete, `A-E…` inefficient, `A-01…` plan), so a reference from another document still resolves. The new findings are `A-M16`, `A-I14` and `A-E13`, and the plan adds wave 0 for them.
+Scope: code, architecture, UI and UX, measured on `main` at `887a766`. This section replaces the audit of 2026-12-11. It describes that tree: the fixes made later the same day are listed apart in [A.9](#a9-second-pass-2026-12-12-evening), and the items they close are struck through in place. The item IDs are unchanged (`A-M…` missing, `A-I…` incomplete, `A-E…` inefficient, `A-01…` plan), so a reference from another document still resolves. The new findings are `A-M16`, `A-I14` and `A-E13`, and the plan adds wave 0 for them.
 
 ### A.1 What was run (evidence)
 
@@ -70,15 +70,15 @@ Percentages are the share of the intended 1.0 scope that is **implemented, teste
 | Add-ons | 68 % | Catalogue, store, lifecycle, logs, import; no reverse proxy, config form, port allocation, live logs, signed catalogue |
 | Repo-Papers | 85 % | Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry |
 | Dashboard | 85 % | Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector |
-| Frontend platform | 60 % | TS strict, zero `any`, fresh generated types; `npm ci` and `lint` repaired on 2026-12-12 (A-M16, A-I14 closed); no component library, one 176.5 kB gz chunk |
-| UX, accessibility, i18n | 58 % | Skip link, ARIA labels, palette, drawer; no skeletons, icon-only row actions, no axe run, no visual regression, no `g d`/`?` shortcuts, no alerts page |
-| Tests & QA | 55 % | 59.0 % Go coverage against a 70 % target; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %, `journal` 0 %; browser e2e cannot start in CI |
+| Frontend platform | 70 % | TS strict, zero `any`, fresh generated types; `npm ci`, lint, lazy routes and the 150 kB gz budget gate all landed on 2026-12-12 (A-M16, A-I14, A-E01 closed); initial chunk 143.7 kB gz; no component library |
+| UX, accessibility, i18n | 62 % | Skip link, ARIA labels, palette, drawer, alerts page, terminal key bar; no skeletons, icon-only row actions, no axe run, no visual regression, no `g d`/`?` shortcuts |
+| Tests & QA | 57 % | 59 % Go coverage against a 70 % target; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %, `journal` 100 %; the web suite takes 8.5 s instead of 31 s; browser e2e still cannot start in CI |
 | Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab |
-| Documentation | 86 % | Specs, ADRs, tutorial; the statements in A.7 are false |
+| Documentation | 90 % | Specs, ADRs, tutorial (linked from both READMEs, with a reading-path table); the statements in A.7 are corrected |
 
-**Overall 72 %.** Feature work alone: 74 % (the ZIP worker closed the last application-level security gap of the File Explorer). 1.0 gate (tests + release + security acceptance): **~55 %**, because it depends almost entirely on the VM lab (TD-007).
+**Overall 75 %.** Feature work alone: 76 % (the ZIP worker closed the last application-level security gap of the File Explorer). 1.0 gate (tests + release + security acceptance): **~55 %**, because it depends almost entirely on the VM lab (TD-007).
 
-Read it as: *the product is broadly complete and the Go side is sound; the front-end gate was red and the proof is still missing.* The gate is repaired (wave 0 closed on 2026-12-12); A.3/A.6 remain the path to 1.0.
+Read it as: *the product is broadly complete and both halves are green on this machine; the proof on real hardware is still missing.* Wave 0 is closed (2026-12-12); A.1/A.2 (VM lab, coverage gate) remain the path to 1.0.
 
 ### A.3 Missing (nothing exists)
 
@@ -95,8 +95,8 @@ Read it as: *the product is broadly complete and the Go side is sound; the front
 | A-M09 | `/ws/events` event stream | Every module polls instead (A-E03) | `docs/API.md` §3: “not implemented” |
 | A-M10 | Contract tests (response validation against `openapi.yaml`) | The contract is complete but nothing enforces it at runtime | `docs/TESTING.md` §1 (marked planned) |
 | A-M11 | Accessibility and visual-regression automation | `eslint-plugin-jsx-a11y` is configured, but no axe run and no screenshot comparison has ever executed | `docs/TESTING.md` §1, TD-011, no `axe` in `web/package.json` |
-| A-M12 | Mobile terminal key bar (Esc, Tab, Ctrl, arrows) | Promised by [UI-DESIGN §1](UI-DESIGN.md) and needed on a phone | no match for `extraKeys`/`keybar` in `web/src/terminal` |
-| A-M13 | Alerts page and navigation entry | `web/src/alerts/AlertsPanel.tsx` is a dashboard card only; there is no history page, filter or per-rule view, and `web/src/shell/nav.ts` has no entry | `web/src/shell/nav.ts` |
+| ~~A-M12~~ | ~~Mobile terminal key bar (Esc, Tab, Control, arrows)~~ **Closed 2026-12-12:** `TerminalPage.tsx` renders a key bar under the tabs below 900 px (Esc, Tab, ^C, ^D, ^Z, four arrows, 36 px targets) that writes to the live session through `TerminalView`'s `sendRef` | — | — |
+| ~~A-M13~~ | ~~Alerts page and navigation entry~~ **Closed 2026-12-12:** `web/src/alerts/AlertsPage.tsx` (`/alerts`, sidebar entry under Dashboard) with the history, filters by state/severity/rule, resolution time, acknowledger, and the admin actions; `AlertsPanel` stays as the dashboard card | — | — |
 | A-M14 | Screenshots, demo video, independent security review | Part of the 1.0 gate | `docs/RELEASE.md` |
 | A-M15 | HIBP breach check (setting accepted, lookup absent) and `auth.mode: pam` | Both are accepted/stored settings that do nothing; `breachCheck` only logs a warning | `docs/AUTHENTICATION.md`, TD-037 |
 | ~~A-M16~~ | ~~A `web` CI job that can install its own dependencies~~ **Closed 2026-12-12:** `@vitejs/plugin-react` `^5.2.0` (peer `vite ^8`) and `@eslint/js` `^9.39.5` (peer `eslint ^9`) replace the two versions that made `npm ci` exit 1; the lockfile is regenerated with plain `npm install` | — | — |
@@ -107,7 +107,7 @@ Read it as: *the product is broadly complete and the Go side is sound; the front
 |---|---|---|---|
 | A-I01 | Test depth on the security spine | `internal/auth` **43.9 %**, `internal/api` **56.6 %**, `internal/privd` 53.1 % | ≥ 80 % auth, ≥ 70 % privd, ≥ 65 % api (`docs/TESTING.md` §5) |
 | A-I02 | Metrics collectors | `internal/metrics` **13.8 %**: `cpu.go`, `mem.go`, `net.go`, `disk.go`, `gpu.go`, `rapl.go`, `collector.go` have parser code and no golden fixtures, although the test policy requires them | every parser with ≥ 2 captured fixtures, fuzz on the parsers |
-| A-I03 | Other thin packages | `internal/journal` **0 %** (its one file has no test file at all), `internal/priv` 22.2 %, `internal/identity` 34 %, `internal/backup` 56.3 %, `internal/shares` 57 % | ≥ 70 % each, or an explicit exception in TESTING |
+| A-I03 | Other thin packages | `internal/journal` **100 %** since 2026-12-12 (`journal_test.go`: closed unit list, line bounds, demo tail, helper call and its error path); still thin: `internal/priv` 22.2 %, `internal/identity` 34 %, `internal/backup` 56.3 %, `internal/shares` 57 % | ≥ 70 % each, or an explicit exception in TESTING |
 | A-I04 | Coverage is reported, never enforced | the CI `go` job prints `go tool cover -func \| tail -1` and continues on any number, while the real figure is 59.0 % | fail the job under the agreed threshold, upload the profile |
 | ~~A-I05~~ | ~~Generated client freshness~~ **Closed:** the `web` job runs `npm run gen` + `git diff --exit-code src/lib/api.gen.ts` (it will work again once A-M16 is fixed) | — | — |
 | A-I06 | Browser e2e | `web/e2e/smoke.spec.ts` is 94 lines, type-checked, never executed (no Chromium libs in CI, no job) | a CI job with `--with-deps chromium`, or a nightly VM-lab job |
@@ -119,7 +119,7 @@ Read it as: *the product is broadly complete and the Go side is sound; the front
 | A-I12 | Packaging proof | `make deb` was run once; no install, upgrade, rollback, `systemd-analyze verify/security`, AppArmor denials or `postrm` test has run (TD-044) | one clean-install and one upgrade transcript per distro |
 | A-I13 | Soak/load | `scripts/soak.sh` exists, never executed for an hour | TD-031: 24 h run, 3 dashboards + 2 terminals + upload loop |
 | ~~A-I14~~ | ~~A green lint gate on `main`~~ **Closed 2026-12-12:** the 20 findings of `eslint-plugin-react-hooks` 7.1.1 are fixed in the code, with no `eslint-disable` and no rule downgraded. The 3 `react-hooks/refs` sites now write the ref in an effect; the 17 `react-hooks/set-state-in-effect` sites use derived state (default from query data, a draft keyed by subject or folder, or a remount via `key`) | — | — |
-| A-I15 | Test-suite speed | vitest spends **48 % of its 47 s** creating the jsdom environment 26 times; its own hint is `pool: 'vmThreads'` or `isolate: false` | one environment per worker, suite under 20 s |
+| ~~A-I15~~ | ~~Test-suite speed~~ **Closed 2026-12-12:** `pool: "vmThreads"` in `web/vite.config.ts`; the suite went from **31 s to 8.5 s** wall time (environment 50 % → 9 %) with the same 84 tests, and 86 today. `isolate: false` was tried and rejected: it leaks module state between files | — | — |
 
 ### A.5 Inefficient
 
@@ -179,8 +179,9 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Test: clean install → upgrade from the previous tag → rollback with the `preinst` database copy → `postrm` removes the drop-in and the Samba include.
 - Acceptance: one transcript per distro, `apt install yubeos=<previous>` restores a working binary and schema, `doctor` is clean on a fresh install.
 
-**A-05 · Stale documentation (A.7)** · effort S
+**A-05 · Stale documentation (A.7)** · effort S · **done 2026-12-12**, except two rows
 - Correct every statement listed in A.7 in one PR; add that list to the DOC-CHECK step of the release checklist.
+- **Shipped:** README (gaps), `DATA-MODEL` (`snapshot_policies`), the tutorial tour (pools, datasets, sources, terminal keys, new Alerts section), `API` (`PATCH /repopapers/sources`), UI-DESIGN §1/§3 (shortcuts and the component inventory are marked as not built), `TESTING` §1 (axe/k6/Lighthouse marked planned, fsworker note), `modules/health.md` (the new page), and both READMEs now link the tutorial. **Also fixed:** the two broken screenshot links in `modules/files.md` and the tour (`images/…` → `../images/…`), the three `DEPLOYMENT.md#3-manual-install` anchors, and the table-cell counts (a script over API, ARCHITECTURE, TECH-DEBT, ROADMAP, TESTING, SECURITY, storage and files finds no row whose cell count differs from its header). **Still open:** only the UI-DESIGN §6 performance promises, which cannot be corrected before the checks run.
 - Acceptance: no statement in A.7 remains, and a reviewer can follow README → ARCHITECTURE → module spec without meeting a contradiction. A link check does not catch a false sentence, so this stays a manual step.
 
 #### Wave 2 — product gaps (v1.1; ~8–10 weeks)
@@ -198,16 +199,18 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Snapshots (create/revert/delete), autostart flag, VNC proxy bound to the session (no 127.0.0.1-only socket), extra disks, optional cloud-init.
 - Acceptance: snapshot → change → revert; autostart survives a host reboot; the console opens from a remote browser without a local tunnel.
 
-**A-09 · Alerts surface (A-M13)** · effort S–M
+**A-09 · Alerts surface (A-M13)** · effort S–M · **done 2026-12-12**, except the per-rule settings
 - `/alerts` page (filters: rule, severity, state, subject; history with resolution time), nav entry under core, per-rule enable/threshold/silence in Settings, retention bound. Reuse `AlertsPanel` for the dashboard card.
+- **Shipped:** the page, the filters by state/severity/rule, the duration of a resolved alert and the acknowledger, the sidebar entry; the retention bound (500 resolved rows) was already in the store. **Not shipped:** per-rule thresholds and per-rule silence in Settings — today the thresholds are constants and silence is per alert.
 - Acceptance: an alert raised in the demo is findable from the nav, acknowledged and later shown as resolved with its duration.
 
 **A-10 · File Explorer polish (A-E10)** · effort M
 - Drag-and-drop upload with a queue, sortable columns, virtualised listing above ~500 rows, keyboard multi-select, labelled row actions.
 - Acceptance: drop 200 files → one queue with per-file status; sort by size/date; axe clean on the page.
 
-**A-11 · Terminal (A-M12, A-I09)** · effort M · needs the lab
+**A-11 · Terminal (A-M12, A-I09)** · effort M · needs the lab · **key bar done 2026-12-12**
 - `systemd-run --pty` spawner when available (S-3) with the fallback kept; mobile key bar; tab titles stored per user so a reload restores them.
+- **Shipped:** the key bar (Esc, Tab, ^C, ^D, ^Z, arrows) under 900 px. **Open:** the spawner and the persisted tab titles.
 - Acceptance: `sudo` and `$HOME` writes work from the packaged install; a phone can press Esc/Tab/Ctrl/arrows; reload restores tabs and names.
 
 **A-12 · TLS and auth settings that do nothing (A-M03, A-M15)** · effort M
@@ -221,9 +224,10 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Migrate in three PRs: (1) Files + Add-ons, (2) Disks + Sharing + VMs, (3) Auth + Settings. Delete the per-module copies in the same PR.
 - Acceptance: no page defines its own table/dialog/pill; the 10 CSS modules shrink to tokens + layout; visual review of all pages.
 
-**A-14 · Code splitting and budgets (A-E01)** · effort S–M
+**A-14 · Code splitting and budgets (A-E01)** · effort S–M · **done 2026-12-12**
 - Lazy-route every page except the dashboard and the shell; warm the chunk on link hover.
 - Acceptance: initial JS ≤ 150 kB gz (it is 176.5 kB today); each page chunk ≤ 150 kB gz; a CI size check (parse the `vite build` output) fails over budget.
+- **Shipped:** every page except the dashboard is lazy (13 routes), the QR encoder loads on demand, and `npm run size` (`scripts/check-bundle.mjs`) runs in the `web` job with a 150 kB gz initial budget and 400 kB per chunk. **Measured:** initial 176.87 → **143.65 kB gz**, CSS 7.78 → 6.65 kB gz; the largest page chunk is Files at 6.92 kB gz, xterm is its own 68.20 kB gz chunk. **Not shipped:** warming a chunk on link hover.
 
 **A-15 · i18n (A-I07, A-E08)** · effort M
 - Move to i18next with one namespace per module, ICU plurals, `Intl` for numbers/dates/units; lazy-load the inactive language; remove the hardcoded English in `Placeholder.tsx`; add a key-parity + missing-key CI check (the existing `i18n.test.ts` compares `en`/`it`, keep it as the gate).
@@ -237,9 +241,10 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Fix the axe findings, focus trap and restore in dialogs and the drawer, table headers and captions, contrast in the three presets, 32 px minimum hit areas, `prefers-reduced-motion`.
 - Acceptance: axe clean (serious/critical) on every page × 2 themes; keyboard-only pass of files, disks, add-ons and settings.
 
-**A-24 · Test speed (A-E13, A-I15)** · effort XS
+**A-24 · Test speed (A-E13, A-I15)** · effort XS · **done 2026-12-12**
 - Set `pool: 'vmThreads'` (or `isolate: false`) in `web/vitest.config.ts` and create `userEvent` once in `web/src/test/setup.ts`.
 - Acceptance: `npm test` still 84/84 in under 20 s on the same machine.
+- **Shipped:** `pool: "vmThreads"`; **31 s → 8.5 s** wall time, 84/84 (86/86 with the two new alert tests). `isolate: false` was measured too (49 s and many failures: module state leaks between files) and rejected. One test changed as a consequence: `window.location` cannot be stubbed in a VM context, so the app's hard navigation is now `lib/navigate.ts` and the test mocks that.
 
 #### Wave 4 — architecture and hygiene (continuous)
 
@@ -259,9 +264,9 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Middleware in `internal/api` that validates JSON responses against the embedded OpenAPI schemas in tests; run it over the handler test suite.
 - Acceptance: a handler that drops a required field fails the suite, not the client.
 
-### A.7 Documentation that is now false
+### A.7 Documentation that was false at the audit
 
-Corrections belong to A-05; they are listed here so the next doc PR is mechanical. Seven rows of the 2026-12-11 list are still open, and four were added by this audit.
+These were the findings of the audit; the corrections were made on 2026-12-12 (A-05, see [A.9](#a9-second-pass-2026-12-12-evening) for what each row became). One row stays open: the UI-DESIGN §6 / TESTING performance promises, which cannot be closed before the checks themselves run.
 
 | File | Statement | Reality |
 |---|---|---|
@@ -281,6 +286,26 @@ Corrections belong to A-05; they are listed here so the next doc PR is mechanica
 ### A.8 Re-audit triggers
 
 Run this audit again when: wave 0 is merged (expect every gate green), the VM lab is green (expect ≥ 85 % on the gate), a new module is added, the front-end platform changes (A-13/A-14), or before the 1.0 tag. Keep the scorecard method: build + vet + lint + tests + coverage + bundle + contract diff + one browser pass, and run it on a clean `node_modules` so an install break cannot hide.
+
+### A.9 Second pass, 2026-12-12 (evening)
+
+Work done after the audit above, on the same tree. Every line was verified with the command in it; nothing needs the VM lab.
+
+| Item | What changed | Evidence |
+|---|---|---|
+| A-M16, A-22 | `@vitejs/plugin-react` `^5.2.0`, `@eslint/js` `^9.39.5`, lockfile regenerated without `--legacy-peer-deps` | `npm ci --ignore-scripts` exit 0 from a clean `node_modules` |
+| A-I14, A-23 | The 20 findings of `eslint-plugin-react-hooks` 7.1.1 fixed in the code (3 `refs`, 17 `set-state-in-effect`); no rule downgraded, no new `eslint-disable` | `npm run lint` exit 0 |
+| A-M13, A-09 | New `/alerts` page and sidebar entry: history, state/severity/rule filters, resolution duration, acknowledger, admin actions. New strings in `en` and `it`, 2 new tests | `npm run test` 86/86; `AlertsPage.test.tsx` |
+| A-M12, A-11 (part) | Terminal key bar below the tab strip on screens under 900 px; `TerminalView` exposes `sendRef` | `TerminalPage.tsx`, `TerminalPage.module.css` |
+| A-E01, A-14 | Every page except the dashboard is now a lazy route; the QR encoder loads on demand; **initial JS 176.87 → 143.65 kB gz**, initial CSS 7.78 → 6.65 kB gz; `npm run size` (`scripts/check-bundle.mjs`, 150 kB gz initial budget) added to the `web` CI job | `npm run build && npm run size` |
+| A-E13, A-I15 | `pool: "vmThreads"`; **31 s → 8.5 s** for the suite; one test had to stop stubbing `window.location` (impossible in a VM context) and the app's single hard navigation moved to `lib/navigate.ts` | `npm test` |
+| A-I03 (part) | `internal/journal` 0 % → **100 %**: unit allow-list, line bounds, demo tail, helper call and helper error | `go test -cover ./internal/journal` |
+| A-E12 | `nav.ts` no longer carries phase numbers (they were stale), and `Placeholder` is translated instead of printing English | `web/src/shell/nav.ts`, `web/src/pages/Placeholder.tsx` |
+| A-05 | Every false statement of A.7 corrected in README, DATA-MODEL, API, UI-DESIGN, TESTING, DEVELOPMENT (`make deb` was described as planned), the tutorial tour, `docs/modules/health.md` and the tutorial index; the tutorial is now linked from both READMEs and has a “where to read next” table; three broken image/anchor links and the table-cell counts fixed | `grep` for the old sentences; a relative-link and cell-count script over the Markdown |
+
+Still open after this pass, in the order the plan gives: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-03 (Playwright and axe in CI), A-04 (release path), A-06…A-08 (add-on proxy, storage completion, VMs), A-13 (component library), A-15…A-17 (i18n, loading states, accessibility), A-18…A-21 (architecture, status source, events, contracts).
+
+**Re-measured scorecard after the pass:** Frontend platform 60 → 70 % (routes are split and guarded by a budget, tests are fast; still no component library), UX and accessibility 58 → 62 % (Alerts page, key bar on phones; no skeletons, no axe run), Tests and QA 55 → 57 % (journal covered, suite faster; coverage gate still missing), Documentation 86 → 90 % (the false statements are gone; performance promises and pipe escaping stay). **Overall 75 %. Feature work 76 %. The 1.0 gate stays at ~55 %**: it depends on the lab and the release path.
 
 ## Phases
 
@@ -380,7 +405,7 @@ Sources + scheduler + cache → repo snapshots & ranking → papers ranking → 
 Packaging (`.deb`, apt repo, installer, upgrade/rollback tested), AppArmor, full security review ([CODE-REVIEW](engineering/CODE-REVIEW.md) pass over privileged code), pen-test checklist, load/soak tests, docs site, screenshots, demo video, issue triage, tech-debt burn-down ([TECH-DEBT](engineering/TECH-DEBT.md)), 1.0 changelog.
 **Delivered so far:** `scripts/build-deb.sh` + `make deb` (conffile config, sysusers, both units, AppArmor profile, maintainer scripts), `packaging/apparmor/usr.libexec.yubeos.yubeos-priv`, `SystemCallFilter`/capability set/`ReadWritePaths` in `yubeos-priv.service`, `scripts/soak.sh` + `make soak`, the checklist in [RELEASE](RELEASE.md). The units now match the features they host for the file roots (generated `ReadWritePaths` drop-in) and for `zpool` (writes through the helper); the terminal still runs inside the helper's sandbox, so `sudo`, `$HOME` and the network are unavailable there (P3 notes, Item 4).
 **Delivered 2026-12-06:** `.github/workflows/release.yml` (tests, `make build`, `.deb`, CycloneDX SBOM generated from `go.mod`/`package-lock.json` by `scripts/sbom.py`, `SHA256SUMS`, `install.sh`, GitHub release on a `v*` tag), `scripts/install.sh` (checksum-verified install), the Settings → System page, the audit log viewer (`GET /audit` + `/audit`, Item 12) with its unit-log tab (`GET /system/logs`, `logs.journal`), and health alerts (Item 5: `internal/health`, migration `0013`, the dashboard inbox, the webhook channel and `GET|PUT /settings/notifications`).
-**Open:** apt repository and signature/attestation (Item 13), VM-lab acceptance (S-2/S-3/S-4, TD-007/TD-022/TD-031/TD-038/TD-040/TD-041), screenshots, demo video, independent security review (an author self-review is recorded in [CODE-REVIEW §8](engineering/CODE-REVIEW.md#8-10-review-pass-2026-12-07)), and the release notes' VM-lab results. The 2026-12-12 audit ([A.2](#a2-scorecard)) puts this phase at ~55 %: wave 1 of that plan is the release gate. The build-and-package half of the [release gate](RELEASE.md) was executed on 2026-12-07: `make lint`, `make test`, `make build`, `make deb`, `dpkg-deb --info/--contents` and the hostile-input suite, all green. Since the Dependabot merges of 2026-12-11 the web half of that gate is red again (`npm ci` ERESOLVE, 20 lint errors): fix it with wave 0 before the next release run.
+**Open:** apt repository and signature/attestation (Item 13), VM-lab acceptance (S-2/S-3/S-4, TD-007/TD-022/TD-031/TD-038/TD-040/TD-041), screenshots, demo video, independent security review (an author self-review is recorded in [CODE-REVIEW §8](engineering/CODE-REVIEW.md#8-10-review-pass-2026-12-07)), and the release notes' VM-lab results. The 2026-12-12 audit ([A.2](#a2-scorecard)) puts this phase at ~55 %: wave 1 of that plan is the release gate. The build-and-package half of the [release gate](RELEASE.md) was executed on 2026-12-07: `make lint`, `make test`, `make build`, `make deb`, `dpkg-deb --info/--contents` and the hostile-input suite, all green. The web half was red from the Dependabot merges of 2026-12-11 until wave 0 closed it on 2026-12-12 (`npm ci`, lint, tests, build and the new bundle budget all pass).
 **DoD:** clean install + upgrade from every previous pre-release on Ubuntu 24.04 and Debian 13; all P1–P8 acceptance tests green in nightly VM CI; zero open critical/high security findings.
 
 ## After 1.0 (candidates, unscheduled)
@@ -419,7 +444,7 @@ Unscheduled work with a design, not a wish. Items 4 (terminal sandbox) and 9 (AC
 **Stage 2 (kernel isolation) — worker delivered 2026-12-08, wired 2026-12-09.** `cmd/yubeos-fsworker` is started by the helper with the user's real `Credential` (uid, gid, supplementary groups) over a socketpair, one per active session, idle-killed after 5 minutes, resolves every path with `os.Root` (openat2 semantics on Linux) relative to a root named per request, returns bulk data as descriptors over `SCM_RIGHTS`, and is covered by protocol/containment tests (ADR-0015). The remaining step is the switch: `internal/files` still runs the operations in `yubeosd`, so the kernel does not decide yet and SMB/NFS do not necessarily agree with the File Explorer.
 **The four sub-decisions.**
 *Visibility* — kernel-decided once stage 2 lands; until then "root → Linux group", with `$HOME` as an optional extra root. *Admin* — the administrator role sees every configured root (the owner of the machine is never locked out by a group name), while destructive actions still need the existing step-up window, time-boxed and audited; a non-admin sees a root through its own Linux groups. *Config* — objects with `groups`; the migration keeps string roots visible to all and records the `doctor` warning. *API tokens* — a token acts as its creator and never above it; enforce the scopes per route (`read` = `GET` only, `files` = the `/files/*` routes, `admin` = the admin role), which also closes the TD-021 gap.
-**Consequence for the drop-in.** Writes moved from `yubeosd` to the worker, so `ReadWritePaths=` belongs to `yubeos-priv.service` and `yubeosd` is read-only inside the roots again. Done 2026-12-09 with stage 3: `yubeosctl dropin` renders `/etc/systemd/system/yubeos-priv.service.d/10-yubeos-roots.conf`, the build's `postinst` writes it, the `postrm` removes it (and the old path from an earlier install), and `doctor` checks it ([DEPLOYMENT](DEPLOYMENT.md#3-manual-install)).
+**Consequence for the drop-in.** Writes moved from `yubeosd` to the worker, so `ReadWritePaths=` belongs to `yubeos-priv.service` and `yubeosd` is read-only inside the roots again. Done 2026-12-09 with stage 3: `yubeosctl dropin` renders `/etc/systemd/system/yubeos-priv.service.d/10-yubeos-roots.conf`, the build's `postinst` writes it, the `postrm` removes it (and the old path from an earlier install), and `doctor` checks it ([DEPLOYMENT](DEPLOYMENT.md#3-install-first-run-upgrade-rollback)).
 **Where.** `internal/files` (visibility + worker client), `internal/privd/fsworker.go`, `cmd/yubeos-fsworker`, `internal/api/files_handlers.go`, config schema for `files.roots`, [ADR-0015](adr/0015-fsworker.md) addendum, `internal/privd/shares.go` containment check unchanged.
 **Acceptance.** [files §5](modules/files.md#5-acceptance-criteria-phase-4) items 1 and 5 with two real Linux accounts (the open criterion), plus: a filter bypass must not leak a root the caller cannot see, and p95 listing on 10 k entries stays under 300 ms (S-2).
 
@@ -430,7 +455,7 @@ Unscheduled work with a design, not a wish. Items 4 (terminal sandbox) and 9 (AC
 **Why.** A reinstall or a lost boot disk currently means recreating users, shares, disk aliases, add-on manifests and preferences by hand; the only safety net is the pre-migration copy.
 **What.** A versioned, checksummed export of everything that is not user data, and a validating restore.
 **Design.** `VACUUM INTO` for `yubeos.db` (already used by migrations), then a tar.gz with `manifest.json` (schema version, app version, timestamp, sha256 per member); export streams, import writes to a staging directory, verifies checksums, refuses a newer schema or an unknown member, takes a pre-restore backup, then migrates. Credentials are **not** exported: the verifier store lives in the helper and is deliberately out of reach — the manifest says so, and `--include-credentials` does not exist. Restore is admin + step-up + a typed phrase, and restarts the daemon at the end.
-**Where.** New `internal/backup` (archive, verify, restore), `yubeosctl backup|restore`, `GET /system/export` (stream), `POST /system/restore` (upload), Settings section, en/it strings, [DEPLOYMENT](DEPLOYMENT.md#3-manual-install) runbook.
+**Where.** New `internal/backup` (archive, verify, restore), `yubeosctl backup|restore`, `GET /system/export` (stream), `POST /system/restore` (upload), Settings section, en/it strings, [DEPLOYMENT](DEPLOYMENT.md#3-install-first-run-upgrade-rollback) runbook.
 **Acceptance.** Export → wipe the state directory → import restores users, shares, aliases and preferences; a tampered archive is refused with the offending member named; a newer schema is refused; the pre-restore backup is always written before anything is replaced.
 **Delivered 2026-12-06 (CLI half):** `internal/backup` (`Export` with `VACUUM INTO` + `manifest.json` format/`appVersion`/`schemaVersion`/sha256 per member, `Restore` with an allow-list, checksum and `integrity_check` validation, schema comparison and a mandatory pre-restore copy), `yubeosctl backup [--out]` and `yubeosctl restore <archive> [--restore-config] [--force]` (refuses while `systemctl is-active yubeosd`), tests for the round trip, a tampered member, an unknown member, a newer schema and the daemon guard. The archive carries the database and the configuration, never the credential store or file data. **Export over HTTP delivered 2026-12-06:** `GET /system/export` (admin) builds the same archive in a temporary file and serves it as a download, with the button in Settings → System, so a backup no longer needs a shell. **HTTP restore delivered 2026-12-06:** `POST /system/restore` (admin, step-up, multipart `archive` + `typed=restore`) runs the same validation through `backup.Stage` and writes the archive to `<state-dir>/pending-restore.tar.gz`; the next `yubeosd` start calls `backup.ApplyPending` **before** `db.Open`, so the replacement cannot race a request, keeps the pre-restore copy and moves the applied archive aside. `409` refuses an archive written by a newer schema, `422` a bad one, and the Settings → System card asks for the restart instead of claiming the restore is live. Tests cover stage/validate/apply and the handler. **Scheduled backups delivered 2026-12-09:** `backup.scheduleHours` (default 24, `0` disables) writes the same archive into `<state-dir>/backups/yubeos-<stamp>.tar.gz`, `backup.keep` (default 7) bounds the folder, each run is a job in the activity tray, and `POST /api/v1/backups` (admin) takes one now. The `backup.stale` rule closes the loop: a newest archive older than 48 h is a warning, a week is critical. **Open:** the archives sit next to the database, so copying the folder elsewhere is still the operator's job; an end-to-end run on a real install belongs to the VM lab.
 

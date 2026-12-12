@@ -5,9 +5,10 @@ Each section has a module specification in [`docs/modules/`](../modules/). This 
 | Section | Phase | Roles | Status |
 |---|---|---|---|
 | [Dashboard](#dashboard) | 2 | user, admin | ✅ |
-| [File Explorer](#file-explorer) | 4 | user, admin | ✅ (single system account) |
-| [Disk Manager](#disk-manager) | 5–6 | admin (read: user) | ✅ read/write pools · 🟦 SMART jobs, datasets, snapshots |
-| [Terminal](#terminal) | 3 | admin (users if enabled) | ✅ (sandbox caveat) |
+| [Alerts](#alerts) | 5 | read: everyone · acknowledge/silence: admin | ✅ |
+| [File Explorer](#file-explorer) | 4 | user, admin | ✅ (one Linux account per user) |
+| [Disk Manager](#disk-manager) | 5–6 | admin (read: user) | ✅ pools, datasets, snapshots · 🟦 SMART test jobs, pool replace/import |
+| [Terminal](#terminal) | 3 | admin (users if enabled) | ✅ (sandbox caveat, on-screen keys on phones) |
 | [Add-ons](#add-ons) | 7 | browse: all · change: admin | ✅ list/lifecycle · 🟦 proxy, config form |
 | [Repo-Papers](#repo-papers) | 8 | user, admin | ✅ |
 | [Appearance](#appearance) | 1 | everyone (per account) | ✅ |
@@ -40,21 +41,41 @@ On a phone the cards stack into a single column:
 
 **Where the data comes from (real hardware):** `/proc` and `/sys` for CPU, memory, network, disks and load; one long-lived `nvidia-smi` for NVIDIA GPUs; the privileged helper for CPU package power (RAPL counters are root-only). Disk temperatures need the kernel's `drivetemp` module for SATA drives ([TD-033](../engineering/TECH-DEBT.md)). History: the last hour is kept in memory and per-minute averages for 30 days in the database; the screen charts the last five minutes for now ([TD-034](../engineering/TECH-DEBT.md)).
 
+## Alerts ✅
+
+*Spec: [health](../modules/health.md)*
+
+A background check runs every five minutes over the data the Disk Manager already has: pool state, pool and dataset
+capacity, pool data errors, SMART verdicts, disk temperature, load, memory, a stale backup and a container that keeps
+restarting. Each finding becomes one alert per `(rule, subject)`, and it appears in two places:
+
+- the **Alerts** card on the dashboard, for what is open now;
+- the **Alerts** page in the sidebar, which adds the history and three filters (state, severity, rule). The table
+  says when an alert opened, how long it lasted once resolved, and who acknowledged it.
+
+Acknowledging records that a person saw the problem; it does not close the alert. **Silence 24 h** stops the
+webhook/mail message for a day and leaves the row visible. Only a check that no longer sees the problem resolves it,
+so a flapping disk does not produce a message every five minutes. Administrators can also press **Check now**.
+
+Delivery: one JSON webhook and one SMTP channel, each with its own minimum severity, configured in Settings → System.
+
+![The Alerts page in demo mode: two open alerts, the filters and the actions](img/alerts-page.png)
+
 ## File Explorer
 
 *Spec: [files](../modules/files.md)*
 
 A breadcrumb bar and a table (Name, Date, Type, Size) with expandable folder rows, multi-select, drag-and-drop upload with a progress queue, and download (folders and multi-selections stream as a ZIP). Operations run as the **signed-in user's Linux account**, in a small file worker that `yubeos-priv` starts, so ordinary Linux permissions decide what the page can read and write; browsing is limited to the roots in `files.roots` (default `/mnt`), and a root that lists Linux `groups` is shown only to accounts in one of them (a `mode: ro` root is read-only; `yubeosctl doctor` lists the roots that are still open to everyone). In a packaged install the roots must be listed in `ReadWritePaths` of `yubeos-priv.service` for uploads to work: the package does it with `yubeosctl dropin` (re-run `sudo yubeosctl dropin --reload` after changing `files.roots`; see [files §6](../modules/files.md#6-as-built-notes-phase-4)).
 
-![The File Explorer with a shared folder, its Share dialog and the activity tray](images/files-explorer.png)
+![The File Explorer with a shared folder, its Share dialog and the activity tray](../images/files-explorer.png)
 
 ## Disk Manager
 
 *Spec: [storage](../modules/storage.md)*
 
 1. **Disks:** inventory with stable identity, editable alias and tags, SMART health, utilisation.
-2. **Pools:** pool and vdev view, plan-and-confirm creation, scrub, destroy with the pool name typed back. Replace/export are not implemented yet.
-3. **Datasets and snapshots:** the dataset list is read-only; dataset CRUD, quotas, snapshot policies and rollback are not implemented.
+2. **Pools:** pool and vdev view, plan-and-confirm creation, scrub, export and destroy with the pool name typed back. Not implemented: replacing a failed disk from the page (A-M07).
+3. **Datasets and snapshots:** dataset create/rename/set/destroy with quotas and compression, snapshot create/destroy/rollback, snapshot policies (hourly/daily/weekly with a keep count) and single-file restore from a snapshot. Not implemented: SMART self-test jobs (A-M06).
 4. **Sharing:** SMB/NFS share definitions rendered into Yubeos-owned configuration files (`testparm`/`exportfs` on apply). The package adds the `include` line to `smb.conf` itself, and each user sets an SMB password on the same page (Samba does not use the Linux login password).
 
 Safety rule: boot and in-use disks are never touched; destructive actions require a reviewed plan and step-up confirmation.
@@ -63,7 +84,9 @@ Safety rule: boot and in-use disks are never touched; destructive actions requir
 
 *Spec: [terminal](../modules/terminal.md)*
 
-Multiple tabs, each a real login-like shell for your Linux user (correct `HOME` and groups), powered by xterm.js. Sessions survive page reloads: the server keeps the PTY alive and replays recent output when you reattach. From a remote origin, opening a terminal asks for step-up confirmation. Caveat: the shell is a child of the helper's sandbox, so in a packaged install `sudo` and writes in your home do not work yet (see [terminal §6](../modules/terminal.md#6-as-built-notes-phase-3)).
+Multiple tabs, each a real login-like shell for your Linux user (correct `HOME` and groups), powered by xterm.js. Sessions survive page reloads: the server keeps the PTY alive and replays recent output when you reattach. From a remote origin, opening a terminal asks for step-up confirmation. On a screen narrower than 900 px a key bar appears under the tabs (Esc, Tab, ^C, ^D, ^Z and the four arrows) because a phone keyboard has no Escape or Control:
+
+![The terminal on a phone-sized screen, with the key bar under the tabs](img/terminal-keys.png) Caveat: the shell is a child of the helper's sandbox, so in a packaged install `sudo` and writes in your home do not work yet (see [terminal §6](../modules/terminal.md#6-as-built-notes-phase-3)).
 
 ## Add-ons
 
@@ -75,7 +98,7 @@ An add-on is a Docker Compose application plus a small `addon.yaml` manifest (va
 
 *Spec: [repo-papers](../modules/repo-papers.md)*
 
-Two views: **Repos** (the best repositories of the last 7/30/90/180 days, ranked by stars *and* growth) and **Papers** (important or widely discussed papers from reliable sources), both filterable by topic. Topics are saved queries (GitHub topics, keywords, languages, arXiv categories, minimum stars). The sources are **fixed to GitHub Search and arXiv** (`repopapers.sources` is accepted but not applied — no Hugging Face, Semantic Scholar or OpenAlex); an optional GitHub token (`repopapers.githubTokenFile`) raises rate limits.
+Two views: **Repos** (the best repositories of the last 7/30/90/180 days, ranked by stars *and* growth) and **Papers** (important or widely discussed papers from reliable sources), both filterable by topic. Topics are saved queries (GitHub topics, keywords, languages, arXiv categories, minimum stars). The sources are **GitHub Search and arXiv**; an administrator can switch each one on or off in the **Sources** panel (the switch is stored and the next refresh skips a disabled source, while its cached items stay), and it shows the last fetch and the last error per source. There is no Hugging Face, Semantic Scholar or OpenAlex source. An optional GitHub token (`repopapers.githubTokenFile`) raises rate limits.
 
 ## Appearance ✅
 

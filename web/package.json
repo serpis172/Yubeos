@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "lint": "eslint . && node ../scripts/check-raw-colors.mjs",
     "test": "vitest run",
+    "size": "node ../scripts/check-bundle.mjs",
     "test:e2e": "playwright test",
     "gen": "openapi-typescript ../api/openapi.yaml -o src/lib/api.gen.ts"
   },

@@ -21,7 +21,7 @@ Engine: **SQLite** (WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=NO
 - `passkeys` (credential id, public key, counter, label, RP id, flag) — in this database, because a public key is not a secret.
 - `addon_catalog(catalog_id, url, etag, data, fetched_at)` instead of `addon_catalogs` + `addon_catalog_entries`.
 - `rp_snapshots`, `rp_cache`, `rp_topics`, `rp_user_state(username, item_id, state)` instead of `rp_repos`, `rp_papers`, `rp_repo_snapshots` and `rp_source_state`: repository and paper payloads live in the cache JSON, and state is one enum per item, not three booleans.
-- No `snapshot_policies` table: dataset snapshots are not implemented.
+- `snapshot_policies` (dataset, frequency `hourly|daily|weekly`, `keep`) and `rp_source_state` (the per-source switch) exist since migrations `0014_snapshots.sql` and `0016_rp_source_state.sql`; they are listed as plain tables in §4 below.
 
 ```sql
 -- core

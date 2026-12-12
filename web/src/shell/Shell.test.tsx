@@ -2,8 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { App } from "../app/App";
 import { INFO, jsonRes, ME, problem, routeFetch } from "../test/fetchMock";
 import { resolveTheme } from "./Shell";
+import { hardNavigate } from "../lib/navigate";
 
-afterEach(() => { vi.unstubAllGlobals(); window.history.pushState({}, "", "/"); });
+// window.location is unforgeable, so the app's one hard navigation goes through this wrapper.
+vi.mock("../lib/navigate", () => ({ hardNavigate: vi.fn() }));
+
+afterEach(() => { vi.unstubAllGlobals(); vi.mocked(hardNavigate).mockClear(); window.history.pushState({}, "", "/"); });
 
 describe("Shell states", () => {
   it("distinguishes an unreachable server from being signed out and offers Retry", async () => {
@@ -38,11 +42,9 @@ describe("Shell states", () => {
       "GET /auth/me": jsonRes(ME), "GET /system/info": jsonRes(INFO),
       "POST /auth/logout": new Response(null, { status: 204 }),
     });
-    const assign = vi.fn();
-    vi.stubGlobal("location", { ...window.location, assign });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
-    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+    await vi.waitFor(() => expect(hardNavigate).toHaveBeenCalledWith("/"));
     const out = calls.find((c) => c.key === "POST /auth/logout");
     expect(new Headers(out?.init?.headers).get("X-Yubeos-CSRF")).toBe("csrf-token");
   });

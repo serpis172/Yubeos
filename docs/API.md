@@ -206,7 +206,8 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | POST | `/addons/catalogs/refresh` · GET/POST/DELETE `/addons/catalogs` | not implemented (catalogues come from the config) |
 | GET | `/addons/{id}` · POST `/addons` · PATCH `/addons/{id}/config` | not implemented (use `/addons/{id}/action`) |
 | GET | `/addons/{id}/logs` (SSE stream) · ANY `/addons/{id}/ui/…` | only a bounded snapshot exists (`?lines=`); no live stream; add-on UIs open on their own origin |
-| GET | `/repopapers/items/{id}/score` · PATCH `/repopapers/sources` | not implemented |
+| GET | `/repopapers/items/{id}/score` | not implemented; the score is part of the item (`GET /repopapers/items`) |
+| PATCH | `/repopapers/sources` | **implemented** (2026-12-08): switches a source on or off, stored in `rp_source_state` |
 | GET/PUT | `/appearance/preferences` · `/appearance/defaults` · `/appearance/themes*` · `/appearance/fonts*` | not implemented |
 | GET/POST | `/vms/{name}/snapshots` · `/vms/{name}/autostart` | not implemented; the VNC console listens on `127.0.0.1` and is not proxied |
 | WS | `/ws/events` | not implemented; no job/drift/add-on event stream |

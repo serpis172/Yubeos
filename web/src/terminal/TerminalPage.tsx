@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, createTerminalSession, killTerminalSession, listTerminalSessions, type TerminalSession } from "../lib/api";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
-import { useT } from "../i18n";
+import { useT, type Key } from "../i18n";
 import { RecordingsButton } from "./Recordings";
 import { TerminalView, type ConnState } from "./TerminalView";
 import styles from "./TerminalPage.module.css";
@@ -29,12 +29,29 @@ export function TerminalPage() {
 
 const cancelled = (e: unknown): boolean => e instanceof Error && e.message === "cancelled";
 
+/**
+ * The on-screen key bar (docs/UI-DESIGN.md §1, A-M12). A phone keyboard has no Escape, Tab or Control, and a full
+ * Ctrl modifier would need to hold the next keystroke: the bar sends the sequences people actually need instead.
+ */
+const KEYS: { id: string; label: Key; text: string; data: string }[] = [
+  { id: "esc", label: "terminal.keyEsc", text: "Esc", data: "\u001b" },
+  { id: "tab", label: "terminal.keyTab", text: "Tab", data: "\t" },
+  { id: "ctrl-c", label: "terminal.keyCtrlC", text: "^C", data: "\u0003" },
+  { id: "ctrl-d", label: "terminal.keyCtrlD", text: "^D", data: "\u0004" },
+  { id: "ctrl-z", label: "terminal.keyCtrlZ", text: "^Z", data: "\u001a" },
+  { id: "left", label: "terminal.keyLeft", text: "←", data: "\u001b[D" },
+  { id: "up", label: "terminal.keyUp", text: "↑", data: "\u001b[A" },
+  { id: "down", label: "terminal.keyDown", text: "↓", data: "\u001b[B" },
+  { id: "right", label: "terminal.keyRight", text: "→", data: "\u001b[C" },
+];
+
 function TerminalPageInner() {
   const t = useT();
   	const stepUp = useStepUp(); // from a remote address the server asks for a recent second factor first
 	const me = useMe();
 	const qc = useQueryClient();
   const skipBlur = useRef(false);
+  const sendRef = useRef<((data: string) => void) | null>(null);
   const sessions = useQuery({
     queryKey: ["terminal-sessions"],
     queryFn: ({ signal }) => listTerminalSessions(false, signal),
@@ -157,9 +174,18 @@ function TerminalPageInner() {
         {!sessions.isPending && items.length === 0 && !forbidden && <span className={styles.empty}>{t("terminal.empty")}</span>}
       </div>
 
+      <div className={styles.keybar} role="toolbar" aria-label={t("terminal.keys")} data-hidden={!current}>
+        {KEYS.map((k) => (
+          <button key={k.id} type="button" className={styles.key} aria-label={t(k.label)} title={t(k.label)}
+                  disabled={!current} onClick={() => sendRef.current?.(k.data)}>
+            {k.text}
+          </button>
+        ))}
+      </div>
+
       {current ? (
         <div className={styles.term}>
-          <TerminalView key={current.id} id={current.id} onState={handleState} onExit={handleExit} />
+          <TerminalView key={current.id} id={current.id} onState={handleState} onExit={handleExit} sendRef={sendRef} />
         </div>
       ) : (
         <div className={styles.term}>

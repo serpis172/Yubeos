@@ -72,6 +72,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # A-14: the initial chunk is what a visitor downloads before the first page paints (150 kB gz budget).
+      - run: npm run size
       - name: generated API client is up to date
         run: |
           npm run gen

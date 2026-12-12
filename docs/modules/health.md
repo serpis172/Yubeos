@@ -87,6 +87,9 @@ not require retyping the secret.
 - `GET /alerts`, `POST /alerts/check`, `POST /alerts/{id}/ack`, `POST /alerts/{id}/silence`,
   `GET|PUT /settings/notifications`, `GET|PUT /settings/smtp` ([API](../API.md#alerts-roadmap-item-5)).
 - Dashboard card: the live inbox for every signed-in user, with acknowledge/silence/check for an administrator.
+- `/alerts` page (2026-12-12, A-M13): the same inbox with the history ([screenshot](../tutorial/img/alerts-page.png)). Filters by state (open/acknowledged or every
+  state), severity and rule; the table shows when an alert opened, how long it lasted once resolved, and who
+  acknowledged it. Reachable from the sidebar under Dashboard.
 - Settings → System, administrator only: the webhook channel (URL, minimum severity, disable) and the mail channel
   (host, port, sender, recipients, credentials, transport, minimum severity, disable).
 - Audit events: `alerts.ack`, `alerts.silence`, `alerts.check`, `settings.notifications` (never the URL),
