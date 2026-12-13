@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { useT } from "../i18n";
+import { useFocusTrap } from "../lib/useFocusTrap";
 import styles from "./VMConsole.module.css";
 
 /**
@@ -63,9 +64,11 @@ export default function VMConsole({ vm, id, onClose }: { vm: string; id: string;
     };
   }, [id, onClose, t]);
 
+  const trap = useFocusTrap<HTMLDivElement>(true);
+
   return (
     <div className={styles.overlay}>
-      <div className={styles.panel} role="dialog" aria-modal="true" aria-label={t("vms.consoleTitle", { name: vm })}>
+      <div ref={trap} tabIndex={-1} className={styles.panel} role="dialog" aria-modal="true" aria-label={t("vms.consoleTitle", { name: vm })}>
         <header className={styles.header}>
           <strong>{t("vms.consoleTitle", { name: vm })}</strong>
           <span className={styles.status}>{status}</span>

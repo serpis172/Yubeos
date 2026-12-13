@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, fileDownloadUrl, getFileContent, saveFileContent } from "../lib/api";
+import { useFocusTrap } from "../lib/useFocusTrap";
 import { renderMarkdown } from "./markdown";
 import styles from "./FileViewer.module.css";
 
@@ -163,9 +164,11 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
       ? <CsvPreview text={text} sep={name.toLowerCase().endsWith(".tsv") ? "\t" : ","} />
       : null;
 
+  const trap = useFocusTrap<HTMLDivElement>(true);
+
   return (
     <div className={styles.backdrop} role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={styles.panel} role="dialog" aria-modal="true" aria-label={name}>
+      <div ref={trap} tabIndex={-1} className={styles.panel} role="dialog" aria-modal="true" aria-label={name}>
         <div className={styles.head}>
           <div className={styles.title}>
             <strong>{name}</strong>

@@ -6,6 +6,7 @@ import { getLang, useT, type Key } from "../i18n";
 import { Icon } from "../shell/Icon";
 import { ApiError, addonAction, getAddonCatalog, getAddonLogs, getAddonStore, importAddon, removeAddon, type AddonStoreApp } from "../lib/api";
 import { Skeleton } from "../components/Skeleton";
+import { useFocusTrap } from "../lib/useFocusTrap";
 import { LoadError } from "../components/LoadError";
 import styles from "./Page.module.css";
 
@@ -42,6 +43,10 @@ function AddonsPageInner() {
   const [selected, setSelected] = useState<AddonStoreApp | null>(null);
   const [logsFor, setLogsFor] = useState<{ id: string; name: string } | null>(null);
   const [compose, setCompose] = useState({ open: false, name: "", id: "", body: "", accept: false, error: "", busy: false });
+  // Each dialog keeps Tab inside itself (A-17); Escape is the listener below, so it closes them all.
+  const storeTrap = useFocusTrap<HTMLDivElement>(!!selected);
+  const logsTrap = useFocusTrap<HTMLDivElement>(!!logsFor);
+  const composeTrap = useFocusTrap<HTMLDivElement>(compose.open);
   const logs = useQuery({
     queryKey: ["addon-logs", logsFor?.id ?? ""],
     queryFn: ({ signal }) => getAddonLogs(logsFor?.id ?? "", 200, signal),
@@ -174,7 +179,7 @@ function AddonsPageInner() {
 			  {t("addons.rollback")}
 			</button>
 			<button className={styles.secondary} onClick={() => setLogsFor({ id: a.id, name: a.name })}>{t("addons.logs")}</button>
-            <label className={styles.muted}>
+            <label className={`${styles.muted} ${styles.pillToggle}`}>
               <input type="checkbox" checked={!!deleteData[a.id]} onChange={(e) => setDeleteData((d) => ({ ...d, [a.id]: e.target.checked }))} />
               {t("addons.deleteData")}
             </label>
@@ -274,7 +279,7 @@ function AddonsPageInner() {
 
       {selected && (
         <div className={styles.modalBackdrop} role="presentation">
-          <div className={styles.modal} role="dialog" aria-modal="true" aria-label={selected.name}>
+          <div ref={storeTrap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={selected.name}>
             <div className={styles.storeHead}>
               {selected.icon ? <img className={styles.storeIcon} src={selected.icon} alt="" width={48} height={48} /> : <Icon name="puzzle" />}
               <div className={styles.storeTitle}>
@@ -363,7 +368,7 @@ function AddonsPageInner() {
 
       {compose.open && (
         <div className={styles.modalBackdrop} role="presentation">
-          <div className={styles.modal} role="dialog" aria-modal="true" aria-label={t("addons.importTitle")}>
+          <div ref={composeTrap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={t("addons.importTitle")}>
             <div className={styles.storeTitle}>
               <strong>{t("addons.importTitle")}</strong>
               <span className={styles.muted}>{t("addons.importHint")}</span>
@@ -406,7 +411,7 @@ function AddonsPageInner() {
 
       {logsFor && (
         <div className={styles.modalBackdrop} role="presentation">
-          <div className={styles.modal} role="dialog" aria-modal="true" aria-label={t("addons.logsTitle", { name: logsFor.name })}>
+          <div ref={logsTrap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={t("addons.logsTitle", { name: logsFor.name })}>
             <div className={styles.storeHead}>
               <div className={styles.storeTitle}>
                 <strong>{t("addons.logsTitle", { name: logsFor.name })}</strong>

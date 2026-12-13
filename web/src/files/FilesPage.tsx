@@ -227,7 +227,7 @@ export function FilesPage() {
             <tbody>
               {visible.map((e) => (
                 <tr key={e.path} className={open?.path === e.path ? styles.rowActive : ""}>
-                  <td><input type="checkbox" checked={selected.includes(e.path)} onChange={() => toggle(e.path)} aria-label={e.name} /></td>
+                  <td><label className={styles.checkHit}><input type="checkbox" checked={selected.includes(e.path)} onChange={() => toggle(e.path)} aria-label={e.name} /></label></td>
                   <td>
                     <span className={styles.entryName}>
                       <span aria-hidden="true">{fileGlyph(e.name, e.dir, e.link)}</span>

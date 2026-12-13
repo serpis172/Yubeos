@@ -73,12 +73,12 @@ Percentages are the share of the intended 1.0 scope that is **implemented, teste
 | Repo-Papers | 85 % | Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry |
 | Dashboard | 85 % | Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector |
 | Frontend platform | 72 % | TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 143.7 kB gz; `Skeleton`, `Toast` and `LoadError` exist, no other shared component |
-| UX, accessibility, i18n | 72 % | axe-core clean on 14 pages × 2 themes (serious and critical) in the `web-e2e` job; skip link, ARIA labels, palette, drawer, alerts page, terminal key bar, skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions |
-| Tests & QA | 64 % | 59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 9 s; Playwright (10 cases) and axe now run in the `web-e2e` job |
+| UX, accessibility, i18n | 78 % | axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages and a focus trap in every dialog, all in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions |
+| Tests & QA | 66 % | 59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 10 s; Playwright runs 18 cases (smoke, axe, keyboard) in the `web-e2e` job |
 | Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab |
 | Documentation | 91 % | Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; the UI-DESIGN performance promises are still unmeasured |
 
-**Overall 77 %.** Feature work alone: 76 %. 1.0 gate (tests + release + security acceptance): **58 %**, because it depends almost entirely on the VM lab (TD-007).
+**Overall 78 %.** Feature work alone: 76 %. 1.0 gate (tests + release + security acceptance): **60 %**, because it depends almost entirely on the VM lab (TD-007).
 <!-- status:end -->
 
 Read it as: *the product is broadly complete and both halves are green on this machine; the proof on real hardware is still missing.* Wave 0 is closed (2026-12-12); A.1/A.2 (VM lab, coverage gate) remain the path to 1.0.
@@ -242,10 +242,11 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - **Shipped:** `web/src/components/Skeleton.tsx` (`Skeleton` bars with `lines` and `tall`, `SkeletonTable` with `rows`/`cols`, a screen-reader label, reserved height, no animation under `prefers-reduced-motion`) and its use on Access, Files, Disks, Sharing, VMs, Add-ons, Repo-Papers, System, Audit, Alerts, Security, the Repo-Papers library, the auth gate and the route fallback. **Also shipped (second half of the item):** `web/src/components/LoadError.tsx` (the error line plus a “Try again” that re-runs the same query) on 12 pages and 15 error lines, and `web/src/components/Toast.tsx` (`ToastProvider` with a polite live region, at most four messages, 6 s for a success and 10 s for a failure) mounted in `App`; `JobsTray` announces a job that moved from queued or running to done, failed or cancelled, and the first list only records state so opening a page does not replay history.
 - Acceptance: throttled network shows structure, not a blank page; no page prints a bare “Loading…”.
 
-**A-17 · Accessibility (A-M11)** · effort M · **automated half done 2026-12-13**
+**A-17 · Accessibility (A-M11)** · effort M · **done 2026-12-13**
 - Fix the axe findings, focus trap and restore in dialogs and the drawer, table headers and captions, contrast in the three presets, 32 px minimum hit areas, `prefers-reduced-motion`.
-- **Shipped:** `web/e2e/a11y.spec.ts` (axe-core 4.14, 14 pages × dark and light, serious and critical only) and the fixes it found — the light preset foreground tokens (`accent` `#0078b0` → `#006ba0`, `success` `#1a7f37` → `#176f30`, `warning` `#9a6700` → `#8a5c00`, plus `tokens.css`), the dark preset button label (`accentContrast` white → `#0b1116`, 3.35:1 → 5.66:1), the palette button label (`Search pages ⌘K`), the Repo-Papers tab strip (the actions moved out of the `tablist`) and the terminal tab strip (a `group` of toggle buttons, because each tab carries its own close button and a `tablist` may hold tabs only). **Open:** the keyboard-only pass, the focus trap in dialogs, 32 px hit areas.
-- Acceptance: axe clean (serious/critical) on every page × 2 themes ✅ 2026-12-13; keyboard-only pass of files, disks, add-ons and settings open.
+- **Shipped, automated half:** `web/e2e/a11y.spec.ts` (axe-core 4.14, 14 pages × dark and light, serious and critical only) and the fixes it found — the light preset foreground tokens (`accent` `#0078b0` → `#006ba0`, `success` `#1a7f37` → `#176f30`, `warning` `#9a6700` → `#8a5c00`, plus `tokens.css`), the dark preset button label (`accentContrast` white → `#0b1116`, 3.35:1 → 5.66:1), the palette button label (`Search pages ⌘K`), the Repo-Papers tab strip (the actions moved out of the `tablist`) and the terminal tab strip (a `group` of toggle buttons, because each tab carries its own close button and a `tablist` may hold tabs only).
+- **Shipped, manual half:** `web/e2e/keyboard.spec.ts` walks six pages with Tab and fails when a visible, enabled control is never reached; `web/src/lib/useFocusTrap.ts` (unit-tested in `useFocusTrap.test.tsx`) keeps Tab and Shift+Tab inside the seven dialogs, focuses the first control and gives the focus back on close; every control touched by the pass is at least 32 px (row actions 26 → 32, crumbs 26, chips 28, terminal and toast close buttons 24, top-bar selects and buttons 24–31, checkboxes are an 18 px box inside a 32 px label).
+- Acceptance: axe clean (serious/critical) on every page × 2 themes ✅; keyboard-only pass of files, disks, add-ons and settings ✅ (6 pages, 8 tests).
 
 **A-24 · Test speed (A-E13, A-I15)** · effort XS · **done 2026-12-12**
 - Set `pool: 'vmThreads'` (or `isolate: false`) in `web/vitest.config.ts` and create `userEvent` once in `web/src/test/setup.ts`.
@@ -345,7 +346,19 @@ The two halves A-16 still listed as open, plus the accessibility and browser gat
 
 **Scorecard after this pass:** UX and accessibility 66 → 72 % (axe clean on 28 scans, toast and retry everywhere; the keyboard pass is still missing), Tests and QA 60 → 64 % (the browser suite and the scan run in CI), Frontend platform 70 → 72 % (three shared components). **Overall 77 %. Feature work 76 %. The 1.0 gate 58 %**, because the lab and the release path are still untouched. The table in [A.2](#a2-scorecard) is generated from `docs/status.yaml`.
 
-Still open: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-04 (release path), A-06…A-08, A-13 (component library), A-15 (i18next), A-20 (`/ws/events`), and the manual half of A-17 (keyboard-only pass, dialog focus trap, 32 px hit areas).
+Still open: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-04 (release path), A-06…A-08, A-13 (component library), A-15 (i18next), A-20 (`/ws/events`).
+
+### A.12 Fifth pass, 2026-12-13 (night)
+
+The manual half of A-17, made repeatable so it cannot regress.
+
+| Item | What changed | Evidence |
+|---|---|---|
+| keyboard pass | `web/e2e/keyboard.spec.ts`: six pages (`/files`, `/disks`, `/addons`, `/settings/access`, `/settings/security`, `/settings/system`) walked with Tab; the first stop must be the skip link, every visible and enabled control must be reached, and disabled controls are skipped on purpose | `npx playwright test keyboard` — 8/8 |
+| focus trap | `web/src/lib/useFocusTrap.ts`: Tab and Shift+Tab wrap inside the dialog, a focus that starts outside is pulled back, the first control takes the focus on open and the opener gets it back on close. Applied to the File Viewer, Share folder, Recordings, Add-ons (store detail, compose import, logs), step-up, VM console and command palette. Escape stays with each dialog, not with the hook | `useFocusTrap.test.tsx` (2 cases); the Files dialog case in the keyboard spec |
+| hit areas | 32 px minimum on the controls the pass found under it: row actions 26 → 32, crumbs 26, chips 28, terminal and toast close 24, Jobs tray trigger 24 and close, top-bar selects 31 and the palette and sign-out buttons 25–26, file and folder names 20, checkboxes 13 | a one-off Playwright measurement: 0 controls under 32 px on the seven pages |
+
+**Scorecard after this pass:** UX and accessibility 72 → 78 % (axe clean, keyboard pass and focus trap in CI, every target ≥ 32 px), Tests and QA 64 → 66 % (8 more browser cases). **Overall 78 %. Feature work 76 %. The 1.0 gate 60 %** — still the lab and the release path. The table in [A.2](#a2-scorecard) is generated from `docs/status.yaml`.
 
 ## Phases
 

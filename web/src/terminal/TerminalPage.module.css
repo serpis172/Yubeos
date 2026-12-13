@@ -25,7 +25,7 @@
 .tabButton { background: transparent; border: 0; color: var(--y-text-muted); font: inherit; font-size: 13px; padding: 6px 8px 6px 10px; cursor: pointer; }
 .tab[data-active="true"] .tabButton { color: var(--y-text); font-weight: 600; }
 .exited { color: var(--y-text-muted); font-size: 11px; }
-.close { background: transparent; border: 0; color: var(--y-text-muted); font-size: 16px; line-height: 1; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; }
+.close { background: transparent; border: 0; color: var(--y-text-muted); font-size: 16px; line-height: 1; width: 32px; height: 32px; border-radius: 6px; cursor: pointer; }
 .close:hover { background: var(--y-surface-2); color: var(--y-text); }
 .rename { background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-accent); border-radius: calc(var(--y-radius) - 2px); font: inherit; font-size: 13px; padding: 4px 6px; margin: 2px; width: 150px; }
 .term { background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 8px; min-height: 0; overflow: hidden; display: grid; }

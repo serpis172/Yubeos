@@ -321,7 +321,7 @@ function AccessInner() {
                 <input value={newUser.linuxUser} spellCheck={false} placeholder="(optional)" disabled={newUser.createLinux}
                   onChange={(e) => setNewUser({ ...newUser, linuxUser: e.target.value })} />
               </label>
-              <label className={styles.pill}>
+              <label className={`${styles.pill} ${styles.pillToggle}`}>
                 <input type="checkbox" checked={newUser.createLinux}
                   onChange={(e) => setNewUser({ ...newUser, createLinux: e.target.checked, linuxUser: e.target.checked ? "" : newUser.linuxUser })} />
                 {" "}{t("access.createLinux")}
@@ -460,7 +460,7 @@ function AccessInner() {
             </div>
             <div className={styles.row}>
               {data.modules.map((m) => (
-                <label key={m} className={styles.pill}>
+                <label key={m} className={`${styles.pill} ${styles.pillToggle}`}>
                   <input type="checkbox" checked={!denied.includes(m)} disabled={busy}
                     onChange={(e) => setDenied(e.target.checked ? denied.filter((x) => x !== m) : [...denied, m])} />
                   {" "}{m}

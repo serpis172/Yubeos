@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { stepUp, stepUpBegin, type WebAuthnChallenge } from "../lib/api";
 import { useT } from "../i18n";
+import { useFocusTrap } from "../lib/useFocusTrap";
 import { authErrorMessage, problemCode } from "./messages";
 import { getPasskey, passkeysSupported } from "./webauthn";
 import styles from "./StepUp.module.css";
@@ -88,9 +89,11 @@ function StepUpDialog({ onOk, onCancel }: { onOk: () => void; onCancel: () => vo
     } catch (e) { setError(authErrorMessage(e)); } finally { setBusy(false); }
   };
 
+  const trap = useFocusTrap<HTMLFormElement>(true);
+
   return (
     <div className={styles.overlay} role="presentation">
-      <form className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={`${uid}-t`} onSubmit={submit} noValidate>
+      <form ref={trap} tabIndex={-1} className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={`${uid}-t`} onSubmit={submit} noValidate>
         <h2 id={`${uid}-t`}>{t("step.title")}</h2>
         <p className={styles.hint}>{password ? t("step.passwordHint") : t("step.hint")}</p>
         <div role="alert" aria-live="assertive">{error && <p className={styles.error}>{error}</p>}</div>

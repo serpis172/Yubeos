@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, applyShares, createShare, type Share } from "../lib/api";
+import { useFocusTrap } from "../lib/useFocusTrap";
 import { parseClients } from "../shares/clients";
 import styles from "../pages/Page.module.css";
 
@@ -62,9 +63,11 @@ export function ShareFolder({ path, name, onClose }: Props) {
     }
   };
 
+  const trap = useFocusTrap<HTMLDivElement>(true);
+
   return (
     <div className={styles.modalBackdrop} role="presentation">
-      <div className={styles.modal} role="dialog" aria-modal="true" aria-label={t("files.shareTitle")}>
+      <div ref={trap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={t("files.shareTitle")}>
         <div className={styles.storeTitle}>
           <strong>{t("files.shareTitle")}</strong>
           <span className={styles.muted}>{path}</span>

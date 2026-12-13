@@ -22,7 +22,16 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="r
   font: inherit;
   max-width: 100%;
 }
-input[type="checkbox"], input[type="radio"] { accent-color: var(--y-accent); }
+/* An 18 px box with 7 px of padding around it: the pointer target is 32 px (docs/ROADMAP.md A-17), the glyph is not
+   stretched, and a label that wraps the input makes the whole label clickable. */
+input[type="checkbox"], input[type="radio"] {
+  accent-color: var(--y-accent);
+  inline-size: 18px;
+  block-size: 18px;
+  padding: 7px;
+  box-sizing: content-box;
+  vertical-align: middle;
+}
 :focus-visible { outline: 2px solid var(--y-accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }

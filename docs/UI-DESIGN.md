@@ -56,7 +56,7 @@ Left: preset list + "My themes"; centre: live editor (colour pickers with contra
 
 ## 3. Component inventory (`web/src/components`) — planned, not built
 
-**Status 2026-12-13:** `web/src/components` holds three components: `Skeleton` (`Skeleton` bars and `SkeletonTable` rows, used by 13 pages), `LoadError` (the error line with a retry, used on 15 error lines) and `Toast`/`ToastProvider` (a polite live region for a finished job) — all A-16. Every other widget is still defined by each page in its own CSS module (10 files), which is why the same table or pill looks slightly different on two pages (A-E02). The rest of this list is the inventory the shared layer must provide (A-13); treat it as a design target, not as existing code.
+**Status 2026-12-13:** `web/src/components` holds three components: `Skeleton` (`Skeleton` bars and `SkeletonTable` rows, used by 13 pages), `LoadError` (the error line with a retry, used on 15 error lines) and `Toast`/`ToastProvider` (a polite live region for a finished job) — all A-16. The dialog behaviour that A-13 must later own is the hook `web/src/lib/useFocusTrap.ts` (A-17): it keeps Tab inside a dialog and gives the focus back on close. Every other widget is still defined by each page in its own CSS module (10 files), which is why the same table or pill looks slightly different on two pages (A-E02). The rest of this list is the inventory the shared layer must provide (A-13); treat it as a design target, not as existing code.
 
 `Card`, `StatTile`, `Gauge`, `Sparkline/TimeChart` (uPlot wrapper, token-aware), `CoreHeatGrid`, `DataTable` (virtualised, sortable), `TreeRow`, `Breadcrumb`, `Tabs`, `Dialog`, `ConfirmDialog` (typed-name + step-up password), `Drawer`, `Toast`, `Tooltip`, `HoverCard`, `Badge/StatusChip`, `Form*` (schema-driven for add-on config), `EmptyState`, `Skeleton`, `ColorField`, `FontField`, `CommandPalette`, `JobProgress`.
 
@@ -69,6 +69,7 @@ Each component: props typed, tokens only, Storybook story (static build used for
 3. **Everything degrades:** each card has loading, empty, error and "capability missing" states.
 4. **Copyable truth:** commands equivalent to GUI actions are shown (e.g. the `zpool create …` plan) — the GUI teaches, it doesn't hide.
 5. **Consistent confirmations:** reversible = undo toast; irreversible = typed confirmation (+ password step-up for destructive class).
+6. **Reachable by pointer and by keyboard:** every control is at least 32 × 32 px, a dialog keeps the focus inside itself and returns it on close, and a page is usable with Tab alone (`web/e2e/keyboard.spec.ts`).
 
 ## 5. Internationalisation and formatting
 

@@ -26,7 +26,11 @@
 .field input, .field select, .field textarea { background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 9px 12px; font: inherit; }
 .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
 .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 13px; }
+/* A checkbox in a table cell has no text label next to it: this wrapper is the pointer target. */
+.checkHit { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; cursor: pointer; }
+/* A pill that toggles a checkbox: the label is the 32 px target, the pill look stays. */
+.pillToggle { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
 .panel { border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 16px; display: grid; gap: 12px; background: var(--y-surface-2); }
 
 /* Shared list/table bits used by the Phase 4–8 pages. */
@@ -51,7 +55,7 @@
 .searchField { flex: 0 1 260px; min-width: 180px; background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 7px 11px; font: inherit; font-size: 13px; }
 .searchField:focus-visible, .selectField select:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
 .breadcrumb { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; font-size: 13px; }
-.crumb { background: none; border: 0; padding: 3px 6px; border-radius: calc(var(--y-radius) / 1.5); color: var(--y-text-muted); font: inherit; cursor: pointer; }
+.crumb { background: none; border: 0; padding: 3px 6px; min-height: 32px; border-radius: calc(var(--y-radius) / 1.5); color: var(--y-text-muted); font: inherit; cursor: pointer; }
 .crumb:hover { background: var(--y-surface-2); color: var(--y-text); }
 .crumbSep { display: inline-flex; align-items: center; gap: 2px; color: var(--y-text-muted); }
 .tableWrap { border: 1px solid var(--y-border); border-radius: var(--y-radius); overflow: auto; background: var(--y-surface-1); }
@@ -59,7 +63,7 @@
 .tableWrap .table td:first-child, .tableWrap .table th:first-child { width: 34px; padding-left: 12px; }
 .tableWrap .table td:last-child, .tableWrap .table th:last-child { width: 1%; white-space: nowrap; }
 .entryName { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
-.entryName .link { text-align: left; text-decoration: none; }
+.entryName .link { display: inline-flex; align-items: center; min-height: 32px; text-align: left; text-decoration: none; padding: 6px 0; /* the name itself is a 32 px target */ }
 .entryName .link:hover { text-decoration: underline; }
 .nowrap { white-space: nowrap; }
 /* On a phone a wide table scrolls sideways, and the last column (the actions) must stay reachable without a hunt. */
@@ -68,7 +72,8 @@
   .table tr:hover .stickyEnd { background: var(--y-surface-2); }
 }
 .rowActions { display: inline-flex; gap: 2px; }
-.iconButton { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: calc(var(--y-radius) / 1.5); border: 1px solid transparent; background: transparent; color: var(--y-text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
+/* A row action is a 32 px target (docs/ROADMAP.md A-17): 26 px was a miss with a mouse and a miss with a finger. */
+.iconButton { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: calc(var(--y-radius) / 1.5); border: 1px solid transparent; background: transparent; color: var(--y-text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
 .iconButton:hover:not(:disabled) { background: var(--y-surface-2); border-color: var(--y-border); color: var(--y-text); }
 .iconButton:disabled { opacity: 0.4; cursor: not-allowed; }
 .rowActive td { background: color-mix(in srgb, var(--y-accent) 8%, transparent); }
@@ -78,7 +83,7 @@
 .storeSearch { flex: 1; min-width: 220px; background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 9px 12px; font: inherit; }
 .storeSearch:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip { background: var(--y-surface-2); color: var(--y-text-muted); border: 1px solid var(--y-border); border-radius: 999px; padding: 4px 11px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.chip { background: var(--y-surface-2); color: var(--y-text-muted); border: 1px solid var(--y-border); border-radius: 999px; padding: 4px 11px; min-height: 32px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .chipActive { border-color: var(--y-accent); color: var(--y-accent); }
 .storeGrid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
 .storeCard { display: grid; gap: 8px; padding: 14px; background: var(--y-surface-2); border: 1px solid var(--y-border); border-radius: var(--y-radius); text-align: left; font: inherit; color: inherit; cursor: pointer; }

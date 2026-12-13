@@ -8,9 +8,9 @@
 # tested and verifiable on this tree. A feature that exists but was never run against
 # the real system is capped at 80 %.
 updated: 2026-12-13
-overall: 77
+overall: 78
 features: 76
-gate: 58
+gate: 60
 areas:
   - name: "Core platform: config, DB, migrations, API spine, middleware, jobs, backup"
     percent: 84
@@ -46,11 +46,11 @@ areas:
     percent: 72
     basis: "TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 143.7 kB gz; `Skeleton`, `Toast` and `LoadError` exist, no other shared component"
   - name: "UX, accessibility, i18n"
-    percent: 72
-    basis: "axe-core clean on 14 pages × 2 themes (serious and critical) in the `web-e2e` job; skip link, ARIA labels, palette, drawer, alerts page, terminal key bar, skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions"
+    percent: 78
+    basis: "axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages and a focus trap in every dialog, all in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions"
   - name: "Tests & QA"
-    percent: 64
-    basis: "59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 9 s; Playwright (10 cases) and axe now run in the `web-e2e` job"
+    percent: 66
+    basis: "59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 10 s; Playwright runs 18 cases (smoke, axe, keyboard) in the `web-e2e` job"
   - name: "Release & packaging"
     percent: 52
     basis: "`.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab"

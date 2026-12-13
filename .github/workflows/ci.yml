@@ -109,7 +109,7 @@ jobs:
       - name: install Chromium with its system libraries
         working-directory: web
         run: npx playwright install --with-deps chromium
-      - name: browser smoke and accessibility scan
+      - name: browser smoke, accessibility scan and keyboard pass
         working-directory: web
         env: { YUBEOS_URL: "http://127.0.0.1:8443" }
         run: npm run test:e2e

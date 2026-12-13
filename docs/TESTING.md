@@ -13,7 +13,7 @@
 | Integration (real) | VM lab (QEMU); `make vm-test` runs the `-tags vmlab` libvirt/QEMU smoke (create, start, console, stop, delete) on a real host | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (`/files/*` runs through the per-user fsworker since 2026-12-09; no ACME) | nightly + before release |
 | Security | `govulncheck`, CodeQL (workflow present), `gitleaks` (CI), `npm audit`, `gosec` (planned), ZAP baseline vs demo, hostile-input suites, fuzzing (`go test -fuzz`) on parsers/path/manifest | | PR (static) / nightly (dynamic) |
 | Performance | 🟦 planned: `k6` (API) and Lighthouse CI have never run; the soak script (`make soak`) exists and needs the VM lab | budgets from ARCHITECTURE §1 & UI-DESIGN §6 | nightly (planned) |
-| Accessibility | 🟩 axe-core 4.14 through Playwright (`web/e2e/a11y.spec.ts`), fails on serious and critical; `eslint-plugin-jsx-a11y` in `make lint` | 14 pages × dark and light preset | every PR (`web-e2e` job) |
+| Accessibility | 🟩 axe-core 4.14 through Playwright (`web/e2e/a11y.spec.ts`), fails on serious and critical; a Tab walk of six pages (`web/e2e/keyboard.spec.ts`); `eslint-plugin-jsx-a11y` in `make lint` | 14 pages × dark and light preset; files, disks, add-ons, three settings pages | every PR (`web-e2e` job) |
 
 ## 2. What must always have tests
 
@@ -54,7 +54,13 @@ The `web-e2e` CI job does all of this on `ubuntu-24.04`: it builds the UI and th
 
 `web/e2e/a11y.spec.ts` injects `axe-core` into each page of the demo and fails on every serious or critical finding. It scans 14 pages in the dark preset and in the light one, so a theme change cannot silently break contrast. The spec sets `bypassCSP` only for the injected script: the daemon's `script-src 'self'` refuses an inline script otherwise, and the page under test is still the shipped bundle.
 
-The first run (2026-12-13) found 32 findings and closed them: the light preset foreground tokens measured 4.29–4.48:1 on surface-2, the dark preset put a white label on `#0095d5` (3.35:1), the palette button had a label that did not contain its visible text, and two tab strips held buttons that a `tablist` may not contain.
+The first axe run (2026-12-13) found 32 findings and closed them: the light preset foreground tokens measured 4.29–4.48:1 on surface-2, the dark preset put a white label on `#0095d5` (3.35:1), the palette button had a label that did not contain its visible text, and two tab strips held buttons that a `tablist` may not contain.
+
+### 5.3 Keyboard and touch targets
+
+`web/e2e/keyboard.spec.ts` covers the manual half of A-17 with the keyboard alone: on `/files`, `/disks`, `/addons`, `/settings/access`, `/settings/security` and `/settings/system` it presses Tab until the focus leaves the document, records every label it landed on, and fails when a visible, enabled control was never reached. The first stop must be the skip link. Two more cases check that a dialog keeps the focus inside itself (Tab and Shift+Tab wrap, the first control takes the focus, the opener gets it back) and that the command palette does the same with Escape.
+
+The trap lives in `web/src/lib/useFocusTrap.ts` and its unit test covers both ends of the list and the focus restore; Escape is left to each dialog, so a dialog without a close action stays open. The same pass found the controls below 32 px and they were raised (see the ROADMAP A.12 table).
 
 ## 6. Release checklist (excerpt)
 
