@@ -11,6 +11,7 @@ import {
   revokeAllDevices, revokeApiToken, revokeDevice, setLockdown, totpRemove, type ApiTokenCreated,
 } from "../lib/api";
 import { getLang, useT } from "../i18n";
+import { Skeleton } from "../components/Skeleton";
 import styles from "./Page.module.css";
 
 const fmt = (iso: string | undefined) => (iso ? new Date(iso).toLocaleDateString(getLang(), { year: "numeric", month: "short", day: "numeric" }) : "");
@@ -58,7 +59,7 @@ function FactorsCard() {
     try { await stepUp(fn); refresh(); } catch (e) { if (!(e instanceof Error && e.message === "cancelled")) setError(authErrorMessage(e)); }
   };
 
-  if (q.isPending) return <Card title={t("sec.factors")}><p className={styles.hint}>{t("sec.loading")}</p></Card>;
+  if (q.isPending) return <Card title={t("sec.factors")}><Skeleton lines={3} label={t("sec.loading")} /></Card>;
   if (q.isError) return <Card title={t("sec.factors")}><p className={styles.error}>{t("sec.loadFailed")}</p></Card>;
   const f = q.data;
 
@@ -126,7 +127,7 @@ function DevicesCard() {
   return (
     <Card title={t("sec.devices")} hint={t("sec.devicesHint")}>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {q.isPending && <p className={styles.hint}>{t("sec.loading")}</p>}
+      {q.isPending && <Skeleton lines={3} label={t("sec.loading")} />}
       {q.isError && <p className={styles.error}>{t("sec.loadFailed")}</p>}
       {q.data && (
         <ul className={styles.list}>
@@ -230,7 +231,7 @@ function TokensCard() {
           <span className={styles.muted}>{t("tokens.copyHint")}</span>
         </div>
       )}
-      {q.isPending && <p className={styles.hint}>{t("sec.loading")}</p>}
+      {q.isPending && <Skeleton lines={3} label={t("sec.loading")} />}
       {q.isError && <p className={styles.error}>{t("tokens.loadFailed")}</p>}
       {q.data && q.data.length === 0 && <p className={styles.muted}>{t("tokens.empty")}</p>}
       <ul className={styles.list}>
@@ -266,7 +267,7 @@ function RemoteCard() {
   const stepUp = useStepUp();
   const q = useQuery({ queryKey: ["remote-status"], queryFn: ({ signal }) => getRemoteStatus(signal) });
   const [error, setError] = useState("");
-  if (q.isPending) return <Card title={t("sec.remote")}><p className={styles.hint}>{t("sec.loading")}</p></Card>;
+  if (q.isPending) return <Card title={t("sec.remote")}><Skeleton lines={3} label={t("sec.loading")} /></Card>;
   if (q.isError) return <Card title={t("sec.remote")}><p className={styles.error}>{t("sec.loadFailed")}</p></Card>;
   const s = q.data;
   const toggle = async () => {

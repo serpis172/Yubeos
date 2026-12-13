@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT, type Key } from "../i18n";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { ApiError, createVM, deleteVM, getVMHost, listVMs, openVMConsole, vmAction } from "../lib/api";
+import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
 // xterm.js is heavy: load the console only when someone opens one.
@@ -111,7 +112,7 @@ function VMsPageInner() {
       {host.isError && <p className={styles.error} role="alert">{t("vms.loadFailed")}</p>}
 
       <h2>{t("vms.list")}</h2>
-      {list.isPending && <div className={styles.card} aria-busy="true">{t("vms.loading")}</div>}
+      {list.isPending && <div className={styles.card} aria-busy="true"><SkeletonTable rows={4} cols={4} label={t("vms.loading")} /></div>}
       {list.isError && <p className={styles.error} role="alert">{t("vms.loadFailed")}</p>}
       {list.data && items.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("vms.empty")}</p></div>}
 

@@ -6,6 +6,7 @@ import { ApiError, deleteEntry, downloadArchive, extractArchive, fileDownloadUrl
 import { useMe } from "../auth/useMe";
 import { FileViewer } from "./FileViewer";
 import { ShareFolder } from "./ShareFolder";
+import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
 const fmtBytes = (n: number): string => {
@@ -205,7 +206,7 @@ export function FilesPage() {
 
       {noRoots && <div className={styles.card}><p className={styles.muted}>{t("files.noRoots")}</p></div>}
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {list.isPending && <div className={styles.card} aria-busy="true">{t("files.loading")}</div>}
+      {list.isPending && <div className={styles.card} aria-busy="true"><SkeletonTable rows={6} cols={5} label={t("files.loading")} /></div>}
       {list.isError && <p className={styles.error} role="alert">{t("files.loadFailed")}</p>}
       {list.data && entries.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("files.empty")}</p></div>}
       {entries.length > 0 && visible.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("files.noMatch")}</p></div>}

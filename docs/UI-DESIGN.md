@@ -56,7 +56,7 @@ Left: preset list + "My themes"; centre: live editor (colour pickers with contra
 
 ## 3. Component inventory (`web/src/components`) — planned, not built
 
-**Status 2026-12-12:** there is no `web/src/components` folder yet. Each page defines its own table, card, pill, dialog and loading text in its own CSS module (10 files), which is why the same widget looks slightly different on two pages (A-E02). This is the inventory the shared layer must provide (A-13); treat it as a design target, not as existing code.
+**Status 2026-12-13:** `web/src/components` holds one component, `Skeleton` (`Skeleton` bars and `SkeletonTable` rows, used by 13 pages — A-16). Every other widget is still defined by each page in its own CSS module (10 files), which is why the same table or pill looks slightly different on two pages (A-E02). The rest of this list is the inventory the shared layer must provide (A-13); treat it as a design target, not as existing code.
 
 `Card`, `StatTile`, `Gauge`, `Sparkline/TimeChart` (uPlot wrapper, token-aware), `CoreHeatGrid`, `DataTable` (virtualised, sortable), `TreeRow`, `Breadcrumb`, `Tabs`, `Dialog`, `ConfirmDialog` (typed-name + step-up password), `Drawer`, `Toast`, `Tooltip`, `HoverCard`, `Badge/StatusChip`, `Form*` (schema-driven for add-on config), `EmptyState`, `Skeleton`, `ColorField`, `FontField`, `CommandPalette`, `JobProgress`.
 

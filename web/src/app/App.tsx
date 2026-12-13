@@ -10,6 +10,7 @@ import { Shell } from "../shell/Shell";
 import { allNavItems } from "../shell/nav";
 import { useT } from "../i18n";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { Skeleton } from "../components/Skeleton";
 
 // Only the dashboard and the sign-in/setup pages are in the initial chunk. Every other page loads on first visit
 // (A-E01/A-14): the terminal brings xterm.js with it, and the disk, file and add-on pages bring their own code.
@@ -30,7 +31,7 @@ const AuditPage = lazy(() => import("../audit/AuditPage").then((m) => ({ default
 /** Reserves the page area while a route chunk downloads, so the shell does not jump. */
 function PageFallback() {
   const t = useT();
-  return <p role="status" aria-live="polite">{t("shell.loading")}</p>;
+  return <Skeleton lines={5} label={t("shell.loading")} />;
 }
 
 const page = (element: ReactNode) => <Suspense fallback={<PageFallback />}>{element}</Suspense>;

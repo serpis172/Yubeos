@@ -6,7 +6,7 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/serpis172/Yubeos/internal/version.Version=$(VERSION) -X github.com/serpis172/Yubeos/internal/version.Commit=$(COMMIT)
 DEMO_ADDR ?= 127.0.0.1:8443
 
-.PHONY: help deps gen web build test lint cross-build fmt demo dev dev-web check-schemas docs deb e2e vm-test clean
+.PHONY: help deps gen status status-check web build test lint cross-build fmt demo dev dev-web check-schemas docs deb e2e vm-test clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -62,7 +62,13 @@ dev: ## backend (demo, plain HTTP on 127.0.0.1:8443) + Vite HMR on :5173 — Ctr
 dev-web: ## Vite dev server only (start `go run ./cmd/yubeosd --demo --no-tls --listen 127.0.0.1:8443` yourself)
 	cd web && npm run dev
 
-docs: ## link/anchor check of the Markdown docs (needs lychee: https://lychee.cli.rs)
+status: ## regenerate the status tables in README and ROADMAP from docs/status.yaml
+	$(GO) run ./scripts/gen-status
+
+status-check: ## fail when a generated status table is out of date (docs/status.yaml changed, `make status` not run)
+	$(GO) run ./scripts/gen-status -check
+
+docs: status-check ## link/anchor check of the Markdown docs (needs lychee: https://lychee.cli.rs)
 	lychee --offline --no-progress --include-fragments "**/*.md"
 
 e2e: build ## real binaries: helper as root, daemon unprivileged, real Linux users (needs root — use the VM lab)

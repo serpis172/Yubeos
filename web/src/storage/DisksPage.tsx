@@ -7,6 +7,7 @@ import {
   scrubPool, setDataset, setDiskMeta,
 } from "../lib/api";
 import { DatasetPanel } from "./DatasetPanel";
+import { Skeleton } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
 const fmt = (n: number): string => {
@@ -100,7 +101,7 @@ export function DisksPage() {
       {error && <p className={styles.error} role="alert">{error}</p>}
 
       <h2>{t("disks.disks")}</h2>
-      {disks.isPending && <div className={styles.card} aria-busy="true">{t("disks.loading")}</div>}
+      {disks.isPending && <div className={styles.card} aria-busy="true"><Skeleton lines={5} label={t("disks.loading")} tall /></div>}
       {disks.isError && <p className={styles.error} role="alert">{t("disks.loadFailed")}</p>}
       {disks.data?.items.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("disks.empty")}</p></div>}
 

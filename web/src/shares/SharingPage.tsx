@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { ApiError, applyShares, createShare, deleteShare, getFileRoots, listShares, type Share } from "../lib/api";
 import { parseClients } from "./clients";
 import { SmbPasswordCard } from "./SmbPasswordCard";
+import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
 /** Sharing (docs/modules/storage.md §5, Phase 6): SMB/NFS shares, rendered configuration and drift. */
@@ -87,7 +88,7 @@ function SharingPageInner() {
       {error && <p className={styles.error} role="alert">{error}</p>}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
       {shares.isError && <p className={styles.error} role="alert">{t("sharing.loadFailed")}</p>}
-      {shares.isPending && <div className={styles.card} aria-busy="true">{t("sharing.loading")}</div>}
+      {shares.isPending && <div className={styles.card} aria-busy="true"><SkeletonTable rows={4} cols={4} label={t("sharing.loading")} /></div>}
       {shares.data?.items.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("sharing.empty")}</p></div>}
 
       <ul className={styles.list}>

@@ -1,0 +1,18 @@
+/* Loading placeholders (A-16). Tokens only, no colour literals: the shimmer follows the active theme. */
+.block { display: grid; gap: 8px; align-content: start; padding: 2px 0; min-height: 84px; }
+.block.tall { min-height: 140px; }
+.bar, .cell {
+  display: block;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--y-surface-2) 0%, var(--y-border) 50%, var(--y-surface-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.cell { height: 10px; }
+.table { display: grid; gap: 10px 12px; align-content: start; }
+.srOnly { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .bar, .cell { animation: none; }
+}

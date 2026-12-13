@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, addLibraryItem, deleteLibraryItem, listLibrary } from "../lib/api";
+import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
 type Sort = "recent" | "oldest" | "title";
@@ -69,7 +70,7 @@ export function Library() {
 
       {error && <p className={styles.error} role="alert">{error}</p>}
       {items.isError && <p className={styles.error} role="alert">{t("rp.libraryError")}</p>}
-      {items.isPending && <p className={styles.muted}>{t("rp.loading")}</p>}
+      {items.isPending && <SkeletonTable rows={4} cols={3} label={t("rp.loading")} />}
       {items.data && items.data.items.length === 0 && <p className={styles.muted}>{t("rp.libraryEmpty")}</p>}
 
       <ul className={styles.list}>

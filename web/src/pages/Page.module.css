@@ -1,4 +1,7 @@
 .page { display: grid; gap: 18px; max-width: 1120px; align-content: start; }
+/* A grid or flex item refuses to shrink under its min-content width by default. One long <select> option (Access, root
+   picker) was enough to push the whole page sideways: 7 px of horizontal scroll at 1024 px. Let the items shrink. */
+.page > *, .card > * { min-width: 0; }
 .page h1 { margin: 0; font-family: var(--y-font-display); font-size: 26px; letter-spacing: -0.01em; }
 .card { background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 20px; display: grid; gap: 14px; }
 .card h2 { margin: 0; font-size: 16px; font-family: var(--y-font-display); }

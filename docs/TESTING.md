@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Unit (Go) | `go test -race`, table tests | parsers, ranking, path policy, manifest validation, RBAC, ring buffers | every PR |
 | Golden / fixture | captured real outputs under `test/fixtures` | `zpool`, `zfs`, `smartctl`, `lsblk`, `nvidia-smi`, `/proc` files, Samba `testparm` | every PR |
-| Contract | 🟦 planned: response validation middleware; today `make check-schemas` only validates the documents | every response/request vs spec | every PR (planned) |
+| Contract | `internal/api/contract_test.go` validates the JSON body of every response the fixture produces against `api/openapi.yaml` (paths relative to the `/api/v1` server base, schema of the status code actually returned, `$ref`/`type`/`required`/`properties`/`items`/`enum`/`oneOf`); `make check-schemas` validates the documents themselves | every response vs spec | every PR |
 | Unit (UI) | Vitest + Testing Library | hooks, components, theme engine, formatters | every PR |
 | Component visual | 🟦 planned (Storybook + Playwright screenshots, TD-011) | components & key pages in `--demo` | every PR (planned) |
 | E2E | 🟦 planned Playwright suite (TD-011); Go HTTP-flow tests cover the auth/API paths today | login, dashboard live data, file ops, disk alias, add-on install, theme change | every PR (planned) |

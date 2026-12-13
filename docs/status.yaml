@@ -1,0 +1,59 @@
+# Single source of truth for the project status (docs/ROADMAP.md A-E06, A-19).
+#
+# `make status` renders these numbers into every place that shows a status table
+# (README.md and docs/ROADMAP.md, between the `status:begin` / `status:end` markers).
+# `make status-check` — and the CI `go` job — fails when a rendered block is out of date.
+#
+# Rules for the numbers: percent = share of the intended 1.0 scope that is implemented,
+# tested and verifiable on this tree. A feature that exists but was never run against
+# the real system is capped at 80 %.
+updated: 2026-12-13
+overall: 76
+features: 76
+gate: 55
+areas:
+  - name: "Core platform: config, DB, migrations, API spine, middleware, jobs, backup"
+    percent: 84
+    basis: "117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green, response contracts checked against the OpenAPI document in tests; no event stream"
+  - name: "Auth & security"
+    percent: 78
+    basis: "Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); coverage 43.9 %, ACME absent, no helper-side step-up ticket"
+  - name: "Storage (ZFS)"
+    percent: 72
+    basis: "Pools, datasets, snapshots, policies, single-file restore, export, scrub, destroy; SMART test jobs, replace and import absent, never run on real ZFS"
+  - name: "Sharing (SMB/NFS)"
+    percent: 70
+    basis: "Renderer, apply, drift, SMB passwords; Windows-client acceptance and reboot persistence open"
+  - name: "File Explorer"
+    percent: 84
+    basis: "Every operation, ZIP included, runs in the per-user worker (TD-039, TD-042 closed); no drag-and-drop, no sortable columns, no virtualisation"
+  - name: "Terminal"
+    percent: 78
+    basis: "PTY, tabs, replay, recordings, phone key bar; ADR-0014 fallback spawner, no persisted tab titles"
+  - name: "Virtual Machines"
+    percent: 60
+    basis: "List/create/start/stop/delete/serial console; no snapshots, autostart, VNC proxy, extra disks, cloud-init"
+  - name: "Add-ons"
+    percent: 68
+    basis: "Catalogue, store, lifecycle, logs, import; no reverse proxy, config form, port allocation, live logs, signed catalogue"
+  - name: "Repo-Papers"
+    percent: 85
+    basis: "Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry"
+  - name: "Dashboard"
+    percent: 85
+    basis: "Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector"
+  - name: "Frontend platform"
+    percent: 70
+    basis: "TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 143.7 kB gz; no component library"
+  - name: "UX, accessibility, i18n"
+    percent: 66
+    basis: "Skip link, ARIA labels, palette, drawer, alerts page, terminal key bar, loading skeletons on every data page; no axe run, no visual regression, no `g d`/`?` shortcuts, icon-only row actions"
+  - name: "Tests & QA"
+    percent: 60
+    basis: "59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 8.5 s; browser e2e still cannot start in CI"
+  - name: "Release & packaging"
+    percent: 52
+    basis: "`.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab"
+  - name: "Documentation"
+    percent: 91
+    basis: "Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; the UI-DESIGN performance promises are still unmeasured"

@@ -4,6 +4,7 @@ import { cancelJob, getNotificationSettings, getSMTPSettings, getSystemInfo, lis
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
+import { Skeleton } from "../components/Skeleton";
 import styles from "./Page.module.css";
 
 /** Settings → System: what this build and this host are (`GET /system/info`), read-only, plus the admin cards. */
@@ -38,7 +39,7 @@ function SystemBody() {
       <h1>{t("system.title")}</h1>
       <section className={styles.card} aria-label={t("system.title")}>
         <p className={styles.hint}>{t("system.hint")}</p>
-        {q.isPending && <p className={styles.hint}>{t("system.loading")}</p>}
+        {q.isPending && <Skeleton lines={4} label={t("system.loading")} />}
         {q.isError && <p className={styles.error} role="alert">{t("system.failed")}</p>}
         {q.data && (
           <table className={styles.table}>

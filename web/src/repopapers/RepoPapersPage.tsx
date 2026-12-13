@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, addLibraryItem, getPapers, getRepos, getRepoSources, getTopics, refreshRepoPapers, setRepoSource, setRepoState } from "../lib/api";
+import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 import { Library } from "./Library";
 
@@ -114,7 +115,7 @@ export function RepoPapersPage() {
       </div>
 
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {list.isPending && <div className={styles.card} aria-busy="true">{t("rp.loading")}</div>}
+      {list.isPending && <div className={styles.card} aria-busy="true"><SkeletonTable rows={6} cols={4} label={t("rp.loading")} /></div>}
       {list.isError && <p className={styles.error} role="alert">{t("rp.loadFailed")}</p>}
       {updated && <p className={styles.muted}>{t("rp.updated", { when: updated })}</p>}
       {list.data && (tab === "repos" ? repos.data!.items.length : papers.data!.items.length) === 0 && (

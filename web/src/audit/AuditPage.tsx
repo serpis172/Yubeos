@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { auditExportUrl, getAudit, getUnitLogs, type AuditFilters } from "../lib/api";
 import { getLang, useT } from "../i18n";
+import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
 const PAGE_SIZE = 50;
@@ -73,7 +74,7 @@ export function AuditPage() {
         </div>
       </section>
 
-      {q.isPending && <p className={styles.hint}>{t("audit.loading")}</p>}
+      {q.isPending && <SkeletonTable rows={6} cols={5} label={t("audit.loading")} />}
       {q.isError && <p className={styles.error} role="alert">{t("audit.failed")}</p>}
       {q.data && (
         <section className={styles.card} aria-label={t("audit.entries")}>

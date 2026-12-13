@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acknowledgeAlert, checkAlerts, getAlerts, silenceAlert, type Alert } from "../lib/api";
 import { useMe } from "../auth/useMe";
 import { getLang, useT } from "../i18n";
+import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
 /**
@@ -110,7 +111,7 @@ export function AlertsPage() {
       </section>
 
       <section className={styles.card} aria-label={t("alerts.history")}>
-        {q.isPending && <p className={styles.hint}>{t("alerts.loading")}</p>}
+        {q.isPending && <SkeletonTable rows={5} cols={4} label={t("alerts.loading")} />}
         {!q.isPending && shown.length === 0 && <p className={styles.muted}>{t("alerts.none")}</p>}
         {/* minWidth 0 on the wrapper: without it the grid item keeps the table width and the page scrolls sideways. */}
         {shown.length > 0 && (

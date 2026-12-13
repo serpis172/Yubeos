@@ -27,6 +27,9 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum
       - run: go vet ./cmd/... ./internal/... ./web
+      # A-19: the status tables in README and ROADMAP are generated from docs/status.yaml; edit the YAML, not the table.
+      - name: generated status tables are up to date
+        run: go run ./scripts/gen-status -check
       # Race detector and coverage run separately: instrumenting both over the whole tree (incl. the huge pure-Go
       # SQLite driver) is slow and was the most fragile step. -coverpkg limits coverage to first-party code.
       - run: go test -race -count=1 ./cmd/... ./internal/... ./web

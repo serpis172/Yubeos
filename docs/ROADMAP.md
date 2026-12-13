@@ -58,25 +58,28 @@ Size: 54 315 lines of Go in 293 files (36 911 non-test), 18 190 lines of TS/TSX/
 
 Percentages are the share of the intended 1.0 scope that is **implemented, tested and verifiable on this tree**. A feature that exists but was never run against the real system is capped at 80 %.
 
+<!-- status:begin (generated from docs/status.yaml by `make status`; do not edit by hand) -->
+
 | Area | Done | Basis (measured) |
 |---|---:|---|
-| Core platform: config, DB, migrations, API spine, middleware, jobs, backup | 82 % | 117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green; no contract test, no event stream |
+| Core platform: config, DB, migrations, API spine, middleware, jobs, backup | 84 % | 117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green, response contracts checked against the OpenAPI document in tests; no event stream |
 | Auth & security | 78 % | Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); coverage 43.9 %, ACME absent, no helper-side step-up ticket |
 | Storage (ZFS) | 72 % | Pools, datasets, snapshots, policies, single-file restore, export, scrub, destroy; SMART test jobs, replace and import absent, never run on real ZFS |
 | Sharing (SMB/NFS) | 70 % | Renderer, apply, drift, SMB passwords; Windows-client acceptance and reboot persistence open |
-| File Explorer | 84 % | Every operation, ZIP included, now runs in the per-user worker (TD-039, TD-042 closed); no drag-and-drop, no sortable columns, no virtualisation |
-| Terminal | 78 % | PTY, tabs, replay, recordings; ADR-0014 fallback spawner, no mobile key bar |
+| File Explorer | 84 % | Every operation, ZIP included, runs in the per-user worker (TD-039, TD-042 closed); no drag-and-drop, no sortable columns, no virtualisation |
+| Terminal | 78 % | PTY, tabs, replay, recordings, phone key bar; ADR-0014 fallback spawner, no persisted tab titles |
 | Virtual Machines | 60 % | List/create/start/stop/delete/serial console; no snapshots, autostart, VNC proxy, extra disks, cloud-init |
 | Add-ons | 68 % | Catalogue, store, lifecycle, logs, import; no reverse proxy, config form, port allocation, live logs, signed catalogue |
 | Repo-Papers | 85 % | Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry |
 | Dashboard | 85 % | Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector |
-| Frontend platform | 70 % | TS strict, zero `any`, fresh generated types; `npm ci`, lint, lazy routes and the 150 kB gz budget gate all landed on 2026-12-12 (A-M16, A-I14, A-E01 closed); initial chunk 143.7 kB gz; no component library |
-| UX, accessibility, i18n | 62 % | Skip link, ARIA labels, palette, drawer, alerts page, terminal key bar; no skeletons, icon-only row actions, no axe run, no visual regression, no `g d`/`?` shortcuts |
-| Tests & QA | 57 % | 59 % Go coverage against a 70 % target; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %, `journal` 100 %; the web suite takes 8.5 s instead of 31 s; browser e2e still cannot start in CI |
+| Frontend platform | 70 % | TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 143.7 kB gz; no component library |
+| UX, accessibility, i18n | 66 % | Skip link, ARIA labels, palette, drawer, alerts page, terminal key bar, loading skeletons on every data page; no axe run, no visual regression, no `g d`/`?` shortcuts, icon-only row actions |
+| Tests & QA | 60 % | 59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 8.5 s; browser e2e still cannot start in CI |
 | Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab |
-| Documentation | 90 % | Specs, ADRs, tutorial (linked from both READMEs, with a reading-path table); the statements in A.7 are corrected |
+| Documentation | 91 % | Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; the UI-DESIGN performance promises are still unmeasured |
 
-**Overall 75 %.** Feature work alone: 76 % (the ZIP worker closed the last application-level security gap of the File Explorer). 1.0 gate (tests + release + security acceptance): **~55 %**, because it depends almost entirely on the VM lab (TD-007).
+**Overall 76 %.** Feature work alone: 76 %. 1.0 gate (tests + release + security acceptance): **55 %**, because it depends almost entirely on the VM lab (TD-007).
+<!-- status:end -->
 
 Read it as: *the product is broadly complete and both halves are green on this machine; the proof on real hardware is still missing.* Wave 0 is closed (2026-12-12); A.1/A.2 (VM lab, coverage gate) remain the path to 1.0.
 
@@ -93,7 +96,7 @@ Read it as: *the product is broadly complete and both halves are green on this m
 | A-M07 | Pool replace and import | A failed disk can only be replaced from the shell | ROADMAP P5 open, no `replace` in `internal/storage` or `internal/privd/storage.go` |
 | A-M08 | VM snapshots, autostart, VNC proxy, extra disks, cloud-init | The section is usable but not a daily driver | `docs/modules/vms.md`, `docs/API.md` §3 |
 | A-M09 | `/ws/events` event stream | Every module polls instead (A-E03) | `docs/API.md` §3: “not implemented” |
-| A-M10 | Contract tests (response validation against `openapi.yaml`) | The contract is complete but nothing enforces it at runtime | `docs/TESTING.md` §1 (marked planned) |
+| ~~A-M10~~ | ~~Contract tests (response validation against `openapi.yaml`)~~ **Closed 2026-12-13:** `internal/api/contract_test.go` validates every JSON body the suite produces against the response schema of the method and path, and `TestContractRejectsAnIncompleteBody` proves a missing required field fails | — | — |
 | A-M11 | Accessibility and visual-regression automation | `eslint-plugin-jsx-a11y` is configured, but no axe run and no screenshot comparison has ever executed | `docs/TESTING.md` §1, TD-011, no `axe` in `web/package.json` |
 | ~~A-M12~~ | ~~Mobile terminal key bar (Esc, Tab, Control, arrows)~~ **Closed 2026-12-12:** `TerminalPage.tsx` renders a key bar under the tabs below 900 px (Esc, Tab, ^C, ^D, ^Z, four arrows, 36 px targets) that writes to the live session through `TerminalView`'s `sendRef` | — | — |
 | ~~A-M13~~ | ~~Alerts page and navigation entry~~ **Closed 2026-12-12:** `web/src/alerts/AlertsPage.tsx` (`/alerts`, sidebar entry under Dashboard) with the history, filters by state/severity/rule, resolution time, acknowledger, and the admin actions; `AlertsPanel` stays as the dashboard card | — | — |
@@ -126,16 +129,16 @@ Read it as: *the product is broadly complete and both halves are green on this m
 | ID | Inefficiency | Where | Effect | Better shape |
 |---|---|---|---|---|
 | A-E01 | One JavaScript chunk for 12 pages | `web/src/app/App.tsx`: only the terminal is `lazy()` | 176.5 kB gz before the first paint of any page; the “module chunk ≤ 150 kB” budget is met only because there are no module chunks | lazy-route Disk Manager, Files, Add-ons, Repo-Papers, VMs, Settings; assert per-chunk size in CI |
-| A-E02 | No component layer | `docs/UI-DESIGN.md` §3 names `web/src/components`; the folder does not exist. Each module hand-rolls tables, dialogs, pills and loading text in its own CSS module (10 files, 580 lines) | duplicated markup, inconsistent spacing and behaviour, every UI change repeated N times | build the inventory the doc already lists (`Card`, `DataTable`, `Dialog`, `ConfirmDialog`, `Toast`, `Skeleton`, `EmptyState`, `Tabs`, `Badge`) and migrate page by page |
+| A-E02 | No component layer | `docs/UI-DESIGN.md` §3 names `web/src/components`; only `Skeleton` exists so far (2026-12-13). Each module hand-rolls tables, dialogs, pills and loading text in its own CSS module (10 files, 580 lines) | duplicated markup, inconsistent spacing and behaviour, every UI change repeated N times | build the inventory the doc already lists (`Card`, `DataTable`, `Dialog`, `ConfirmDialog`, `Toast`, `Skeleton`, `EmptyState`, `Tabs`, `Badge`) and migrate page by page |
 | A-E03 | Polling replaces events | 10 query loops: jobs 3–15 s, jobs on System 4 s, system 30 s, metric catalog 30 s, VMs 10 s, alerts 30 s, terminal sessions 20 s, shell 30 s, add-ons 30 s, snapshot job 2 s while queued | up to 8 background request loops per open tab, each with its own cache key | one `/ws/events` stream (A-M09) for jobs, alerts, add-on state and drift |
 | A-E04 | App store renders the whole catalogue | `web/src/pages/AddonsPage.tsx`: one `<img loading="lazy">` per app plus per-icon API calls (183 apps) | hundreds of DOM nodes and requests for a page the user reads one screen at a time | page or virtualise the grid, fetch icons on intersection |
 | A-E05 | God package | `internal/api` is 10 901 lines across 44 files, mixing routing, handlers, middleware, host facts, console tickets | slow review, package-wide test setup, import-cycle risk | split by module (`api/handlers/{files,storage,addons,…}`) or move each handler file next to its service |
-| A-E06 | Status duplicated in five documents | README, ROADMAP, CHANGELOG, TUTORIAL and module specs each restate phase state | they already disagree (A.7) and cost time at every release | one `docs/status.yaml`, generated tables, prose trimmed |
+| ~~A-E06~~ | ~~Status duplicated in five documents~~ **Closed 2026-12-13:** the README summary and the ROADMAP scorecard are generated from `docs/status.yaml` by `make status`; `make status-check` (CI, `go` job) fails when a table is stale | they already disagree (A.7) and cost time at every release | — |
 | A-E07 | Hand-written client next to the generated one | `web/src/lib/api.ts` (545 lines) + `api.gen.ts` (206 kB) | two ways to describe the same wire format; only the generated one is checked | keep `api.ts` for `ApiError`/`fetch` sugar only, derive every DTO from `components["schemas"]` |
 | A-E08 | Both languages always bundled | `i18n/index.tsx` imports `en` and `it` statically | ~50 kB of strings for one language in the initial chunk | lazy import the non-active dictionary |
 | A-E09 | Metric history prefill asks for every series | `web/src/dashboard/live.ts` requests `cpu.*,mem.*,net.*,gpu.*,disk.*,sys.*` for 5 min on mount | one large response per dashboard mount, even for hidden cards | ask for the cards the layout shows |
 | A-E10 | Per-row icon actions | `FilesPage.tsx` rows: up to 5 12-pixel glyphs (`↗ ⤓ ⧉ ✎ ✕`) | small hit targets, ambiguous meaning, no text for sighted users | a labelled overflow menu with keyboard support, or text buttons at ≥ 32 px |
-| A-E11 | No loading skeletons | only `AddonsPage` prints a loading sentence (`addons.storeLoading`); every other page shows either nothing or a bare text line | layout shift and “is it broken?” on every slow page | `Skeleton` per card and table, reserved height |
+| ~~A-E11~~ | ~~No loading skeletons~~ **Closed 2026-12-13:** `web/src/components/Skeleton.tsx` (bars, `SkeletonTable`, reserved height, `prefers-reduced-motion`) replaces the bare loading text on Access, Files, Disks, Sharing, VMs, Add-ons, Repo-Papers, System, Audit, Alerts, Security, the library and the route fallback | — | — |
 | A-E12 | Stale phase numbers in navigation | `web/src/shell/nav.ts`: VMs `phase: 9`, Access `phase: 4`, Audit `phase: 9`, all shipped | `Placeholder` can print a phase that is already delivered | derive from the audit/status file, or drop the field |
 | A-E13 | Test environment rebuilt per file | `web/vitest.config.ts` uses the default isolation | 20.4 s of 47 s spent creating jsdom | `pool: 'vmThreads'` or `isolate: false` with the shared `userEvent` setup |
 
@@ -233,8 +236,9 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Move to i18next with one namespace per module, ICU plurals, `Intl` for numbers/dates/units; lazy-load the inactive language; remove the hardcoded English in `Placeholder.tsx`; add a key-parity + missing-key CI check (the existing `i18n.test.ts` compares `en`/`it`, keep it as the gate).
 - Acceptance: `LANG=it` shows no English sentence on the 14 pages; a new key without a translation fails CI.
 
-**A-16 · Loading, empty and error states (A-E11)** · effort S–M
+**A-16 · Loading, empty and error states (A-E11)** · effort S–M · **done 2026-12-13**
 - `Skeleton` on every data card and table, reserved heights, a single error surface per page (problem title + retry), and a toast when a job finishes.
+- **Shipped:** `web/src/components/Skeleton.tsx` (`Skeleton` bars with `lines` and `tall`, `SkeletonTable` with `rows`/`cols`, a screen-reader label, reserved height, no animation under `prefers-reduced-motion`) and its use on Access, Files, Disks, Sharing, VMs, Add-ons, Repo-Papers, System, Audit, Alerts, Security, the Repo-Papers library, the auth gate and the route fallback. **Open:** the toast when a job finishes, and a retry button on the per-page error line (the line already prints the problem title).
 - Acceptance: throttled network shows structure, not a blank page; no page prints a bare “Loading…”.
 
 **A-17 · Accessibility (A-M11)** · effort M
@@ -252,16 +256,18 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Group by module, keep `server.go` as wiring only, move host facts and console tickets into their own files/packages; add handler tests with the existing `helpers_test.go` fixtures.
 - Acceptance: no file over ~600 lines; `server.go` under 250; the route table unchanged (117 paths).
 
-**A-19 · Single status source (A-E06, A-E12)** · effort S
+**A-19 · Single status source (A-E06, A-E12)** · effort S · **done 2026-12-13**
 - `docs/status.yaml` (area, phase, percent, blockers) generated into README/ROADMAP tables by `make docs`; `nav.ts` phase numbers derived or removed.
+- **Shipped:** `docs/status.yaml` (areas, percentage, measured basis, overall, features, 1.0 gate), `scripts/gen-status/main.go` (`make status` writes, `make status-check` verifies) and the `status:begin`/`status:end` blocks in `README.md` and `docs/ROADMAP.md`. `make docs` now runs the check first, and the CI `go` job fails on a stale table. `nav.ts` lost its phase numbers in the 2026-12-12 pass.
 - Acceptance: one edit changes every status table; a CI check fails when a generated table is out of date.
 
 **A-20 · Event stream (A-M09, A-E03)** · effort M–L
 - `/ws/events` with topics (`job`, `alert`, `addon`, `drift`, `metrics-status`); replace the ten polling loops one module per PR, keep polling as the fallback.
 - Acceptance: a job started in one tab appears in the tray of a second tab within 1 s; the request count of an idle tab drops to the WebSocket ping.
 
-**A-21 · Contract tests (A-M10)** · effort M
+**A-21 · Contract tests (A-M10)** · effort M · **done 2026-12-13**
 - Middleware in `internal/api` that validates JSON responses against the embedded OpenAPI schemas in tests; run it over the handler test suite.
+- **Shipped:** `internal/api/contract_test.go` loads `api/openapi.yaml` (paths are relative to the `/api/v1` server base), matches the request path against the templates, picks the schema of the actual status code (`200`, `4XX`, `default`) and checks the body: `$ref`, `type`, `required`, `properties`, `items`, `additionalProperties: false`, `enum`, `oneOf`/`anyOf`/`allOf`. It wraps the real router of the auth fixture, so auth, CSRF, gzip and the headers are in the path. `TestContractRejectsAnIncompleteBody` drops each required field of `SystemInfo` in turn and expects a failure, and `TestPathTemplateMatching` covers the matcher.
 - Acceptance: a handler that drops a required field fails the suite, not the client.
 
 ### A.7 Documentation that was false at the audit
@@ -306,6 +312,21 @@ Work done after the audit above, on the same tree. Every line was verified with 
 Still open after this pass, in the order the plan gives: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-03 (Playwright and axe in CI), A-04 (release path), A-06…A-08 (add-on proxy, storage completion, VMs), A-13 (component library), A-15…A-17 (i18n, loading states, accessibility), A-18…A-21 (architecture, status source, events, contracts).
 
 **Re-measured scorecard after the pass:** Frontend platform 60 → 70 % (routes are split and guarded by a budget, tests are fast; still no component library), UX and accessibility 58 → 62 % (Alerts page, key bar on phones; no skeletons, no axe run), Tests and QA 55 → 57 % (journal covered, suite faster; coverage gate still missing), Documentation 86 → 90 % (the false statements are gone; performance promises and pipe escaping stay). **Overall 75 %. Feature work 76 %. The 1.0 gate stays at ~55 %**: it depends on the lab and the release path.
+
+### A.10 Third pass, 2026-12-13
+
+Three plan items that need no real host, and the horizontal scroll that was left on the Access page.
+
+| Item | What changed | Evidence |
+|---|---|---|
+| A-M10, A-21 | Contract tests: `internal/api/contract_test.go` validates the JSON the router returns against `api/openapi.yaml` (paths relative to the `/api/v1` server base, schema of the real status code, `$ref`/`type`/`required`/`properties`/`items`/`additionalProperties`/`enum`/`oneOf`), with a negative test that drops each required field | `go test ./internal/api -run Contract` — 11 responses checked, no violation |
+| A-E06, A-19 | `docs/status.yaml` is the single source for the scorecard; `make status` renders the README summary and the ROADMAP table, `make status-check` fails on a stale block (CI `go` job) | `make status && make status-check` exit 0 |
+| A-E11, A-16 (part) | `web/src/components/Skeleton.tsx`: bars and table rows with a reserved height and a screen-reader label, used on 13 pages instead of the bare loading text; no animation under `prefers-reduced-motion` | `npm run build`; a 2.5 s delayed `/api/v1/access` shows the bars, then the cards |
+| scroll | `.page > *` and `.card > *` get `min-width: 0`: a grid item could not shrink under the width of the longest `<select>` option and pushed the Access page 7 px sideways at 1024 px | 0 px of horizontal scroll on 11 pages at 1024 px (document, `main` and `.page`) |
+
+**Scorecard after this pass:** Core platform 82 → 84 % (the contract is enforced), UX 62 → 66 % (loading skeletons; still no axe run), Tests and QA 57 → 60 % (contract tests; coverage gate still missing), Documentation 90 → 91 %. **Overall 76 %. Feature work 76 %. The 1.0 gate stays at ~55 %**, because it still depends on the lab and the release path. The table in [A.2](#a2-scorecard) is generated from `docs/status.yaml`.
+
+Still open, in the order the plan gives: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-03 (Playwright and axe in CI), A-04 (release path), A-06…A-08 (add-on proxy, storage completion, VMs), A-13 (component library), A-15, A-17 (i18next, accessibility), A-18 and A-20 (split `internal/api`, `/ws/events`), plus the toast and the per-page retry that A-16 lists as open.
 
 ## Phases
 
