@@ -1,0 +1,12 @@
+.card {
+  background: var(--y-surface-1);
+  border: 1px solid var(--y-border);
+  border-radius: var(--y-radius);
+  padding: 16px;
+  min-width: 0;
+}
+.compact { padding: 10px 12px; }
+.head { margin-bottom: 10px; }
+.title { margin: 0; font-size: 15px; font-weight: 600; color: var(--y-text); }
+.subtitle { margin: 2px 0 0; font-size: 12.5px; color: var(--y-text-muted); }
+.body { min-width: 0; }

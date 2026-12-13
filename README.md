@@ -4,7 +4,7 @@
 
 <!-- status:begin (generated from docs/status.yaml by `make status`; do not edit by hand) -->
 
-**Overall 78 %** · planned features 76 % · 1.0 gate 60 % · updated 2026-12-13
+**Overall 79 %** · planned features 77 % · 1.0 gate 60 % · updated 2026-12-13
 
 Weakest areas (the full scorecard is in [ROADMAP A.2](docs/ROADMAP.md#a2-scorecard)):
 

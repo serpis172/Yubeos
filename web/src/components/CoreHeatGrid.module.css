@@ -1,0 +1,10 @@
+.grid { display: grid; gap: 4px; }
+.cell {
+  aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+  border-radius: 4px; font-size: 10px; font-weight: 600; color: var(--y-accent-contrast);
+  min-height: 24px;
+}
+.cool { background: var(--y-surface-2); color: var(--y-text); }
+.mid { background: color-mix(in srgb, var(--y-accent) 35%, var(--y-surface-2)); }
+.warm { background: color-mix(in srgb, var(--y-warning) 50%, var(--y-surface-2)); }
+.hot { background: var(--y-danger); }

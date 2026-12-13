@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, applyShares, createShare, type Share } from "../lib/api";
-import { useFocusTrap } from "../lib/useFocusTrap";
+import { Dialog } from "../components/Dialog";
 import { parseClients } from "../shares/clients";
 import styles from "../pages/Page.module.css";
 
@@ -63,15 +63,10 @@ export function ShareFolder({ path, name, onClose }: Props) {
     }
   };
 
-  const trap = useFocusTrap<HTMLDivElement>(true);
-
   return (
-    <div className={styles.modalBackdrop} role="presentation">
-      <div ref={trap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={t("files.shareTitle")}>
-        <div className={styles.storeTitle}>
-          <strong>{t("files.shareTitle")}</strong>
-          <span className={styles.muted}>{path}</span>
-        </div>
+    <Dialog open onClose={onClose} title={t("files.shareTitle")} ariaLabel={t("files.shareTitle")}>
+      <div>
+        <p className={styles.muted}>{path}</p>
         <p className={styles.hint}>{t("files.shareHint")}</p>
 
         <div className={styles.row}>
@@ -109,6 +104,6 @@ export function ShareFolder({ path, name, onClose }: Props) {
           <button className={styles.secondary} onClick={onClose}>{t("files.shareClose")}</button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

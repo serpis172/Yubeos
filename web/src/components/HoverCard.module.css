@@ -1,0 +1,6 @@
+.wrap { position: relative; display: inline-flex; }
+.card {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 20;
+  background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius);
+  padding: 12px; min-width: 200px; box-shadow: 0 8px 24px var(--y-overlay);
+}

@@ -1,0 +1,8 @@
+.empty {
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--y-text-muted);
+}
+.title { margin: 0 0 6px; color: var(--y-text); font-weight: 600; }
+.body { margin: 0; font-size: 13px; }
+.action { margin-top: 12px; }

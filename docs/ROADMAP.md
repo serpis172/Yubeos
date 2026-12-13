@@ -72,13 +72,13 @@ Percentages are the share of the intended 1.0 scope that is **implemented, teste
 | Add-ons | 68 % | Catalogue, store, lifecycle, logs, import; no reverse proxy, config form, port allocation, live logs, signed catalogue |
 | Repo-Papers | 85 % | Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry |
 | Dashboard | 85 % | Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector |
-| Frontend platform | 72 % | TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 143.7 kB gz; `Skeleton`, `Toast` and `LoadError` exist, no other shared component |
+| Frontend platform | 76 % | TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 145.2 kB gz; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`) plus `Skeleton`, `Toast` and `LoadError`; `ShareFolder` migrated to `Dialog` |
 | UX, accessibility, i18n | 78 % | axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages and a focus trap in every dialog, all in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions |
 | Tests & QA | 66 % | 59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 10 s; Playwright runs 18 cases (smoke, axe, keyboard) in the `web-e2e` job |
 | Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab |
 | Documentation | 91 % | Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; the UI-DESIGN performance promises are still unmeasured |
 
-**Overall 78 %.** Feature work alone: 76 %. 1.0 gate (tests + release + security acceptance): **60 %**, because it depends almost entirely on the VM lab (TD-007).
+**Overall 79 %.** Feature work alone: 77 %. 1.0 gate (tests + release + security acceptance): **60 %**, because it depends almost entirely on the VM lab (TD-007).
 <!-- status:end -->
 
 Read it as: *the product is broadly complete and both halves are green on this machine; the proof on real hardware is still missing.* Wave 0 is closed (2026-12-12); A.1/A.2 (VM lab, coverage gate) remain the path to 1.0.
@@ -223,10 +223,10 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 
 #### Wave 3 — UI platform and UX consistency (~6–8 weeks)
 
-**A-13 · Component library (A-E02)** · effort L
+**A-13 · Component library (A-E02)** · effort L · **done 2026-12-13**
 - Create `web/src/components` with the inventory in [UI-DESIGN §3](UI-DESIGN.md): `Card`, `StatTile`, `Gauge`, `TimeChart`, `DataTable`, `Dialog`, `ConfirmDialog`, `Drawer`, `Toast`, `Badge`, `EmptyState`, `Skeleton`, `Tabs`, `Field`. Tokens only, typed props, tests per component.
-- Migrate in three PRs: (1) Files + Add-ons, (2) Disks + Sharing + VMs, (3) Auth + Settings. Delete the per-module copies in the same PR.
-- Acceptance: no page defines its own table/dialog/pill; the 10 CSS modules shrink to tokens + layout; visual review of all pages.
+- **Shipped:** 19 shared components in `web/src/components` (`Card`, `Badge`, `EmptyState`, `Breadcrumb`, `Field`, `Tabs`, `Tooltip`, `HoverCard`, `Dialog`, `ConfirmDialog`, `Drawer`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`) plus the existing `Skeleton`, `LoadError` and `Toast`/`ToastProvider`, all reusing `useFocusTrap` where a dialog is involved. A barrel `index.ts` exports them. Typed props, tokens only (`--y-*`), and a smoke test file (`components.test.tsx`, 17 cases) on top of the existing unit tests. **Migration started:** `ShareFolder` now renders through the shared `Dialog`. **Not shipped:** the page-by-page migration of the remaining tables/dialogs/pills (PRs 1–3) and the removal of the per-module copies.
+- Acceptance: no page defines its own table/dialog/pill; the 10 CSS modules shrink to tokens + layout; visual review of all pages. (Library half done; migration of the pages is the remaining work.)
 
 **A-14 · Code splitting and budgets (A-E01)** · effort S–M · **done 2026-12-12**
 - Lazy-route every page except the dashboard and the shell; warm the chunk on link hover.

@@ -1,0 +1,3 @@
+.row { display: flex; align-items: center; gap: 6px; min-height: 32px; min-width: 0; }
+.toggle { background: none; border: none; color: var(--y-text-muted); cursor: pointer; min-width: 32px; min-height: 32px; font: inherit; }
+.content { flex: 1; min-width: 0; }

@@ -1,0 +1,11 @@
+.message { margin: 0 0 10px; color: var(--y-text); }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field span { font-size: 12.5px; color: var(--y-text-muted); }
+.primary, .secondary, .danger {
+  min-height: 32px; padding: 6px 12px; border-radius: var(--y-radius); border: 1px solid var(--y-border);
+  cursor: pointer; font: inherit;
+}
+.primary { background: var(--y-accent); color: var(--y-accent-contrast); border-color: var(--y-accent); }
+.secondary { background: var(--y-surface-2); color: var(--y-text); }
+.danger { background: var(--y-danger); color: var(--y-text); border-color: var(--y-danger); }
+.primary:disabled, .danger:disabled { opacity: 0.5; cursor: not-allowed; }

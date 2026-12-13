@@ -1,0 +1,9 @@
+.wrap { min-width: 0; }
+.list { display: flex; gap: 4px; border-bottom: 1px solid var(--y-border); margin-bottom: 12px; }
+.tab {
+  background: none; border: none; padding: 8px 12px; border-radius: var(--y-radius) var(--y-radius) 0 0;
+  color: var(--y-text-muted); cursor: pointer; font: inherit; min-height: 32px;
+}
+.tab:hover { color: var(--y-text); background: var(--y-surface-2); }
+.active { color: var(--y-accent); border-bottom: 2px solid var(--y-accent); }
+.panel { min-width: 0; }
