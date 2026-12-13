@@ -6,8 +6,9 @@ import { getLang, useT, type Key } from "../i18n";
 import { Icon } from "../shell/Icon";
 import { ApiError, addonAction, getAddonCatalog, getAddonLogs, getAddonStore, importAddon, removeAddon, type AddonStoreApp } from "../lib/api";
 import { Skeleton } from "../components/Skeleton";
-import { useFocusTrap } from "../lib/useFocusTrap";
+import { Dialog } from "../components/Dialog";
 import { LoadError } from "../components/LoadError";
+import { DataTable } from "../components/DataTable";
 import styles from "./Page.module.css";
 
 /** Lists installed add-ons, browses the CasaOS app store and shows container logs.
@@ -43,10 +44,7 @@ function AddonsPageInner() {
   const [selected, setSelected] = useState<AddonStoreApp | null>(null);
   const [logsFor, setLogsFor] = useState<{ id: string; name: string } | null>(null);
   const [compose, setCompose] = useState({ open: false, name: "", id: "", body: "", accept: false, error: "", busy: false });
-  // Each dialog keeps Tab inside itself (A-17); Escape is the listener below, so it closes them all.
-  const storeTrap = useFocusTrap<HTMLDivElement>(!!selected);
-  const logsTrap = useFocusTrap<HTMLDivElement>(!!logsFor);
-  const composeTrap = useFocusTrap<HTMLDivElement>(compose.open);
+  // The shared Dialog component now owns the focus trap and Escape handling for each modal.
   const logs = useQuery({
     queryKey: ["addon-logs", logsFor?.id ?? ""],
     queryFn: ({ signal }) => getAddonLogs(logsFor?.id ?? "", 200, signal),
@@ -55,14 +53,7 @@ function AddonsPageInner() {
   });
   useEffect(() => { document.title = `${t("addons.title")} · Yubeos`; }, [t]);
 
-  useEffect(() => {
-    if (!selected && !logsFor && !compose.open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setSelected(null); setLogsFor(null); setCompose((c) => ({ ...c, open: false })); }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [selected, logsFor, compose.open]);
+
 
   const items = q.data?.items ?? [];
   const run = async (id: string, fn: () => Promise<unknown>) => {
@@ -278,8 +269,7 @@ function AddonsPageInner() {
       </ul>
 
       {selected && (
-        <div className={styles.modalBackdrop} role="presentation">
-          <div ref={storeTrap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={selected.name}>
+        <Dialog open onClose={() => setSelected(null)} ariaLabel={selected.name}>
             <div className={styles.storeHead}>
               {selected.icon ? <img className={styles.storeIcon} src={selected.icon} alt="" width={48} height={48} /> : <Icon name="puzzle" />}
               <div className={styles.storeTitle}>
@@ -294,18 +284,15 @@ function AddonsPageInner() {
             {selected.ports && selected.ports.length > 0 && (
               <div>
                 <h3>{t("addons.storePorts")}</h3>
-                <table className={styles.table}>
-                  <thead><tr><th>Host</th><th>Container</th><th>Proto</th></tr></thead>
-                  <tbody>
-                    {selected.ports.map((p) => (
-                      <tr key={`${p.container}-${p.protocol ?? "tcp"}`}>
-                        <td>{p.host ? p.host : "auto"}</td>
-                        <td>{p.container}</td>
-                        <td>{p.protocol ?? "tcp"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <DataTable
+                  columns={[
+                    { key: "host", header: "Host", render: (p) => (p.host ? p.host : "auto") },
+                    { key: "container", header: "Container", render: (p) => p.container },
+                    { key: "proto", header: "Proto", render: (p) => p.protocol ?? "tcp" },
+                  ]}
+                  rows={selected.ports}
+                  rowKey={(p) => `${p.container}-${p.protocol ?? "tcp"}`}
+                />
               </div>
             )}
 
@@ -362,13 +349,11 @@ function AddonsPageInner() {
               )}
               <button className={styles.secondary} onClick={() => setSelected(null)}>{t("addons.storeClose")}</button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {compose.open && (
-        <div className={styles.modalBackdrop} role="presentation">
-          <div ref={composeTrap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={t("addons.importTitle")}>
+        <Dialog open onClose={() => setCompose((c) => ({ ...c, open: false }))} ariaLabel={t("addons.importTitle")}>
             <div className={styles.storeTitle}>
               <strong>{t("addons.importTitle")}</strong>
               <span className={styles.muted}>{t("addons.importHint")}</span>
@@ -405,13 +390,11 @@ function AddonsPageInner() {
               </button>
               <button className={styles.secondary} onClick={() => setCompose((c) => ({ ...c, open: false }))}>{t("addons.importCancel")}</button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {logsFor && (
-        <div className={styles.modalBackdrop} role="presentation">
-          <div ref={logsTrap} tabIndex={-1} className={styles.modal} role="dialog" aria-modal="true" aria-label={t("addons.logsTitle", { name: logsFor.name })}>
+        <Dialog open onClose={() => setLogsFor(null)} ariaLabel={t("addons.logsTitle", { name: logsFor.name })}>
             <div className={styles.storeHead}>
               <div className={styles.storeTitle}>
                 <strong>{t("addons.logsTitle", { name: logsFor.name })}</strong>
@@ -429,8 +412,7 @@ function AddonsPageInner() {
               <button className={styles.secondary} onClick={() => void logs.refetch()}>{t("addons.logsRefresh")}</button>
               <button className={styles.secondary} onClick={() => setLogsFor(null)}>{t("addons.logsClose")}</button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </section>
   );

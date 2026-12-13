@@ -93,8 +93,6 @@
 .storeTitle { display: grid; gap: 1px; }
 .storeTitle strong { font-size: 14px; }
 .tagline { color: var(--y-text-muted); font-size: 12.5px; margin: 0; }
-.modalBackdrop { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; z-index: 60; background: color-mix(in srgb, var(--y-bg) 78%, transparent); backdrop-filter: blur(2px); }
-.modal { background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius); padding: 20px; width: min(720px, 100%); max-height: 85vh; overflow: auto; display: grid; gap: 14px; }
 .description { white-space: pre-wrap; font-size: 13.5px; line-height: 1.55; color: var(--y-text); margin: 0; }
 .shots { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
 

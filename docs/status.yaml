@@ -44,7 +44,7 @@ areas:
     basis: "Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector"
   - name: "Frontend platform"
     percent: 76
-    basis: "TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 145.2 kB gz; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`) plus `Skeleton`, `Toast` and `LoadError`; `ShareFolder` migrated to `Dialog`"
+    basis: "TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 145.2 kB gz; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`) plus `Skeleton`, `Toast` and `LoadError`; `ShareFolder`, Add-ons modals, recordings and step-up migrated to `Dialog`; audit and ports tables to `DataTable`"
   - name: "UX, accessibility, i18n"
     percent: 78
     basis: "axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages and a focus trap in every dialog, all in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions"

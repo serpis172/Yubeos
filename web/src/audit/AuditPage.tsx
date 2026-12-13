@@ -4,6 +4,7 @@ import { auditExportUrl, getAudit, getUnitLogs, type AuditFilters } from "../lib
 import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
+import { DataTable } from "../components/DataTable";
 import styles from "../pages/Page.module.css";
 
 const PAGE_SIZE = 50;
@@ -90,36 +91,22 @@ export function AuditPage() {
           {q.data.items.length === 0 ? (
             <p className={styles.muted}>{t("audit.empty")}</p>
           ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table className={styles.table}>
-                <thead>
-                  <tr>
-                    <th scope="col">{t("audit.time")}</th>
-                    <th scope="col">{t("audit.actor")}</th>
-                    <th scope="col">{t("audit.action")}</th>
-                    <th scope="col">{t("audit.target")}</th>
-                    <th scope="col">{t("audit.result")}</th>
-                    <th scope="col">{t("audit.ip")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {q.data.items.map((row) => (
-                    <tr key={row.id}>
-                      <td>{fmt(row.ts)}</td>
-                      <td>{row.actor || "—"}{row.role ? ` (${row.role})` : ""}</td>
-                      <td>{row.action}</td>
-                      <td>{row.target || "—"}</td>
-                      <td>
-                        <span className={`${styles.pill} ${row.result === "ok" ? styles.ok : row.result === "denied" ? styles.warn : styles.fail}`}>
-                          {row.result}
-                        </span>
-                      </td>
-                      <td>{row.ip || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              columns={[
+                { key: "time", header: t("audit.time"), render: (row) => fmt(row.ts) },
+                { key: "actor", header: t("audit.actor"), render: (row) => `${row.actor || "—"}${row.role ? ` (${row.role})` : ""}` },
+                { key: "action", header: t("audit.action"), render: (row) => row.action },
+                { key: "target", header: t("audit.target"), render: (row) => row.target || "—" },
+                { key: "result", header: t("audit.result"), render: (row) => (
+                  <span className={`${styles.pill} ${row.result === "ok" ? styles.ok : row.result === "denied" ? styles.warn : styles.fail}`}>
+                    {row.result}
+                  </span>
+                ) },
+                { key: "ip", header: t("audit.ip"), render: (row) => row.ip || "—" },
+              ]}
+              rows={q.data.items}
+              rowKey={(row) => String(row.id)}
+            />
           )}
           <div className={styles.row}>
             {cursor && (

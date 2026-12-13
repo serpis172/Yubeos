@@ -4,7 +4,7 @@ import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { getRecording, listRecordings } from "../lib/api";
-import { useFocusTrap } from "../lib/useFocusTrap";
+import { Dialog } from "../components/Dialog";
 import { useT } from "../i18n";
 import styles from "./TerminalPage.module.css";
 
@@ -116,22 +116,13 @@ export function RecordingsButton() {
     retry: false,
   });
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-
-  const trap = useFocusTrap<HTMLDivElement>(open);
-
   return (
     <>
       <button type="button" className={styles.recButton} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         {t("terminal.recordings")}
       </button>
       {open && (
-        <div ref={trap} tabIndex={-1} className={styles.recModal} role="dialog" aria-modal="true" aria-label={t("terminal.recordings")}>
+        <Dialog open onClose={() => setOpen(false)} ariaLabel={t("terminal.recordings")}>
           <div className={styles.recHead}>
             <strong>{t("terminal.recordings")}</strong>
             <button type="button" className={styles.close} aria-label={t("terminal.recordingsClose")} onClick={() => setOpen(false)}>×</button>
@@ -155,7 +146,7 @@ export function RecordingsButton() {
             </ul>
           )}
           {selected && <Player key={selected} name={selected} />}
-        </div>
+        </Dialog>
       )}
     </>
   );
