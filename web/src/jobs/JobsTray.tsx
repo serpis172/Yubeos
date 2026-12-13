@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../auth/useMe";
 import { useT, type Key } from "../i18n";
 import { ApiError, cancelJob, listJobs, startBackup, type Job } from "../lib/api";
+import { useToast } from "../components/Toast";
 import styles from "./JobsTray.module.css";
 
 /** A job is worth polling while it runs; a finished one only changes when someone starts a new job. */
@@ -17,6 +18,7 @@ export function JobsTray() {
   const t = useT();
   const me = useMe();
   const qc = useQueryClient();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const admin = me.data?.role === "admin";
@@ -35,6 +37,8 @@ export function JobsTray() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
+
+  useJobToasts(jobs.data?.items ?? [], toast.push);
 
   if (!admin) return null;
   const items = jobs.data?.items ?? [];
@@ -96,4 +100,29 @@ export function JobsTray() {
       )}
     </div>
   );
+}
+
+/**
+ * Announces a job that reached a final state since the previous poll (A-16): the tray may be closed, and the user may be
+ * on another page, so the change also goes to a toast. The first list only records the state, so opening a page does not
+ * replay the history of every finished job.
+ */
+function useJobToasts(items: Job[], push: (text: string, kind?: "info" | "success" | "error") => void) {
+  const t = useT();
+  const known = useRef(new Map<string, Job["state"]>());
+
+  useEffect(() => {
+    const next = new Map<string, Job["state"]>();
+    for (const job of items) {
+      const before = known.current.get(job.id);
+      const wasRunning = before === "queued" || before === "running";
+      if (wasRunning && !isActive(job)) {
+        if (job.state === "succeeded") push(t("toast.jobDone", { kind: job.kind }), "success");
+        else if (job.state === "failed") push(t("toast.jobFailed", { kind: job.kind }), "error");
+        else if (job.state === "cancelled") push(t("toast.jobCancelled", { kind: job.kind }), "info");
+      }
+      next.set(job.id, job.state);
+    }
+    known.current = next;
+  }, [items, push, t]);
 }

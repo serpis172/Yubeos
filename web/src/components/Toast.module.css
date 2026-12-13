@@ -1,0 +1,40 @@
+/* Toasts (A-16). Tokens only: the border follows the outcome and the theme. */
+.region {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 70;
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--y-surface-1);
+  border: 1px solid var(--y-border);
+  border-left-width: 3px;
+  border-radius: var(--y-radius);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--y-bg) 60%, transparent);
+  font-size: 13px;
+}
+.success { border-left-color: var(--y-success); }
+.error { border-left-color: var(--y-danger); }
+.info { border-left-color: var(--y-accent); }
+.text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--y-text-muted);
+  border: 1px solid transparent;
+  border-radius: calc(var(--y-radius) / 1.5);
+  font: inherit;
+  cursor: pointer;
+}
+.close:hover { background: var(--y-surface-2); border-color: var(--y-border); color: var(--y-text); }

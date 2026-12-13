@@ -19,6 +19,8 @@ test("the dashboard renders without a page error", async ({ page }) => {
 
 test("the command palette opens a page", async ({ page }) => {
   await page.goto("/");
+  // The shortcut is a document listener that the shell installs on mount: press only after the page is there.
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await page.keyboard.press("Control+k");
   const search = page.getByRole("textbox", { name: "Search pages" });
   await search.fill("files");

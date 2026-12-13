@@ -83,6 +83,40 @@ jobs:
           git diff --exit-code src/lib/api.gen.ts
       - run: npm audit --audit-level=high --omit=dev
 
+  # A-03/A-17: the browser suite and the axe scan need the real daemon and a built UI, so they get their own job.
+  # The demo runs without TLS on loopback; nothing here needs root or a VM lab.
+  web-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod, cache: true }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - name: build the UI and its dependencies
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - name: build the daemon (the UI is embedded)
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/yubeosd ./cmd/yubeosd
+      - name: start the demo daemon
+        run: |
+          /tmp/yubeosd --demo --no-tls --allow-demo-public --listen 127.0.0.1:8443 > /tmp/yubeosd.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8443/healthz > /dev/null && exit 0; sleep 1; done
+          cat /tmp/yubeosd.log; exit 1
+      - name: install Chromium with its system libraries
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: browser smoke and accessibility scan
+        working-directory: web
+        env: { YUBEOS_URL: "http://127.0.0.1:8443" }
+        run: npm run test:e2e
+      - name: daemon log on failure
+        if: failure()
+        run: cat /tmp/yubeosd.log
+
   contracts:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

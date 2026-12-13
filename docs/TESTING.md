@@ -9,11 +9,11 @@
 | Contract | `internal/api/contract_test.go` validates the JSON body of every response the fixture produces against `api/openapi.yaml` (paths relative to the `/api/v1` server base, schema of the status code actually returned, `$ref`/`type`/`required`/`properties`/`items`/`enum`/`oneOf`); `make check-schemas` validates the documents themselves | every response vs spec | every PR |
 | Unit (UI) | Vitest + Testing Library | hooks, components, theme engine, formatters | every PR |
 | Component visual | 🟦 planned (Storybook + Playwright screenshots, TD-011) | components & key pages in `--demo` | every PR (planned) |
-| E2E | 🟦 planned Playwright suite (TD-011); Go HTTP-flow tests cover the auth/API paths today | login, dashboard live data, file ops, disk alias, add-on install, theme change | every PR (planned) |
+| E2E | 🟩 Playwright against a real `yubeosd --demo` with the built UI (`web/e2e/smoke.spec.ts`, 8 cases); the Go auth-flow script covers the API | dashboard and palette, ZIP upload and extract, folder share, add-on rollback, Repo-Papers sources, recordings, activity tray | every PR (`web-e2e` job) |
 | Integration (real) | VM lab (QEMU); `make vm-test` runs the `-tags vmlab` libvirt/QEMU smoke (create, start, console, stop, delete) on a real host | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (`/files/*` runs through the per-user fsworker since 2026-12-09; no ACME) | nightly + before release |
 | Security | `govulncheck`, CodeQL (workflow present), `gitleaks` (CI), `npm audit`, `gosec` (planned), ZAP baseline vs demo, hostile-input suites, fuzzing (`go test -fuzz`) on parsers/path/manifest | | PR (static) / nightly (dynamic) |
 | Performance | 🟦 planned: `k6` (API) and Lighthouse CI have never run; the soak script (`make soak`) exists and needs the VM lab | budgets from ARCHITECTURE §1 & UI-DESIGN §6 | nightly (planned) |
-| Accessibility | 🟦 planned: axe-core in Playwright has never run (A-M11); `eslint-plugin-jsx-a11y` does run in `make lint` | each page × 2 themes | every PR (planned) |
+| Accessibility | 🟩 axe-core 4.14 through Playwright (`web/e2e/a11y.spec.ts`), fails on serious and critical; `eslint-plugin-jsx-a11y` in `make lint` | 14 pages × dark and light preset | every PR (`web-e2e` job) |
 
 ## 2. What must always have tests
 
@@ -46,7 +46,15 @@ go run ./cmd/yubeosd --demo --no-tls --listen 127.0.0.1:8443 &
 cd web && npm run test:e2e          # YUBEOS_URL overrides the default http://127.0.0.1:8443
 ```
 
-It needs a running demo with the built UI and a Chromium that Playwright can launch: `npx playwright install chromium` downloads the browser, and `npx playwright install-deps chromium` (root) installs the system libraries. It is a smoke test, not a replacement for the unit tests: each case proves a screen opens and its main action reaches the API. A machine without the system libraries cannot run it (the browser refuses to start); the VM lab runs it as part of the release checklist.
+It needs a running demo with the built UI and a Chromium that Playwright can launch: `npx playwright install chromium` downloads the browser, and `npx playwright install-deps chromium` (root) installs the system libraries. It is a smoke test, not a replacement for the unit tests: each case proves a screen opens and its main action reaches the API. A machine without the system libraries cannot run it (the browser refuses to start).
+
+The `web-e2e` CI job does all of this on `ubuntu-24.04`: it builds the UI and the daemon, starts the demo, installs Chromium with `--with-deps` and runs `npm run test:e2e`.
+
+### 5.2 Accessibility scan (axe-core)
+
+`web/e2e/a11y.spec.ts` injects `axe-core` into each page of the demo and fails on every serious or critical finding. It scans 14 pages in the dark preset and in the light one, so a theme change cannot silently break contrast. The spec sets `bypassCSP` only for the injected script: the daemon's `script-src 'self'` refuses an inline script otherwise, and the page under test is still the shipped bundle.
+
+The first run (2026-12-13) found 32 findings and closed them: the light preset foreground tokens measured 4.29–4.48:1 on surface-2, the dark preset put a white label on `#0095d5` (3.35:1), the palette button had a label that did not contain its visible text, and two tab strips held buttons that a `tablist` may not contain.
 
 ## 6. Release checklist (excerpt)
 

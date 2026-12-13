@@ -5,6 +5,7 @@ import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
 import { Skeleton } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 import styles from "./Page.module.css";
 
 /** Settings → System: what this build and this host are (`GET /system/info`), read-only, plus the admin cards. */
@@ -40,7 +41,7 @@ function SystemBody() {
       <section className={styles.card} aria-label={t("system.title")}>
         <p className={styles.hint}>{t("system.hint")}</p>
         {q.isPending && <Skeleton lines={4} label={t("system.loading")} />}
-        {q.isError && <p className={styles.error} role="alert">{t("system.failed")}</p>}
+        {q.isError && <LoadError message={t("system.failed")} onRetry={() => void q.refetch()} />}
         {q.data && (
           <table className={styles.table}>
             <tbody>
@@ -161,7 +162,7 @@ function JobsCard() {
     <section className={styles.card} aria-label={t("system.jobs")}>
       <h2>{t("system.jobs")}</h2>
       <p className={styles.hint}>{t("system.jobsHint")}</p>
-      {jobs.isError && <p className={styles.error} role="alert">{t("system.jobsFailed")}</p>}
+      {jobs.isError && <LoadError message={t("system.jobsFailed")} onRetry={() => void jobs.refetch()} />}
       {jobs.data && jobs.data.items.length === 0 && <p className={styles.muted}>{t("system.jobsEmpty")}</p>}
       <ul className={styles.list}>
         {(jobs.data?.items ?? []).map((j) => (
@@ -217,7 +218,7 @@ function NotificationsCard() {
     <section className={styles.card} aria-label={t("system.notifications")}>
       <h2>{t("system.notifications")}</h2>
       <p className={styles.hint}>{t("system.notificationsHint")}</p>
-      {q.isError && <p className={styles.error} role="alert">{t("system.failed")}</p>}
+      {q.isError && <LoadError message={t("system.failed")} onRetry={() => void q.refetch()} />}
       {q.data && (
         <p className={styles.muted}>
           {q.data.configured ? t("system.webhookConfigured", { host: q.data.host ?? "—" }) : t("system.webhookNone")}
@@ -301,7 +302,7 @@ function SmtpCard() {
     <section className={styles.card} aria-label={t("system.smtp")}>
       <h2>{t("system.smtp")}</h2>
       <p className={styles.hint}>{t("system.smtpHint")}</p>
-      {q.isError && <p className={styles.error} role="alert">{t("system.failed")}</p>}
+      {q.isError && <LoadError message={t("system.failed")} onRetry={() => void q.refetch()} />}
       {q.data && (
         <p className={styles.muted}>
           {q.data.configured

@@ -5,6 +5,7 @@ import { useT } from "../i18n";
 import { ApiError, applyShares, createShare, deleteShare, getFileRoots, listShares, type Share } from "../lib/api";
 import { parseClients } from "./clients";
 import { SmbPasswordCard } from "./SmbPasswordCard";
+import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
@@ -87,7 +88,7 @@ function SharingPageInner() {
 
       {error && <p className={styles.error} role="alert">{error}</p>}
       {notice && <p className={styles.notice} role="status">{notice}</p>}
-      {shares.isError && <p className={styles.error} role="alert">{t("sharing.loadFailed")}</p>}
+      {shares.isError && <LoadError message={t("sharing.loadFailed")} onRetry={() => void shares.refetch()} />}
       {shares.isPending && <div className={styles.card} aria-busy="true"><SkeletonTable rows={4} cols={4} label={t("sharing.loading")} /></div>}
       {shares.data?.items.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("sharing.empty")}</p></div>}
 

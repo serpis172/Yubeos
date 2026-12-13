@@ -921,6 +921,12 @@ const it: Dict = {
   "jobs.state.succeeded": "fatto",
   "jobs.state.failed": "fallito",
   "jobs.state.cancelled": "annullato",
+
+  "toast.jobDone": "Lavoro finito: {kind}.",
+  "toast.jobFailed": "Lavoro non riuscito: {kind}.",
+  "toast.jobCancelled": "Lavoro annullato: {kind}.",
+  "toast.dismiss": "Chiudi questo messaggio",
+  "load.retry": "Riprova",
 };
 
 export default it;

@@ -9,6 +9,7 @@ import {
   type AccessGroup, type AccessLevel, type AccessRule,
 } from "../lib/api";
 import { Skeleton } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 import styles from "../pages/Page.module.css";
 
 /** Access management (docs/modules/access.md): Yubeos groups and the permissions an administrator grants per root and
@@ -180,7 +181,7 @@ function AccessInner() {
 
       {error && <p className={styles.error} role="alert">{error}</p>}
       {notice && <p className={styles.success} role="status">{notice}</p>}
-      {access.isError && <p className={styles.error} role="alert">{t("access.loadFailed")}</p>}
+      {access.isError && <LoadError message={t("access.loadFailed")} onRetry={() => void access.refetch()} />}
       {access.isPending && <div className={styles.card} aria-busy="true"><Skeleton lines={6} label={t("access.loading")} /></div>}
 
       {data && (

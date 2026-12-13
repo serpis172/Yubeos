@@ -6,6 +6,7 @@ import { getLang, useT, type Key } from "../i18n";
 import { Icon } from "../shell/Icon";
 import { ApiError, addonAction, getAddonCatalog, getAddonLogs, getAddonStore, importAddon, removeAddon, type AddonStoreApp } from "../lib/api";
 import { Skeleton } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 import styles from "./Page.module.css";
 
 /** Lists installed add-ons, browses the CasaOS app store and shows container logs.
@@ -128,7 +129,7 @@ function AddonsPageInner() {
       {error && <p className={styles.error} role="alert">{error}</p>}
 
       {q.isPending && <div className={styles.card} aria-busy="true"><Skeleton lines={4} label={t("addons.loading")} tall /></div>}
-      {q.isError && <p className={styles.error} role="alert">{t("addons.loadFailed")}</p>}
+      {q.isError && <LoadError message={t("addons.loadFailed")} onRetry={() => void q.refetch()} />}
       {q.data?.unavailable && <p className={styles.error} role="status">{t("addons.dockerDown")}</p>}
 
       {q.data && items.length === 0 && (

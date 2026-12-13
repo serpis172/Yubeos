@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acknowledgeAlert, checkAlerts, getAlerts, silenceAlert, type Alert } from "../lib/api";
 import { useMe } from "../auth/useMe";
 import { getLang, useT } from "../i18n";
+import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
@@ -100,7 +101,7 @@ export function AlertsPage() {
             {t("alerts.summarySeverity", { critical: String(q.data.summary.critical), warning: String(q.data.summary.warning) })}
           </p>
         )}
-        {q.isError && <p className={styles.error} role="alert">{t("alerts.failed")}</p>}
+        {q.isError && <LoadError message={t("alerts.failed")} onRetry={() => void q.refetch()} />}
         {check.data && (
           <p className={styles.success} role="status">
             {t("alerts.checked", { opened: String(check.data.opened), resolved: String(check.data.resolved) })}

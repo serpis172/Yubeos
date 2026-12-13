@@ -139,7 +139,7 @@ export function Shell() {
 
         		<span className={styles.spacer} />
 		<JobsTray />
-		<button type="button" className={styles.paletteTrigger} aria-label={t("shell.palette")}
+		<button type="button" className={styles.paletteTrigger} aria-label={`${t("shell.palette")} ⌘K`}
 				title={t("shell.palette")} onClick={() => setPaletteOpen(true)}>
 			⌘K
 		</button>

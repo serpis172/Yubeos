@@ -72,13 +72,13 @@ Percentages are the share of the intended 1.0 scope that is **implemented, teste
 | Add-ons | 68 % | Catalogue, store, lifecycle, logs, import; no reverse proxy, config form, port allocation, live logs, signed catalogue |
 | Repo-Papers | 85 % | Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry |
 | Dashboard | 85 % | Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector |
-| Frontend platform | 70 % | TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 143.7 kB gz; no component library |
-| UX, accessibility, i18n | 66 % | Skip link, ARIA labels, palette, drawer, alerts page, terminal key bar, loading skeletons on every data page; no axe run, no visual regression, no `g d`/`?` shortcuts, icon-only row actions |
-| Tests & QA | 60 % | 59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 8.5 s; browser e2e still cannot start in CI |
+| Frontend platform | 72 % | TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 143.7 kB gz; `Skeleton`, `Toast` and `LoadError` exist, no other shared component |
+| UX, accessibility, i18n | 72 % | axe-core clean on 14 pages × 2 themes (serious and critical) in the `web-e2e` job; skip link, ARIA labels, palette, drawer, alerts page, terminal key bar, skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions |
+| Tests & QA | 64 % | 59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 9 s; Playwright (10 cases) and axe now run in the `web-e2e` job |
 | Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab |
 | Documentation | 91 % | Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; the UI-DESIGN performance promises are still unmeasured |
 
-**Overall 76 %.** Feature work alone: 76 %. 1.0 gate (tests + release + security acceptance): **55 %**, because it depends almost entirely on the VM lab (TD-007).
+**Overall 77 %.** Feature work alone: 76 %. 1.0 gate (tests + release + security acceptance): **58 %**, because it depends almost entirely on the VM lab (TD-007).
 <!-- status:end -->
 
 Read it as: *the product is broadly complete and both halves are green on this machine; the proof on real hardware is still missing.* Wave 0 is closed (2026-12-12); A.1/A.2 (VM lab, coverage gate) remain the path to 1.0.
@@ -97,7 +97,7 @@ Read it as: *the product is broadly complete and both halves are green on this m
 | A-M08 | VM snapshots, autostart, VNC proxy, extra disks, cloud-init | The section is usable but not a daily driver | `docs/modules/vms.md`, `docs/API.md` §3 |
 | A-M09 | `/ws/events` event stream | Every module polls instead (A-E03) | `docs/API.md` §3: “not implemented” |
 | ~~A-M10~~ | ~~Contract tests (response validation against `openapi.yaml`)~~ **Closed 2026-12-13:** `internal/api/contract_test.go` validates every JSON body the suite produces against the response schema of the method and path, and `TestContractRejectsAnIncompleteBody` proves a missing required field fails | — | — |
-| A-M11 | Accessibility and visual-regression automation | `eslint-plugin-jsx-a11y` is configured, but no axe run and no screenshot comparison has ever executed | `docs/TESTING.md` §1, TD-011, no `axe` in `web/package.json` |
+| ~~A-M11~~ | ~~Accessibility and visual-regression automation~~ **Closed 2026-12-13:** `web/e2e/a11y.spec.ts` runs axe-core 4.14 on 14 pages in the dark and the light preset and fails on serious or critical findings; the `web-e2e` job runs it. Screenshot comparison is still absent | — | — |
 | ~~A-M12~~ | ~~Mobile terminal key bar (Esc, Tab, Control, arrows)~~ **Closed 2026-12-12:** `TerminalPage.tsx` renders a key bar under the tabs below 900 px (Esc, Tab, ^C, ^D, ^Z, four arrows, 36 px targets) that writes to the live session through `TerminalView`'s `sendRef` | — | — |
 | ~~A-M13~~ | ~~Alerts page and navigation entry~~ **Closed 2026-12-12:** `web/src/alerts/AlertsPage.tsx` (`/alerts`, sidebar entry under Dashboard) with the history, filters by state/severity/rule, resolution time, acknowledger, and the admin actions; `AlertsPanel` stays as the dashboard card | — | — |
 | A-M14 | Screenshots, demo video, independent security review | Part of the 1.0 gate | `docs/RELEASE.md` |
@@ -113,7 +113,7 @@ Read it as: *the product is broadly complete and both halves are green on this m
 | A-I03 | Other thin packages | `internal/journal` **100 %** since 2026-12-12 (`journal_test.go`: closed unit list, line bounds, demo tail, helper call and its error path); still thin: `internal/priv` 22.2 %, `internal/identity` 34 %, `internal/backup` 56.3 %, `internal/shares` 57 % | ≥ 70 % each, or an explicit exception in TESTING |
 | A-I04 | Coverage is reported, never enforced | the CI `go` job prints `go tool cover -func \| tail -1` and continues on any number, while the real figure is 59.0 % | fail the job under the agreed threshold, upload the profile |
 | ~~A-I05~~ | ~~Generated client freshness~~ **Closed:** the `web` job runs `npm run gen` + `git diff --exit-code src/lib/api.gen.ts` (it will work again once A-M16 is fixed) | — | — |
-| A-I06 | Browser e2e | `web/e2e/smoke.spec.ts` is 94 lines, type-checked, never executed (no Chromium libs in CI, no job) | a CI job with `--with-deps chromium`, or a nightly VM-lab job |
+| ~~A-I06~~ | ~~Browser e2e~~ **Closed 2026-12-13:** the `web-e2e` CI job builds the UI and the daemon, starts the demo, installs Chromium with `--with-deps` and runs the 8 smoke cases plus the axe scan; all 10 pass locally | — | — |
 | A-I07 | i18n | Hand-rolled dictionary (`web/src/i18n/index.tsx`) instead of i18next; no ICU plurals; both languages in the main chunk; the `en`/`it` parity test exists but hardcoded strings bypass it entirely; `pages/Placeholder.tsx` prints hardcoded English (“This section is specified in the documentation…”) | i18next (or a documented exception), plural rules, CI key check, strings removed from JSX |
 | A-I08 | ~~File ZIP goes through the daemon~~ **Closed 2026-12-10:** `Archive` walks the worker (TD-042) | — | — |
 | A-I09 | Terminal process model | ADR-0014 fallback: no PAM session, no `loginctl`, and the packaged helper's `NoNewPrivileges=yes` + AppArmor deny `/home/**` block `sudo` and writes in `$HOME` (TD-033) | run S-3 in the lab, then `systemd-run --pty` |
@@ -172,9 +172,10 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Add a test for `internal/journal` and lift `internal/priv` (22.2 %), `internal/identity` (34 %) and `internal/shares` (57 %) above 70 %.
 - Acceptance: total ≥ 70 %, `auth` ≥ 80 %, `privd` ≥ 70 %, `api` ≥ 65 %, and CI fails under the threshold (`-coverprofile` + `go tool cover -func` compared with `awk`).
 
-**A-03 · Front-end checks that never ran (A-I06, A-M11)** · effort M · after A-22/A-23
+**A-03 · Front-end checks that never ran (A-I06, A-M11)** · effort M · **shipped 2026-12-13 (not yet run on GitHub)**
 - `web` job: `npx playwright install --with-deps chromium`, start the demo (`--demo --no-tls`), run `npm run test:e2e`; keep the generated-client diff step.
 - Add `@axe-core/playwright`; scan each page in two themes; fail on serious/critical violations.
+- **Shipped:** a separate `web-e2e` job in `.github/workflows/ci.yml` (build UI and daemon, wait for `/healthz`, `npx playwright install --with-deps chromium`, `npm run test:e2e`, daemon log on failure) and `web/e2e/a11y.spec.ts`. The scan injects the `axe-core` build from the dev dependency instead of adding `@axe-core/playwright`: one less wrapper and the same ruleset. **Run locally on 2026-12-13:** 8 smoke cases and 2 axe cases pass against `yubeosd --demo` (10/10 in 22 s). **Not observed:** the job on GitHub's runners.
 - Acceptance: the `web` job green end to end, with the Playwright report attached.
 
 **A-04 · Release path (A-M02, A-I12)** · effort M–L
@@ -238,12 +239,13 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 
 **A-16 · Loading, empty and error states (A-E11)** · effort S–M · **done 2026-12-13**
 - `Skeleton` on every data card and table, reserved heights, a single error surface per page (problem title + retry), and a toast when a job finishes.
-- **Shipped:** `web/src/components/Skeleton.tsx` (`Skeleton` bars with `lines` and `tall`, `SkeletonTable` with `rows`/`cols`, a screen-reader label, reserved height, no animation under `prefers-reduced-motion`) and its use on Access, Files, Disks, Sharing, VMs, Add-ons, Repo-Papers, System, Audit, Alerts, Security, the Repo-Papers library, the auth gate and the route fallback. **Open:** the toast when a job finishes, and a retry button on the per-page error line (the line already prints the problem title).
+- **Shipped:** `web/src/components/Skeleton.tsx` (`Skeleton` bars with `lines` and `tall`, `SkeletonTable` with `rows`/`cols`, a screen-reader label, reserved height, no animation under `prefers-reduced-motion`) and its use on Access, Files, Disks, Sharing, VMs, Add-ons, Repo-Papers, System, Audit, Alerts, Security, the Repo-Papers library, the auth gate and the route fallback. **Also shipped (second half of the item):** `web/src/components/LoadError.tsx` (the error line plus a “Try again” that re-runs the same query) on 12 pages and 15 error lines, and `web/src/components/Toast.tsx` (`ToastProvider` with a polite live region, at most four messages, 6 s for a success and 10 s for a failure) mounted in `App`; `JobsTray` announces a job that moved from queued or running to done, failed or cancelled, and the first list only records state so opening a page does not replay history.
 - Acceptance: throttled network shows structure, not a blank page; no page prints a bare “Loading…”.
 
-**A-17 · Accessibility (A-M11)** · effort M
+**A-17 · Accessibility (A-M11)** · effort M · **automated half done 2026-12-13**
 - Fix the axe findings, focus trap and restore in dialogs and the drawer, table headers and captions, contrast in the three presets, 32 px minimum hit areas, `prefers-reduced-motion`.
-- Acceptance: axe clean (serious/critical) on every page × 2 themes; keyboard-only pass of files, disks, add-ons and settings.
+- **Shipped:** `web/e2e/a11y.spec.ts` (axe-core 4.14, 14 pages × dark and light, serious and critical only) and the fixes it found — the light preset foreground tokens (`accent` `#0078b0` → `#006ba0`, `success` `#1a7f37` → `#176f30`, `warning` `#9a6700` → `#8a5c00`, plus `tokens.css`), the dark preset button label (`accentContrast` white → `#0b1116`, 3.35:1 → 5.66:1), the palette button label (`Search pages ⌘K`), the Repo-Papers tab strip (the actions moved out of the `tablist`) and the terminal tab strip (a `group` of toggle buttons, because each tab carries its own close button and a `tablist` may hold tabs only). **Open:** the keyboard-only pass, the focus trap in dialogs, 32 px hit areas.
+- Acceptance: axe clean (serious/critical) on every page × 2 themes ✅ 2026-12-13; keyboard-only pass of files, disks, add-ons and settings open.
 
 **A-24 · Test speed (A-E13, A-I15)** · effort XS · **done 2026-12-12**
 - Set `pool: 'vmThreads'` (or `isolate: false`) in `web/vitest.config.ts` and create `userEvent` once in `web/src/test/setup.ts`.
@@ -252,9 +254,10 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 
 #### Wave 4 — architecture and hygiene (continuous)
 
-**A-18 · Split `internal/api` (A-E05)** · effort M
+**A-18 · Split `internal/api` (A-E05)** · effort M · **done (verified 2026-12-13)**
 - Group by module, keep `server.go` as wiring only, move host facts and console tickets into their own files/packages; add handler tests with the existing `helpers_test.go` fixtures.
-- Acceptance: no file over ~600 lines; `server.go` under 250; the route table unchanged (117 paths).
+- **Measured:** 11 388 lines in 57 files; the largest is `factors_flow_test.go` at 540 lines and no file passes 600; `server.go` is 224 lines and holds only `Options`, `Server`, the `register*` calls and the middleware chain. The split happened while the modules landed; this row records that the acceptance criteria hold.
+- Acceptance: no file over ~600 lines ✅ 540; `server.go` under 250 ✅ 224; the route table unchanged (117 paths) ✅ no route was added or removed here.
 
 **A-19 · Single status source (A-E06, A-E12)** · effort S · **done 2026-12-13**
 - `docs/status.yaml` (area, phase, percent, blockers) generated into README/ROADMAP tables by `make docs`; `nav.ts` phase numbers derived or removed.
@@ -326,7 +329,23 @@ Three plan items that need no real host, and the horizontal scroll that was left
 
 **Scorecard after this pass:** Core platform 82 → 84 % (the contract is enforced), UX 62 → 66 % (loading skeletons; still no axe run), Tests and QA 57 → 60 % (contract tests; coverage gate still missing), Documentation 90 → 91 %. **Overall 76 %. Feature work 76 %. The 1.0 gate stays at ~55 %**, because it still depends on the lab and the release path. The table in [A.2](#a2-scorecard) is generated from `docs/status.yaml`.
 
-Still open, in the order the plan gives: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-03 (Playwright and axe in CI), A-04 (release path), A-06…A-08 (add-on proxy, storage completion, VMs), A-13 (component library), A-15, A-17 (i18next, accessibility), A-18 and A-20 (split `internal/api`, `/ws/events`), plus the toast and the per-page retry that A-16 lists as open.
+Still open, in the order the plan gives: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-04 (release path), A-06…A-08 (add-on proxy, storage completion, VMs), A-13 (component library), A-15 (i18next), the keyboard pass and dialog focus trap of A-17, and A-20 (`/ws/events`).
+
+### A.11 Fourth pass, 2026-12-13 (evening)
+
+The two halves A-16 still listed as open, plus the accessibility and browser gates that had never run.
+
+| Item | What changed | Evidence |
+|---|---|---|
+| A-16 | `web/src/components/LoadError.tsx`: the per-card error line plus a **Try again** that re-runs the same query, on 12 pages and 15 error lines (a mutation error keeps its button-less line). `web/src/components/Toast.tsx`: `ToastProvider` in `App`, a polite live region, four messages at most, 6 s for a success and 10 s for a failure, no empty region when there is nothing to say; `JobsTray` announces queued/running → done/failed/cancelled and the first list only records state | `Toast.test.tsx` (2 tests), `npm test` 88/88 in 9.2 s |
+| A-M11, A-17 (part) | `web/e2e/a11y.spec.ts`: axe-core 4.14 injected from the dev dependency, 14 pages × dark and light preset, fails on serious and critical. The 32 findings of the first run are fixed: light preset foreground tokens moved to 4.5:1 or more on surface-2 (`accent` `#006ba0`, `success` `#176f30`, `warning` `#8a5c00`, also in `tokens.css`), the dark preset button label is dark on `#0095d5` (3.35 → 5.66:1), the palette button label contains its visible `⌘K`, the Repo-Papers actions left the `tablist`, and the terminal tab strip is a `group` of toggle buttons because each tab carries a close button | `npx playwright test a11y` — 2/2, 28 scans, no serious or critical finding |
+| A-I06, A-03 | New `web-e2e` CI job: build the UI and the daemon, wait for `/healthz`, `npx playwright install --with-deps chromium`, `npm run test:e2e`, daemon log on failure | 10/10 together locally (8 smoke + 2 axe, 22 s) against `yubeosd --demo`; the job itself has not run on GitHub yet |
+| A-18 | The split is verified rather than changed: 57 files, largest 540 lines, `server.go` 224 lines and only wiring | `wc -l internal/api/*.go` |
+| smoke fix | The palette case pressed `Ctrl+K` before the shell had mounted its listener, so it waited 30 s for a dialog that never opened; it now waits for the dashboard heading first | `npx playwright test smoke` 8/8 |
+
+**Scorecard after this pass:** UX and accessibility 66 → 72 % (axe clean on 28 scans, toast and retry everywhere; the keyboard pass is still missing), Tests and QA 60 → 64 % (the browser suite and the scan run in CI), Frontend platform 70 → 72 % (three shared components). **Overall 77 %. Feature work 76 %. The 1.0 gate 58 %**, because the lab and the release path are still untouched. The table in [A.2](#a2-scorecard) is generated from `docs/status.yaml`.
+
+Still open: A-01 (VM lab), A-02 (coverage gates and security-path tests), A-04 (release path), A-06…A-08, A-13 (component library), A-15 (i18next), A-20 (`/ws/events`), and the manual half of A-17 (keyboard-only pass, dialog focus trap, 32 px hit areas).
 
 ## Phases
 

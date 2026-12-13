@@ -1,0 +1,24 @@
+/* The shared error line: the same look as Page.module.css .error, plus a retry button. */
+.error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: var(--y-surface-2);
+  border: 1px solid var(--y-danger);
+  border-radius: var(--y-radius);
+  padding: 10px 12px;
+  margin: 0;
+}
+.text { flex: 1; min-width: 160px; }
+.retry {
+  background: var(--y-surface-1);
+  color: var(--y-text);
+  border: 1px solid var(--y-border);
+  border-radius: var(--y-radius);
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.retry:hover { border-color: var(--y-accent); color: var(--y-accent); }

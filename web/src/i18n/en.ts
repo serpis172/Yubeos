@@ -920,6 +920,12 @@ const en = {
   "jobs.state.succeeded": "done",
   "jobs.state.failed": "failed",
   "jobs.state.cancelled": "cancelled",
+
+  "toast.jobDone": "Job finished: {kind}.",
+  "toast.jobFailed": "Job failed: {kind}.",
+  "toast.jobCancelled": "Job cancelled: {kind}.",
+  "toast.dismiss": "Dismiss this message",
+  "load.retry": "Try again",
 } as const;
 
 export default en;

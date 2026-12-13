@@ -11,6 +11,7 @@ import { allNavItems } from "../shell/nav";
 import { useT } from "../i18n";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Skeleton } from "../components/Skeleton";
+import { ToastProvider } from "../components/Toast";
 
 // Only the dashboard and the sign-in/setup pages are in the initial chunk. Every other page loads on first visit
 // (A-E01/A-14): the terminal brings xterm.js with it, and the disk, file and add-on pages bring their own code.
@@ -44,7 +45,8 @@ export function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <Routes>
+          <ToastProvider>
+            <Routes>
             <Route path="/setup" element={<SetupPage />} />
             <Route element={<RequireAuth />}>
               <Route element={<PrefsProvider><Shell /></PrefsProvider>}>
@@ -66,7 +68,8 @@ export function App() {
                 <Route path="*" element={<Placeholder />} />
               </Route>
             </Route>
-          </Routes>
+            </Routes>
+          </ToastProvider>
         </BrowserRouter>
       </QueryClientProvider>
     </ErrorBoundary>

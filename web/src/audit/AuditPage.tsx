@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { auditExportUrl, getAudit, getUnitLogs, type AuditFilters } from "../lib/api";
 import { getLang, useT } from "../i18n";
+import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
@@ -75,7 +76,7 @@ export function AuditPage() {
       </section>
 
       {q.isPending && <SkeletonTable rows={6} cols={5} label={t("audit.loading")} />}
-      {q.isError && <p className={styles.error} role="alert">{t("audit.failed")}</p>}
+      {q.isError && <LoadError message={t("audit.failed")} onRetry={() => void q.refetch()} />}
       {q.data && (
         <section className={styles.card} aria-label={t("audit.entries")}>
           {!q.data.chain.ok && (
@@ -162,7 +163,7 @@ function UnitLogsCard() {
           {load.isPending ? t("audit.loading") : t("audit.loadLogs")}
         </button>
       </div>
-      {load.isError && <p className={styles.error} role="alert">{t("audit.logFailed")}</p>}
+      {load.isError && <LoadError message={t("audit.logFailed")} onRetry={() => load.mutate(unit)} />}
       {load.data && load.data.lines.length === 0 && <p className={styles.muted}>{t("audit.logEmpty")}</p>}
       {load.data && load.data.lines.length > 0 && (
         <pre className={styles.logs}>{load.data.lines.join("\n")}</pre>

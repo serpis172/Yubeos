@@ -124,7 +124,9 @@ function TerminalPageInner() {
       {forbidden && <p className={styles.notice} role="alert">{t("terminal.disabled")}</p>}
       {createError && !forbidden && <p className={styles.notice} role="alert">{createError}</p>}
 
-      <div className={styles.tabs} role="tablist" aria-label={t("terminal.title")}>
+      {/* Each tab carries its own close button, so this is a group of toggle buttons, not the ARIA tabs pattern
+          (a tablist may hold tabs only, and a nested control inside a tab is not reachable). */}
+      <div className={styles.tabs} role="group" aria-label={t("terminal.title")}>
         {items.map((s, i) =>
           renaming === s.id ? (
             <form
@@ -154,8 +156,7 @@ function TerminalPageInner() {
             <div key={s.id} className={styles.tab} data-active={s.id === active}>
               <button
                 type="button"
-                role="tab"
-                aria-selected={s.id === active}
+                aria-pressed={s.id === active}
                 className={styles.tabButton}
                 title={t("terminal.renameHint")}
                 onClick={() => setActive(s.id)}

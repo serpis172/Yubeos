@@ -32,14 +32,17 @@ export const PRESETS: Theme[] = [
   {
     schemaVersion: 1, id: "yubeos-blue", name: "Yubeos Blue", base: "dark",
     colors: { bg: "#0f1318", surface1: "#161b22", surface2: "#1d242d", border: "#2a3340", text: "#e6edf3", textMuted: "#8b98a9", accent: "#0095d5",
-      accentContrast: "#ffffff", success: "#3fb950", warning: "#d29922", danger: "#f85149", info: "#58a6ff", chart: CHART },
+      // white on this blue is 3.35:1, this dark label is 5.66:1 (axe, ROADMAP A-17)
+      accentContrast: "#0b1116", success: "#3fb950", warning: "#d29922", danger: "#f85149", info: "#58a6ff", chart: CHART },
     typography, shape: { radiusPx: 8, density: "comfortable", elevation: "soft" },
   },
   {
     schemaVersion: 1, id: "yubeos-light", name: "Yubeos Light", base: "light",
-    colors: { bg: "#f4f6f9", surface1: "#ffffff", surface2: "#eef1f5", border: "#d5dbe3", text: "#1b2430", textMuted: "#5b6878", accent: "#0078b0",
-      accentContrast: "#ffffff", success: "#1a7f37", warning: "#9a6700", danger: "#cf222e", info: "#0969da",
-      chart: ["#0078b0", "#1a7f37", "#9a6700", "#cf222e", "#8250df", "#0969da", "#bf3989", "#0550ae"] },
+    // Foreground tokens are dark enough for 4.5:1 on surface-2 (#eef1f5), where the pills and links live: the first
+    // values of this preset measured 4.29–4.48 and failed the axe run of docs/ROADMAP.md A-17.
+    colors: { bg: "#f4f6f9", surface1: "#ffffff", surface2: "#eef1f5", border: "#d5dbe3", text: "#1b2430", textMuted: "#5b6878", accent: "#006ba0",
+      accentContrast: "#ffffff", success: "#176f30", warning: "#8a5c00", danger: "#cf222e", info: "#0969da",
+      chart: ["#006ba0", "#176f30", "#8a5c00", "#cf222e", "#8250df", "#0969da", "#bf3989", "#0550ae"] },
     typography, shape: { radiusPx: 8, density: "comfortable", elevation: "soft" },
   },
   {

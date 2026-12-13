@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, addLibraryItem, getPapers, getRepos, getRepoSources, getTopics, refreshRepoPapers, setRepoSource, setRepoState } from "../lib/api";
+import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 import { Library } from "./Library";
@@ -88,13 +89,16 @@ export function RepoPapersPage() {
 
       <Library />
 
-      <div className={styles.row} role="tablist">
-        <button className={tab === "repos" ? styles.button : styles.secondary} role="tab" aria-selected={tab === "repos"} onClick={() => setTab("repos")}>
-          {t("rp.repos")}
-        </button>
-        <button className={tab === "papers" ? styles.button : styles.secondary} role="tab" aria-selected={tab === "papers"} onClick={() => setTab("papers")}>
-          {t("rp.papers")}
-        </button>
+      <div className={styles.row}>
+        {/* Only tabs may sit in a tablist (axe aria-required-children): the buttons below the tabs are brothers. */}
+        <div className={styles.row} role="tablist" aria-label={t("rp.title")}>
+          <button className={tab === "repos" ? styles.button : styles.secondary} role="tab" aria-selected={tab === "repos"} onClick={() => setTab("repos")}>
+            {t("rp.repos")}
+          </button>
+          <button className={tab === "papers" ? styles.button : styles.secondary} role="tab" aria-selected={tab === "papers"} onClick={() => setTab("papers")}>
+            {t("rp.papers")}
+          </button>
+        </div>
         <SourcesButton />
         <span className={styles.grow} />
         <button className={styles.secondary} disabled={busy} onClick={() => void refresh()}>{busy ? t("rp.refreshing") : `${t("rp.refresh")} ↻`}</button>
@@ -116,7 +120,7 @@ export function RepoPapersPage() {
 
       {error && <p className={styles.error} role="alert">{error}</p>}
       {list.isPending && <div className={styles.card} aria-busy="true"><SkeletonTable rows={6} cols={4} label={t("rp.loading")} /></div>}
-      {list.isError && <p className={styles.error} role="alert">{t("rp.loadFailed")}</p>}
+      {list.isError && <LoadError message={t("rp.loadFailed")} onRetry={() => void list.refetch()} />}
       {updated && <p className={styles.muted}>{t("rp.updated", { when: updated })}</p>}
       {list.data && (tab === "repos" ? repos.data!.items.length : papers.data!.items.length) === 0 && (
         <div className={styles.card}><p className={styles.muted}>{t("rp.empty")}</p></div>

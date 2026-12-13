@@ -39,18 +39,18 @@ describe("Terminal page", () => {
   it("saves a tab name on Enter and drops it on Escape", async () => {
     routeFetch({ "GET /terminal/sessions": jsonRes({ items: [SESSION] }) });
     page();
-    const tab = await screen.findByRole("tab", { name: "Terminal 1" });
+    const tab = await screen.findByRole("button", { name: "Terminal 1" });
     fireEvent.doubleClick(tab);
     const input = await screen.findByRole("textbox");
     fireEvent.change(input, { target: { value: "build box" } });
     fireEvent.submit(input.closest("form")!);
-    expect(await screen.findByRole("tab", { name: "build box" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "build box" })).toBeInTheDocument();
 
-    fireEvent.doubleClick(screen.getByRole("tab", { name: "build box" }));
+    fireEvent.doubleClick(screen.getByRole("button", { name: "build box" }));
     const again = await screen.findByRole("textbox");
     fireEvent.change(again, { target: { value: "oops" } });
     fireEvent.keyDown(again, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
-    expect(screen.getByRole("tab", { name: "build box" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "build box" })).toBeInTheDocument();
   });
 });

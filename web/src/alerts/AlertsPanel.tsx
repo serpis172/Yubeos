@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acknowledgeAlert, checkAlerts, getAlerts, silenceAlert } from "../lib/api";
 import { useMe } from "../auth/useMe";
 import { getLang, useT } from "../i18n";
+import { LoadError } from "../components/LoadError";
 import { Skeleton } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
@@ -47,7 +48,7 @@ export function AlertsPanel() {
       </div>
       <p className={styles.hint}>{t("alerts.hint")}</p>
       {q.isPending && <Skeleton lines={3} label={t("alerts.loading")} />}
-      {q.isError && <p className={styles.error} role="alert">{t("alerts.failed")}</p>}
+      {q.isError && <LoadError message={t("alerts.failed")} onRetry={() => void q.refetch()} />}
       {ack.isError && <p className={styles.error} role="alert">{String((ack.error as Error).message)}</p>}
       {silence.isError && <p className={styles.error} role="alert">{String((silence.error as Error).message)}</p>}
       {check.data && (

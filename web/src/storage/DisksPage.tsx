@@ -7,6 +7,7 @@ import {
   scrubPool, setDataset, setDiskMeta,
 } from "../lib/api";
 import { DatasetPanel } from "./DatasetPanel";
+import { LoadError } from "../components/LoadError";
 import { Skeleton } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 
@@ -102,7 +103,7 @@ export function DisksPage() {
 
       <h2>{t("disks.disks")}</h2>
       {disks.isPending && <div className={styles.card} aria-busy="true"><Skeleton lines={5} label={t("disks.loading")} tall /></div>}
-      {disks.isError && <p className={styles.error} role="alert">{t("disks.loadFailed")}</p>}
+      {disks.isError && <LoadError message={t("disks.loadFailed")} onRetry={() => void disks.refetch()} />}
       {disks.data?.items.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("disks.empty")}</p></div>}
 
       <ul className={styles.list}>
@@ -191,7 +192,7 @@ export function DisksPage() {
           </ul>
         </div>
       )}
-      {openPool && datasets.isError && <p className={styles.error} role="alert">{t("disks.loadFailed")}</p>}
+      {openPool && datasets.isError && <LoadError message={t("disks.loadFailed")} onRetry={() => void datasets.refetch()} />}
     </section>
   );
 }

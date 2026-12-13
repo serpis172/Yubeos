@@ -12,6 +12,7 @@ import {
 } from "../lib/api";
 import { getLang, useT } from "../i18n";
 import { Skeleton } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 import styles from "./Page.module.css";
 
 const fmt = (iso: string | undefined) => (iso ? new Date(iso).toLocaleDateString(getLang(), { year: "numeric", month: "short", day: "numeric" }) : "");
@@ -60,7 +61,7 @@ function FactorsCard() {
   };
 
   if (q.isPending) return <Card title={t("sec.factors")}><Skeleton lines={3} label={t("sec.loading")} /></Card>;
-  if (q.isError) return <Card title={t("sec.factors")}><p className={styles.error}>{t("sec.loadFailed")}</p></Card>;
+  if (q.isError) return <Card title={t("sec.factors")}><LoadError message={t("sec.loadFailed")} onRetry={() => void q.refetch()} /></Card>;
   const f = q.data;
 
   if (adding === "totp") return <Card title={t("sec.factors")}><TotpEnroll onEnrolled={(codes) => { refresh(); setAdding({ codes }); }} onCancel={() => setAdding(null)} /></Card>;
@@ -128,7 +129,7 @@ function DevicesCard() {
     <Card title={t("sec.devices")} hint={t("sec.devicesHint")}>
       {error && <p className={styles.error} role="alert">{error}</p>}
       {q.isPending && <Skeleton lines={3} label={t("sec.loading")} />}
-      {q.isError && <p className={styles.error}>{t("sec.loadFailed")}</p>}
+      {q.isError && <LoadError message={t("sec.loadFailed")} onRetry={() => void q.refetch()} />}
       {q.data && (
         <ul className={styles.list}>
           {q.data.items.map((d) => (
@@ -232,7 +233,7 @@ function TokensCard() {
         </div>
       )}
       {q.isPending && <Skeleton lines={3} label={t("sec.loading")} />}
-      {q.isError && <p className={styles.error}>{t("tokens.loadFailed")}</p>}
+      {q.isError && <LoadError message={t("tokens.loadFailed")} onRetry={() => void q.refetch()} />}
       {q.data && q.data.length === 0 && <p className={styles.muted}>{t("tokens.empty")}</p>}
       <ul className={styles.list}>
         {(q.data ?? []).map((tok) => (
@@ -268,7 +269,7 @@ function RemoteCard() {
   const q = useQuery({ queryKey: ["remote-status"], queryFn: ({ signal }) => getRemoteStatus(signal) });
   const [error, setError] = useState("");
   if (q.isPending) return <Card title={t("sec.remote")}><Skeleton lines={3} label={t("sec.loading")} /></Card>;
-  if (q.isError) return <Card title={t("sec.remote")}><p className={styles.error}>{t("sec.loadFailed")}</p></Card>;
+  if (q.isError) return <Card title={t("sec.remote")}><LoadError message={t("sec.loadFailed")} onRetry={() => void q.refetch()} /></Card>;
   const s = q.data;
   const toggle = async () => {
     setError("");
