@@ -34,9 +34,20 @@ export function setLang(l: Lang): void {
   listeners.forEach((fn) => fn());
 }
 
+/**
+ * The plural form of a count. The dictionary keeps the plain key as the "other" form and adds `key_one` (plus
+ * `key_zero`, `key_two`, `key_few`, `key_many` where a language needs them); `Intl.PluralRules` picks the form for the
+ * current language, so English "1 line / 3 lines" and Italian "1 riga / 3 righe" come from the same call site.
+ */
+function pluralKey(key: Key, count: number): Key {
+  const form = `${key}_${new Intl.PluralRules(current).select(count)}` as Key;
+  return form in en ? form : key;
+}
+
 /** Translate outside React (messages built in handlers). Prefer useT() in components so they re-render on change. */
 export function t(key: Key, vars?: Record<string, string | number>): string {
-  let s: string = dicts[current][key] ?? en[key];
+  const resolved = typeof vars?.count === "number" ? pluralKey(key, vars.count) : key;
+  let s: string = dicts[current][resolved] ?? en[resolved];
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
   return s;
 }

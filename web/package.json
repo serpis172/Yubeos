@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build && node ../scripts/keep-dist.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-    "lint": "eslint . && node ../scripts/check-raw-colors.mjs",
+    "lint": "eslint . && node ../scripts/check-raw-colors.mjs && node ../scripts/check-i18n.mjs",
     "test": "vitest run",
     "size": "node ../scripts/check-bundle.mjs",
     "test:e2e": "playwright test",

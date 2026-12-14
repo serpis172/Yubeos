@@ -848,6 +848,7 @@ const en = {
   "files.stale": "The file changed on disk since you opened it. Reload it and apply your change again.",
   "files.reload": "Reload",
   "files.lines": "{count} lines",
+  "files.lines_one": "{count} line",
   "files.wrap": "Wrap lines",
   "files.noWrap": "No wrap",
   "files.mime": "{mime}",

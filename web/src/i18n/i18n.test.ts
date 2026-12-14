@@ -15,6 +15,17 @@ describe("i18n", () => {
     }
   });
 
+  it("uses the plural form for a count", () => {
+    const before = getLang();
+    setLang("en");
+    expect(t("files.lines", { count: 1 })).toBe("1 line");
+    expect(t("files.lines", { count: 3 })).toBe("3 lines");
+    setLang("it");
+    expect(t("files.lines", { count: 1 })).toBe("1 riga");
+    expect(t("files.lines", { count: 3 })).toBe("3 righe");
+    setLang(before);
+  });
+
   it("switches language and interpolates", () => {
     const before = getLang();
     setLang("it");
