@@ -4,10 +4,16 @@ import { useMe } from "../auth/useMe";
 import { useT, type Key } from "../i18n";
 import { ApiError, cancelJob, listJobs, startBackup, type Job } from "../lib/api";
 import { useToast } from "../components/Toast";
+import { Badge, type BadgeTone } from "../components";
 import styles from "./JobsTray.module.css";
 
 /** A job is worth polling while it runs; a finished one only changes when someone starts a new job. */
 const isActive = (job: Job): boolean => job.state === "queued" || job.state === "running";
+
+/** One tone per job state, so the tray and the System page draw the same colour for the same state. */
+const JOB_TONE: Record<string, BadgeTone> = {
+  queued: "warn", running: "info", succeeded: "ok", failed: "danger", cancelled: "warn",
+};
 
 /**
  * The jobs tray (docs/ROADMAP.md follow-ups): the registry behind GET /api/v1/jobs is admin-only, so the button is
@@ -80,7 +86,7 @@ export function JobsTray() {
                 <li key={job.id} className={styles.item}>
                   <div className={styles.row}>
                     <b>{job.kind}</b>
-                    <span className={styles.state} data-state={job.state}>{t(`jobs.state.${job.state ?? ""}` as Key)}</span>
+                    <Badge tone={JOB_TONE[job.state] ?? "neutral"}>{t(`jobs.state.${job.state ?? ""}` as Key)}</Badge>
                   </div>
                   <progress className={styles.bar} max={100} value={Math.round(job.progress * 100)} aria-label={job.kind} />
                   <div className={styles.row}>

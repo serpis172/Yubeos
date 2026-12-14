@@ -10,6 +10,7 @@ import {
 } from "../lib/api";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
+import { Badge, DataTable, type DataTableColumn } from "../components";
 import styles from "../pages/Page.module.css";
 
 /** Access management (docs/modules/access.md): Yubeos groups and the permissions an administrator grants per root and
@@ -173,6 +174,25 @@ function AccessInner() {
     return found ? `${found.label} (${found.path})` : path;
   };
 
+  const ruleColumns: DataTableColumn<AccessRule>[] = [
+    { key: "root", header: t("access.root"), render: (r) => rootLabel(r.root) },
+    { key: "folder", header: t("access.folder"), render: (r) => r.path || t("access.wholeRoot") },
+    { key: "subject", header: t("access.subject"), render: (r) => (r.subjectKind === "group" ? `@${r.subject}` : r.subject) },
+    {
+      key: "level",
+      header: t("access.level"),
+      render: (r) => <Badge tone={r.level === "write" ? "ok" : "neutral"}>{levelLabel(r.level)}</Badge>,
+    },
+    {
+      key: "actions",
+      header: "",
+      headerLabel: t("access.actions"),
+      render: (r) => (
+        <button className={styles.link} disabled={busy} onClick={() => removeRule(r)}>{t("access.delete")}</button>
+      ),
+    },
+  ];
+
   return (
     <section className={styles.page}>
       <h1>{t("access.title")}</h1>
@@ -199,12 +219,12 @@ function AccessInner() {
                     <span className={styles.row}>
                       {g.members.length === 0 && <span className={styles.muted}>{t("access.noMembers")}</span>}
                       {g.members.map((m) => (
-                        <span key={m} className={styles.pill}>
+                        <Badge key={m}>
                           {m}{" "}
                           <button className={styles.link} disabled={busy}
                             aria-label={`${t("access.removeMember")}: ${m}`}
                             onClick={() => void act(() => removeAccessGroupMember(g.name, m))}>×</button>
-                        </span>
+                        </Badge>
                       ))}
                     </span>
                   </div>
@@ -236,34 +256,11 @@ function AccessInner() {
           <div className={styles.card}>
             <h2>{t("access.rules")}</h2>
             <p className={styles.hint}>{t("access.rulesHint")}</p>
-            {data.rules.length === 0
-              ? <p className={styles.muted}>{t("access.noRules")}</p>
-              : (
-                <table className={styles.table}>
-                  <thead>
-                    <tr>
-                      <th>{t("access.root")}</th>
-                      <th>{t("access.folder")}</th>
-                      <th>{t("access.subject")}</th>
-                      <th>{t("access.level")}</th>
-                      <th aria-label={t("access.actions")} />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.rules.map((r) => (
-                      <tr key={r.id}>
-                        <td>{rootLabel(r.root)}</td>
-                        <td>{r.path || t("access.wholeRoot")}</td>
-                        <td>{r.subjectKind === "group" ? `@${r.subject}` : r.subject}</td>
-                        <td><span className={`${styles.pill} ${r.level === "write" ? styles.ok : ""}`}>{levelLabel(r.level)}</span></td>
-                        <td>
-                          <button className={styles.link} disabled={busy} onClick={() => removeRule(r)}>{t("access.delete")}</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+            {data.rules.length === 0 ? (
+              <p className={styles.muted}>{t("access.noRules")}</p>
+            ) : (
+              <DataTable rows={data.rules} rowKey={(r) => String(r.id)} columns={ruleColumns} />
+            )}
             <div className={styles.panel}>
               <div className={styles.row}>
                 <label>{t("access.root")}
@@ -342,16 +339,16 @@ function AccessInner() {
                       {a.has2fa ? " · 2FA" : ""}
                     </span>
                     <span className={styles.row}>
-                      {(a.groups ?? []).map((g) => <span key={g} className={styles.pill}>{g}</span>)}
+                      {(a.groups ?? []).map((g) => <Badge key={g}>{g}</Badge>)}
                       <span className={styles.muted}>{a.enabled ? "" : t("access.disabled")}</span>
                       {(a.unresolvedGroups?.length ?? 0) > 0 && (
-                        <span className={`${styles.pill} ${styles.warn}`} title={t("access.linuxGroupsUnresolvedHint")}>
-                          {t("access.linuxGroupsUnresolved", { ids: (a.unresolvedGroups ?? []).join(", ") })}
+                        <span title={t("access.linuxGroupsUnresolvedHint")}>
+                          <Badge tone="warn">{t("access.linuxGroupsUnresolved", { ids: (a.unresolvedGroups ?? []).join(", ") })}</Badge>
                         </span>
                       )}
                       {a.linuxRoleMismatch && (
-                        <span className={`${styles.pill} ${styles.warn}`} title={t("access.linuxRoleMismatchHint")}>
-                          {t("access.linuxRoleMismatch")}
+                        <span title={t("access.linuxRoleMismatchHint")}>
+                          <Badge tone="warn">{t("access.linuxRoleMismatch")}</Badge>
                         </span>
                       )}
                     </span>
@@ -491,7 +488,7 @@ function AccessInner() {
                       <span className={styles.row}>
                         {u.groups.length === 0
                           ? <span className={styles.muted}>{t("access.noGroupsFor")}</span>
-                          : u.groups.map((g) => <span key={g} className={styles.pill}>@{g}</span>)}
+                          : u.groups.map((g) => <Badge key={g}>@{g}</Badge>)}
                       </span>
                     </li>
                   ))}

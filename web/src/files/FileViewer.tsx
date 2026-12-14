@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, fileDownloadUrl, getFileContent, saveFileContent } from "../lib/api";
-import { useFocusTrap } from "../lib/useFocusTrap";
+import { Dialog } from "../components";
 import { renderMarkdown } from "./markdown";
 import styles from "./FileViewer.module.css";
 
@@ -104,12 +104,6 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
     ...p,
   })), [kind, q.data?.content, q.data?.etag]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const dirty = !!q.data && !q.data.binary && baseline !== text;
   const lines = useMemo(() => text.split("\n").length, [text]);
   const editable = !!q.data && !q.data.binary && q.data.writable && !q.data.truncated;
@@ -164,11 +158,8 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
       ? <CsvPreview text={text} sep={name.toLowerCase().endsWith(".tsv") ? "\t" : ","} />
       : null;
 
-  const trap = useFocusTrap<HTMLDivElement>(true);
-
   return (
-    <div className={styles.backdrop} role="presentation" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={trap} tabIndex={-1} className={styles.panel} role="dialog" aria-modal="true" aria-label={name}>
+    <Dialog open onClose={onClose} ariaLabel={name} bare className={styles.panel}>
         <div className={styles.head}>
           <div className={styles.title}>
             <strong>{name}</strong>
@@ -260,7 +251,6 @@ export function FileViewer({ root, path, name, onClose, onSaved }: Props) {
           <span className={styles.spacer} />
           <span>{t("files.mime", { mime: q.data?.mime ?? "" })}</span>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

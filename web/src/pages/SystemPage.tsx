@@ -6,6 +6,7 @@ import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
+import { Badge, type BadgeTone } from "../components";
 import styles from "./Page.module.css";
 
 /** Settings → System: what this build and this host are (`GET /system/info`), read-only, plus the admin cards. */
@@ -43,16 +44,14 @@ function SystemBody() {
         {q.isPending && <Skeleton lines={4} label={t("system.loading")} />}
         {q.isError && <LoadError message={t("system.failed")} onRetry={() => void q.refetch()} />}
         {q.data && (
-          <table className={styles.table}>
-            <tbody>
-              <tr><th scope="row">{t("system.host")}</th><td>{q.data.hostname}</td></tr>
-              <tr><th scope="row">{t("system.version")}</th><td>{q.data.version}</td></tr>
-              <tr><th scope="row">{t("system.uptime")}</th><td>{uptime(q.data.uptimeSeconds ?? 0)}</td></tr>
-              <tr><th scope="row">{t("system.os")}</th><td>{q.data.os?.name} {q.data.os?.version}</td></tr>
-              <tr><th scope="row">{t("system.kernel")}</th><td>{q.data.os?.kernel || "—"}</td></tr>
-              <tr><th scope="row">{t("system.demo")}</th><td>{q.data.demoMode ? t("system.demoOn") : t("system.demoOff")}</td></tr>
-            </tbody>
-          </table>
+          <dl className={styles.infoList}>
+            <dt>{t("system.host")}</dt><dd>{q.data.hostname}</dd>
+            <dt>{t("system.version")}</dt><dd>{q.data.version}</dd>
+            <dt>{t("system.uptime")}</dt><dd>{uptime(q.data.uptimeSeconds ?? 0)}</dd>
+            <dt>{t("system.os")}</dt><dd>{q.data.os?.name} {q.data.os?.version}</dd>
+            <dt>{t("system.kernel")}</dt><dd>{q.data.os?.kernel || "—"}</dd>
+            <dt>{t("system.demo")}</dt><dd>{q.data.demoMode ? t("system.demoOn") : t("system.demoOff")}</dd>
+          </dl>
         )}
       </section>
 
@@ -80,9 +79,7 @@ function SystemBody() {
             {Object.entries(q.data.capabilities).sort(([a], [b]) => a.localeCompare(b)).map(([name, ok]) => (
               <li key={name} className={styles.item}>
                 <div className={styles.grow}><b>{name}</b></div>
-                <span className={`${styles.pill} ${ok ? styles.ok : styles.fail}`}>
-                  {ok ? t("system.available") : t("system.missing")}
-                </span>
+                <Badge tone={ok ? "ok" : "danger"}>{ok ? t("system.available") : t("system.missing")}</Badge>
               </li>
             ))}
           </ul>
@@ -145,8 +142,8 @@ function RestoreCard() {
  * The alert webhook (docs/ROADMAP.md Item 5). The URL is a secret — ntfy, Gotify and Slack-compatible endpoints carry
  * a token in it — so the page shows only the host it is configured for and asks for the full URL again to change it.
  */
-const JOB_PILL: Record<string, string | undefined> = {
-  succeeded: styles.ok, running: styles.ok, queued: styles.warn, failed: styles.fail, cancelled: styles.warn,
+const JOB_TONE: Record<string, BadgeTone> = {
+  succeeded: "ok", running: "ok", queued: "warn", failed: "danger", cancelled: "warn",
 };
 
 /** The job registry (docs/API.md §2): state, progress and a cancel button for work that outlives one request. */
@@ -178,7 +175,7 @@ function JobsCard() {
               )}
               {j.error && <span className={styles.muted}>{j.error}</span>}
             </div>
-            <span className={`${styles.pill} ${JOB_PILL[j.state] ?? styles.warn}`}>{j.state}</span>
+            <Badge tone={JOB_TONE[j.state] ?? "warn"}>{j.state}</Badge>
             {(j.state === "queued" || j.state === "running") && (
               <button type="button" className={styles.secondary} disabled={cancel.isPending} onClick={() => cancel.mutate(j.id)}>
                 {t("system.jobsCancel")}

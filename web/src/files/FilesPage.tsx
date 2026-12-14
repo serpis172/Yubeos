@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, deleteEntry, downloadArchive, extractArchive, fileDownloadUrl, getFileRoots, listFiles,
-  makeDirectory, renameEntry, uploadFile } from "../lib/api";
+  makeDirectory, renameEntry, uploadFile, type FileEntry } from "../lib/api";
 import { useMe } from "../auth/useMe";
 import { FileViewer } from "./FileViewer";
 import { ShareFolder } from "./ShareFolder";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
+import { Badge, DataTable, type DataTableColumn } from "../components";
 import styles from "../pages/Page.module.css";
 
 const fmtBytes = (n: number): string => {
@@ -150,6 +151,67 @@ export function FilesPage() {
     });
   };
 
+  const columns: DataTableColumn<FileEntry>[] = [
+    {
+      key: "select",
+      header: "",
+      headerLabel: t("files.select"),
+      className: styles.checkCol,
+      render: (e) => (
+        <label className={styles.checkHit}>
+          <input type="checkbox" checked={selected.includes(e.path)} onChange={() => toggle(e.path)} aria-label={e.name} />
+        </label>
+      ),
+    },
+    {
+      key: "name",
+      header: t("files.name"),
+      render: (e) => (
+        <span className={styles.entryName}>
+          <span aria-hidden="true">{fileGlyph(e.name, e.dir, e.link)}</span>
+          {e.dir ? (
+            <button className={styles.link} onClick={() => setPath(e.path)}>{e.name}</button>
+          ) : e.link ? (
+            <span className={styles.muted}>{e.name}</span>
+          ) : (
+            <button className={styles.link} onClick={() => setOpen({ path: e.path, name: e.name })}>{e.name}</button>
+          )}
+        </span>
+      ),
+    },
+    { key: "size", header: t("files.size"), className: styles.nowrap, render: (e) => (e.dir ? "—" : fmtBytes(Number(e.size))) },
+    { key: "modified", header: t("files.modified"), className: `${styles.muted} ${styles.nowrap}`, render: (e) => fmtDate(e.modifiedAt) },
+    {
+      key: "actions",
+      header: "",
+      headerLabel: t("files.actions"),
+      className: styles.actionsCol,
+      render: (e) => (
+        <span className={styles.rowActions}>
+          {/* The row actions are icon-only: title is the tooltip, aria-label the name a screen reader says. */}
+          {!e.dir && <button className={styles.iconButton} title={t("files.open")} aria-label={t("files.open")} onClick={() => setOpen({ path: e.path, name: e.name })}>↗</button>}
+          {!e.dir && <a className={styles.iconButton} title={t("files.download")} aria-label={t("files.download")} href={fileDownloadUrl(root, e.path)}>⤓</a>}
+          {!e.dir && /\.zip$/i.test(e.name) && (
+            <button className={styles.iconButton} title={t("files.extract")} aria-label={t("files.extract")} onClick={() => extract(e.path, e.name)} disabled={busy || readOnly}>⧉</button>
+          )}
+          {e.dir && canShare && rootPath && (
+            <button
+              className={styles.iconButton}
+              title={t("files.share")}
+              aria-label={t("files.share")}
+              onClick={() => setSharing({ abs: `${rootPath}/${e.path}`, name: e.name })}
+              disabled={busy}
+            >
+              ⤴
+            </button>
+          )}
+          <button className={styles.iconButton} title={t("files.rename")} aria-label={t("files.rename")} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>✎</button>
+          <button className={styles.iconButton} title={t("files.delete")} aria-label={t("files.delete")} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>✕</button>
+        </span>
+      ),
+    },
+  ];
+
   return (
     <section className={styles.page}>
       <header className={styles.pageHead}>
@@ -166,7 +228,7 @@ export function FilesPage() {
             {(roots.data?.roots ?? []).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </label>
-        {readOnly && <span className={styles.pill} title={t("files.readOnlyHint")}>{t("files.readOnly")}</span>}
+        {readOnly && <span title={t("files.readOnlyHint")}><Badge tone="warn">{t("files.readOnly")}</Badge></span>}
         <span className={styles.spacer} />
         <input
           className={styles.searchField}
@@ -213,63 +275,12 @@ export function FilesPage() {
       {entries.length > 0 && visible.length === 0 && <div className={styles.card}><p className={styles.muted}>{t("files.noMatch")}</p></div>}
 
       {visible.length > 0 && (
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th aria-label={t("files.select")} />
-                <th>{t("files.name")}</th>
-                <th>{t("files.size")}</th>
-                <th>{t("files.modified")}</th>
-                <th aria-label={t("files.actions")} />
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((e) => (
-                <tr key={e.path} className={open?.path === e.path ? styles.rowActive : ""}>
-                  <td><label className={styles.checkHit}><input type="checkbox" checked={selected.includes(e.path)} onChange={() => toggle(e.path)} aria-label={e.name} /></label></td>
-                  <td>
-                    <span className={styles.entryName}>
-                      <span aria-hidden="true">{fileGlyph(e.name, e.dir, e.link)}</span>
-                      {e.dir ? (
-                        <button className={styles.link} onClick={() => setPath(e.path)}>{e.name}</button>
-                      ) : e.link ? (
-                        <span className={styles.muted}>{e.name}</span>
-                      ) : (
-                        <button className={styles.link} onClick={() => setOpen({ path: e.path, name: e.name })}>{e.name}</button>
-                      )}
-                    </span>
-                  </td>
-                  <td className={styles.nowrap}>{e.dir ? "—" : fmtBytes(Number(e.size))}</td>
-                  <td className={`${styles.muted} ${styles.nowrap}`}>{fmtDate(e.modifiedAt)}</td>
-                  <td>
-                    <span className={styles.rowActions}>
-                      {/* The row actions are icon-only: title is the tooltip, aria-label the name a screen reader says. */}
-                      {!e.dir && <button className={styles.iconButton} title={t("files.open")} aria-label={t("files.open")} onClick={() => setOpen({ path: e.path, name: e.name })}>↗</button>}
-                      {!e.dir && <a className={styles.iconButton} title={t("files.download")} aria-label={t("files.download")} href={fileDownloadUrl(root, e.path)}>⤓</a>}
-                      {!e.dir && /\.zip$/i.test(e.name) && (
-                        <button className={styles.iconButton} title={t("files.extract")} aria-label={t("files.extract")} onClick={() => extract(e.path, e.name)} disabled={busy || readOnly}>⧉</button>
-                      )}
-                      {e.dir && canShare && rootPath && (
-                        <button
-                          className={styles.iconButton}
-                          title={t("files.share")}
-                          aria-label={t("files.share")}
-                          onClick={() => setSharing({ abs: `${rootPath}/${e.path}`, name: e.name })}
-                          disabled={busy}
-                        >
-                          ⤴
-                        </button>
-                      )}
-                      <button className={styles.iconButton} title={t("files.rename")} aria-label={t("files.rename")} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>✎</button>
-                      <button className={styles.iconButton} title={t("files.delete")} aria-label={t("files.delete")} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>✕</button>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          rows={visible}
+          rowKey={(e) => e.path}
+          rowClassName={(e) => (open?.path === e.path ? styles.rowActive : "")}
+          columns={columns}
+        />
       )}
       {list.hasNextPage && (
         <button className={styles.secondary} onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>

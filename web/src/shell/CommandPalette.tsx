@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useT, type Key } from "../i18n";
-import { useFocusTrap } from "../lib/useFocusTrap";
+import { Dialog } from "../components";
 import type { NavItem } from "./nav";
 import { Icon } from "./Icon";
 import styles from "./Shell.module.css";
@@ -37,7 +37,6 @@ export function CommandPalette({ items, open, onClose }: Props) {
   // The highlighted row is derived: a shorter list never points past its end.
   const current = filtered.length === 0 ? 0 : Math.min(active, filtered.length - 1);
   const reset = () => { setQuery(""); setActive(0); };
-  const trap = useFocusTrap<HTMLDivElement>(open);
 
   if (!open) return null;
 
@@ -49,8 +48,7 @@ export function CommandPalette({ items, open, onClose }: Props) {
   };
 
   return (
-    <div className={styles.paletteBackdrop}>
-      <div ref={trap} tabIndex={-1} className={styles.palette} role="dialog" aria-modal="true" aria-label={t("shell.palette")}>
+    <Dialog open onClose={onClose} bare placement="top" ariaLabel={t("shell.palette")} className={styles.palette}>
         <input
           ref={input}
           className={styles.paletteInput}
@@ -83,7 +81,6 @@ export function CommandPalette({ items, open, onClose }: Props) {
           ))}
           {filtered.length === 0 && <li className={styles.paletteEmpty}>{t("shell.paletteEmpty")}</li>}
         </ul>
-      </div>
-    </div>
+    </Dialog>
   );
 }

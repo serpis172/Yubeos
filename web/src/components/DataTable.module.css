@@ -1,8 +1,10 @@
-.wrap { overflow-x: auto; min-width: 0; }
+.wrap { overflow: auto; min-width: 0; }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .caption { text-align: left; padding: 6px 0; color: var(--y-text-muted); font-size: 12px; }
 th, td { padding: 8px 10px; border-bottom: 1px solid var(--y-border); vertical-align: middle; }
 th { text-align: left; color: var(--y-text-muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+/* A long table scrolls inside `.wrap`: the header stays visible instead of leaving with the first rows. */
+.table thead th { position: sticky; top: 0; z-index: 1; background: var(--y-surface-1); }
 .right { text-align: right; }
 .center { text-align: center; }
 .empty { padding: 16px; color: var(--y-text-muted); text-align: center; }

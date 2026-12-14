@@ -1,13 +1,4 @@
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: color-mix(in srgb, var(--y-text) 45%, transparent);
-}
-
+/* Backdrop, Escape and the focus trap come from `Dialog` (bare); the console brings its own panel. */
 .panel {
   width: min(1000px, 100%);
   height: min(680px, 92vh);

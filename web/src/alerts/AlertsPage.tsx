@@ -5,6 +5,7 @@ import { useMe } from "../auth/useMe";
 import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
+import { Badge, DataTable, type DataTableColumn } from "../components";
 import styles from "../pages/Page.module.css";
 
 /**
@@ -52,8 +53,65 @@ export function AlertsPage() {
     const hours = Math.round(minutes / 60);
     return hours < 48 ? t("alerts.durationHours", { n: String(hours) }) : t("alerts.durationDays", { n: String(Math.round(hours / 24)) });
   };
-  const tone = (a: Alert) => (a.severity === "critical" ? styles.fail : styles.warn);
-  const stateTone = (a: Alert) => (a.state === "resolved" ? styles.ok : a.state === "acknowledged" ? styles.warn : styles.fail);
+  const columns: DataTableColumn<Alert>[] = [
+    {
+      key: "alert",
+      header: t("alerts.colAlert"),
+      className: styles.alertText,
+      render: (a) => (
+        <>
+          <b>{a.title}</b>
+          <div className={styles.muted}>{a.rule} · {a.subject}{a.detail ? ` — ${a.detail}` : ""}</div>
+          {a.acknowledgedBy ? (
+            <div className={styles.muted}>
+              {t("alerts.ackBy", { who: a.acknowledgedBy })}
+              {a.acknowledgedAt ? ` · ${whenShort(a.acknowledgedAt)}` : ""}
+            </div>
+          ) : null}
+        </>
+      ),
+    },
+    {
+      key: "severity",
+      header: t("alerts.colSeverity"),
+      render: (a) => <Badge tone={a.severity === "critical" ? "danger" : "warn"}>{a.severity}</Badge>,
+    },
+    {
+      key: "state",
+      header: t("alerts.colState"),
+      render: (a) => (
+        <Badge tone={a.state === "resolved" ? "ok" : a.state === "acknowledged" ? "warn" : "danger"}>{a.state}</Badge>
+      ),
+    },
+    {
+      key: "opened",
+      header: t("alerts.colOpened"),
+      className: styles.nowrap,
+      render: (a) => <span style={{ fontSize: 12 }} title={when(a.openedAt)}>{whenShort(a.openedAt)}</span>,
+    },
+    { key: "duration", header: t("alerts.colDuration"), className: styles.nowrap, render: duration },
+    {
+      key: "actions",
+      header: t("alerts.colActions"),
+      className: styles.stickyEnd,
+      render: (a) => (
+        // Stacked, so both actions stay inside the column instead of being pushed off the card.
+        <div className={styles.rowActions} style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
+          {admin && a.state === "open" && (
+            <button type="button" className={styles.secondary} disabled={busy} onClick={() => ack.mutate(a.id)}>
+              {t("alerts.ack")}
+            </button>
+          )}
+          {admin && a.state !== "resolved" && (
+            <button type="button" className={styles.link} disabled={busy} onClick={() => silence.mutate(a.id)}>
+              {t("alerts.silence")}
+            </button>
+          )}
+          {(a.silencedUntil ?? 0) > 0 && <span className={styles.muted}>{t("alerts.silenced", { until: when(a.silencedUntil) })}</span>}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className={styles.page}>
@@ -114,60 +172,10 @@ export function AlertsPage() {
       <section className={styles.card} aria-label={t("alerts.history")}>
         {q.isPending && <SkeletonTable rows={5} cols={4} label={t("alerts.loading")} />}
         {!q.isPending && shown.length === 0 && <p className={styles.muted}>{t("alerts.none")}</p>}
-        {/* minWidth 0 on the wrapper: without it the grid item keeps the table width and the page scrolls sideways. */}
+        {/* minWidth 0 lives in `.wrap` of the DataTable: without it the grid item keeps the table width and the page
+            scrolls sideways. 560 keeps the alert text readable and the actions on screen at 1024 px. */}
         {shown.length > 0 && (
-          <div style={{ overflowX: "auto", minWidth: 0 }}>
-            {/* A minimum width keeps the alert text readable instead of wrapping one word per line on a narrow card;
-                560 leaves the action column on screen at 1024 px, where the card is about 660 px wide. */}
-            <table className={styles.table} style={{ minWidth: 560 }}>
-              <thead>
-                <tr>
-                  <th scope="col">{t("alerts.colAlert")}</th>
-                  <th scope="col">{t("alerts.colSeverity")}</th>
-                  <th scope="col">{t("alerts.colState")}</th>
-                  <th scope="col">{t("alerts.colOpened")}</th>
-                  <th scope="col">{t("alerts.colDuration")}</th>
-                  <th scope="col" className={styles.stickyEnd}>{t("alerts.colActions")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((a) => (
-                  <tr key={a.id}>
-                    <td style={{ minWidth: 180 }}>
-                      <b>{a.title}</b>
-                      <div className={styles.muted}>{a.rule} · {a.subject}{a.detail ? ` — ${a.detail}` : ""}</div>
-                      {a.acknowledgedBy ? (
-                        <div className={styles.muted}>
-                          {t("alerts.ackBy", { who: a.acknowledgedBy })}
-                          {a.acknowledgedAt ? ` · ${whenShort(a.acknowledgedAt)}` : ""}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td><span className={`${styles.pill} ${tone(a)}`}>{a.severity}</span></td>
-                    <td><span className={`${styles.pill} ${stateTone(a)}`}>{a.state}</span></td>
-                    <td className={styles.nowrap} style={{ fontSize: 12 }} title={when(a.openedAt)}>{whenShort(a.openedAt)}</td>
-                    <td className={styles.nowrap} style={{ fontSize: 12 }}>{duration(a)}</td>
-                    <td style={{ whiteSpace: "nowrap" }} className={styles.stickyEnd}>
-                      {/* Stacked, so both actions stay inside the column instead of being pushed off the card. */}
-                      <div className={styles.rowActions} style={{ flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
-                        {admin && a.state === "open" && (
-                          <button type="button" className={styles.secondary} disabled={busy} onClick={() => ack.mutate(a.id)}>
-                            {t("alerts.ack")}
-                          </button>
-                        )}
-                        {admin && a.state !== "resolved" && (
-                          <button type="button" className={styles.link} disabled={busy} onClick={() => silence.mutate(a.id)}>
-                            {t("alerts.silence")}
-                          </button>
-                        )}
-                        {(a.silencedUntil ?? 0) > 0 && <span className={styles.muted}>{t("alerts.silenced", { until: when(a.silencedUntil) })}</span>}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable rows={shown} rowKey={(a) => String(a.id)} columns={columns} minWidth={560} />
         )}
       </section>
     </div>

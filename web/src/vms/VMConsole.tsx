@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { useT } from "../i18n";
-import { useFocusTrap } from "../lib/useFocusTrap";
+import { Dialog } from "../components";
 import styles from "./VMConsole.module.css";
 
 /**
@@ -52,11 +52,8 @@ export default function VMConsole({ vm, id, onClose }: { vm: string; id: string;
       if (ws.readyState === WebSocket.OPEN) ws.send(new TextEncoder().encode(chunk));
     });
     const resized = term.onResize(() => sendSize());
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
 
     return () => {
-      window.removeEventListener("keydown", onKey);
       resized.dispose();
       data.dispose();
       ws.close();
@@ -64,19 +61,23 @@ export default function VMConsole({ vm, id, onClose }: { vm: string; id: string;
     };
   }, [id, onClose, t]);
 
-  const trap = useFocusTrap<HTMLDivElement>(true);
-
   return (
-    <div className={styles.overlay}>
-      <div ref={trap} tabIndex={-1} className={styles.panel} role="dialog" aria-modal="true" aria-label={t("vms.consoleTitle", { name: vm })}>
+    <Dialog
+      open
+      onClose={onClose}
+      bare
+      ariaLabel={t("vms.consoleTitle", { name: vm })}
+      className={styles.panel}
+      header={
         <header className={styles.header}>
           <strong>{t("vms.consoleTitle", { name: vm })}</strong>
           <span className={styles.status}>{status}</span>
           <button type="button" className={styles.close} onClick={onClose}>{t("vms.close")}</button>
         </header>
-        <div ref={mount} className={styles.term} />
-        <p className={styles.hint}>{t("vms.consoleHint")}</p>
-      </div>
-    </div>
+      }
+      footer={<p className={styles.hint}>{t("vms.consoleHint")}</p>}
+    >
+      <div ref={mount} className={styles.term} />
+    </Dialog>
   );
 }

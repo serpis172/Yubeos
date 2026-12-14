@@ -39,10 +39,15 @@
 .link { background: none; border: 0; padding: 0; color: var(--y-accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .link:disabled { opacity: 0.5; cursor: progress; }
 .notice { background: var(--y-surface-2); border: 1px solid var(--y-warning); border-radius: var(--y-radius); padding: 10px 12px; margin: 0; }
-.table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--y-text-muted); padding: 6px 8px; border-bottom: 1px solid var(--y-border); }
-.table td { padding: 7px 8px; border-bottom: 1px solid var(--y-border); vertical-align: middle; }
-.table tr:hover td { background: var(--y-surface-2); }
+/* A definition list, not a table: the System page shows one host, and a two-cell row is not tabular data. */
+.infoList { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; font-size: 13px; }
+.infoList dt { color: var(--y-text-muted); font-weight: 600; }
+.infoList dd { margin: 0; }
+/* Column widths for the DataTable on Files: the checkbox stays narrow, the actions take what they need. */
+.checkCol { width: 34px; padding-left: 12px; }
+.actionsCol { width: 1%; white-space: nowrap; }
+/* The alert text column keeps a readable width instead of wrapping one word per line on a narrow card. */
+.alertText { min-width: 180px; }
 .logs { margin: 0; padding: 12px; background: var(--y-surface-2); border: 1px solid var(--y-border); border-radius: var(--y-radius); font-family: var(--y-font-mono); font-size: 12px; line-height: 1.5; overflow-x: auto; max-height: 420px; white-space: pre-wrap; word-break: break-word; }
 
 /* Page furniture: one header, one toolbar, one table style for every Phase 4–8 page. */
@@ -58,10 +63,6 @@
 .crumb { background: none; border: 0; padding: 3px 6px; min-height: 32px; border-radius: calc(var(--y-radius) / 1.5); color: var(--y-text-muted); font: inherit; cursor: pointer; }
 .crumb:hover { background: var(--y-surface-2); color: var(--y-text); }
 .crumbSep { display: inline-flex; align-items: center; gap: 2px; color: var(--y-text-muted); }
-.tableWrap { border: 1px solid var(--y-border); border-radius: var(--y-radius); overflow: auto; background: var(--y-surface-1); }
-.tableWrap .table th { position: sticky; top: 0; background: var(--y-surface-1); z-index: 1; }
-.tableWrap .table td:first-child, .tableWrap .table th:first-child { width: 34px; padding-left: 12px; }
-.tableWrap .table td:last-child, .tableWrap .table th:last-child { width: 1%; white-space: nowrap; }
 .entryName { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .entryName .link { display: inline-flex; align-items: center; min-height: 32px; text-align: left; text-decoration: none; padding: 6px 0; /* the name itself is a 32 px target */ }
 .entryName .link:hover { text-decoration: underline; }
@@ -69,7 +70,6 @@
 /* On a phone a wide table scrolls sideways, and the last column (the actions) must stay reachable without a hunt. */
 @media (max-width: 700px) {
   .stickyEnd { position: sticky; right: 0; background: var(--y-surface-1); box-shadow: inset 1px 0 0 var(--y-border); }
-  .table tr:hover .stickyEnd { background: var(--y-surface-2); }
 }
 .rowActions { display: inline-flex; gap: 2px; }
 /* A row action is a 32 px target (docs/ROADMAP.md A-17): 26 px was a miss with a mouse and a miss with a finger. */

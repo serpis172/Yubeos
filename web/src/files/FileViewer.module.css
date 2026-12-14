@@ -1,4 +1,5 @@
-.backdrop { position: fixed; inset: 0; z-index: 70; background: color-mix(in srgb, var(--y-bg) 72%, transparent); backdrop-filter: blur(3px); display: grid; place-items: center; padding: 24px; }
+/* The panel and its rows. The backdrop, Escape and the focus trap come from `Dialog` (bare): this module only says
+   what the file viewer looks like. */
 .panel {
   width: min(1080px, 100%); max-height: min(88vh, 100%); display: grid; grid-template-rows: auto auto 1fr auto;
   background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius);
@@ -52,7 +53,7 @@
 .secondary:disabled { opacity: 0.55; cursor: not-allowed; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 @media (max-width: 720px) {
-  .backdrop { padding: 0; }
+  /* A phone shows the viewer alone: the panel takes the screen and the line numbers go. */
   .panel { max-height: 100vh; width: 100%; border-radius: 0; }
   .gutter { display: none; }
   .editor { grid-template-columns: 1fr; }
