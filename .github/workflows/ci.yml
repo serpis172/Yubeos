@@ -33,9 +33,9 @@ jobs:
       # Race detector and coverage run separately: instrumenting both over the whole tree (incl. the huge pure-Go
       # SQLite driver) is slow and was the most fragile step. -coverpkg limits coverage to first-party code.
       - run: go test -race -count=1 ./cmd/... ./internal/... ./web
-      - run: go test -count=1 -coverpkg=./cmd/...,./internal/... -coverprofile=coverage.out ./cmd/... ./internal/...
-      - name: coverage summary
-        run: go tool cover -func=coverage.out | tail -1
+      # A-02: the coverage figure is enforced, not printed. The floor lives in coverage-baseline.txt and only goes up.
+      - name: coverage gate
+        run: bash scripts/check-coverage.sh
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./cmd/... ./internal/... ./web
       - name: build (static) + cross-build arm64

@@ -1,0 +1,14 @@
+# Coverage ratchet for scripts/check-coverage.sh (docs/ROADMAP.md A-02, docs/TESTING.md §5).
+#
+# Each number is a floor, not a goal: `make coverage` fails when the total or a listed package drops below it.
+# Raise a floor in the same commit that raises the figure; never lower one to make a run pass.
+# Targets from docs/TESTING.md §5: total 70 %, internal/auth 80 %, internal/privd 70 %, internal/api 65 %.
+# Measured 2026-12-14 with `make coverage`.
+total 66.4
+internal/auth 43.9
+internal/api 57.0
+internal/privd 53.1
+internal/metrics 58.0
+internal/shares 57.0
+internal/identity 34.0
+internal/priv 22.2
