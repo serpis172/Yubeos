@@ -5,6 +5,7 @@ import { useT, type Key } from "../i18n";
 import { ApiError, cancelJob, listJobs, startBackup, type Job } from "../lib/api";
 import { useToast } from "../components/Toast";
 import { Badge, type BadgeTone } from "../components";
+import { useEvents } from "../lib/events";
 import styles from "./JobsTray.module.css";
 
 /** A job is worth polling while it runs; a finished one only changes when someone starts a new job. */
@@ -36,6 +37,10 @@ export function JobsTray() {
     retry: false,
     refetchInterval: (query) => ((query.state.data?.items ?? []).some(isActive) ? 3_000 : 15_000),
   });
+
+  // A job started in another tab arrives on /ws/events, so the tray refetches at once instead of waiting for its poll.
+  // The poll stays: a closed socket, or a daemon older than A-20, must still refresh the list.
+  useEvents(["job"], () => { void qc.invalidateQueries({ queryKey: ["jobs"] }); }, admin);
 
   useEffect(() => {
     if (!open) return;

@@ -6,6 +6,7 @@ import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import { Badge, DataTable, type DataTableColumn } from "../components";
+import { useEvents } from "../lib/events";
 import styles from "../pages/Page.module.css";
 
 /**
@@ -30,6 +31,9 @@ export function AlertsPage() {
     retry: false,
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
+  // An administrator who checks, acks or silences from another tab sends the event; this tab re-reads at once and keeps
+  // its 30 s poll as the fallback (docs/ROADMAP.md A-20).
+  useEvents(["alert"], () => { void refresh(); });
   const check = useMutation({ mutationFn: checkAlerts, onSuccess: refresh });
   const ack = useMutation({ mutationFn: (id: number) => acknowledgeAlert(id), onSuccess: refresh });
   const silence = useMutation({ mutationFn: (id: number) => silenceAlert(id, 24), onSuccess: refresh });

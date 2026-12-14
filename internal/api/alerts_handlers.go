@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/serpis172/Yubeos/internal/events"
 	"github.com/serpis172/Yubeos/internal/health"
 	"github.com/serpis172/Yubeos/internal/problem"
 )
@@ -139,6 +140,9 @@ func (s *Server) alertsCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAccess(r, "alerts.check", "", map[string]any{"opened": res.Opened, "resolved": res.Resolved, "notified": res.Notified})
+	if res.Opened > 0 || res.Resolved > 0 {
+		s.publishEvent(events.TopicAlert, res)
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -167,6 +171,7 @@ func (s *Server) alertAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAccess(r, "alerts.ack", a.Rule+":"+a.Subject, map[string]any{"alertId": a.ID, "severity": string(a.Severity)})
+	s.publishEvent(events.TopicAlert, a)
 	writeJSON(w, http.StatusOK, a)
 }
 
@@ -191,6 +196,7 @@ func (s *Server) alertSilence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAccess(r, "alerts.silence", a.Rule+":"+a.Subject, map[string]any{"alertId": a.ID, "hours": in.Hours})
+	s.publishEvent(events.TopicAlert, a)
 	writeJSON(w, http.StatusOK, a)
 }
 

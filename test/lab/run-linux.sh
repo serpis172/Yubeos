@@ -181,7 +181,7 @@ if [ -x "$OUT/yubeosd" ] || have go; then
     if [ "$browser_ready" = 1 ]; then
       run "playwright smoke, axe, keyboard" playwright env YUBEOS_URL="$LAB_URL" npm --prefix web run test:e2e
     else
-      skip "playwright smoke, axe, keyboard" "the Chromium download failed"
+      skip "playwright smoke, axe, keyboard" "the Chromium install did not run (see the row above)"
     fi
     run "soak (${SOAK_SECONDS}s)" soak env SOAK_URL="$LAB_URL" bash scripts/soak.sh "$SOAK_SECONDS"
     stop_demo

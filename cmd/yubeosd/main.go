@@ -27,6 +27,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
+	"github.com/serpis172/Yubeos/internal/events"
 	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/health"
 	"github.com/serpis172/Yubeos/internal/identity"
@@ -317,7 +318,10 @@ func run(args []string, environ []string) int {
 
 	// Long-running work gets a row in `jobs` (GET /jobs): the snapshot policy can be applied on demand and the page
 	// follows it instead of a spinner. The registry keeps seven days of finished jobs.
-	jobSvc := &jobs.Service{DB: database.DB, Log: log}
+	// One bus for every change a second tab should see without polling (GET /ws/events, docs/ROADMAP.md A-20). The job
+	// registry feeds it; alerts, add-ons and drift can publish here too without touching the transport.
+	eventHub := events.NewHub()
+	jobSvc := &jobs.Service{DB: database.DB, Log: log, OnEvent: func(j jobs.Job) { eventHub.Publish(events.TopicJob, j) }}
 	go func() {
 		t := time.NewTicker(6 * time.Hour)
 		defer t.Stop()
@@ -419,7 +423,7 @@ func run(args []string, environ []string) int {
 		AddonsStore: addonStore, AddonLogs: addonLogs, RepoPapers: rpSvc,
 		VMs: vmSvc, Access: accessPolicy, Accounts: identity.SQLStore{DB: database.DB}, Audit: auditLog,
 		Alerts: alertSvc, AlertsCollect: alertCollect, Logs: journalReader, Jobs: jobSvc, Backups: backupSched,
-		LockdownFile: filepath.Join(state, "lockdown")})
+		Events: eventHub, LockdownFile: filepath.Join(state, "lockdown")})
 	srv := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           handler,

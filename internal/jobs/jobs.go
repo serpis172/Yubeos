@@ -70,9 +70,20 @@ type Service struct {
 	DB  *sql.DB
 	Log *slog.Logger
 	Now func() time.Time
+	// OnEvent receives every state change — queued, running, a progress report, a final state — so one WebSocket can
+	// follow the registry without polling (GET /ws/events, docs/ROADMAP.md A-20). It must not block: the events hub
+	// drops for a slow reader.
+	OnEvent func(Job)
 
 	mu      sync.Mutex
 	cancels map[string]context.CancelFunc
+}
+
+// emit hands the current view of a job to the listener, if any. The job is a copy: the runner keeps changing its own.
+func (s *Service) emit(job Job) {
+	if s.OnEvent != nil {
+		s.OnEvent(job)
+	}
 }
 
 func (s *Service) now() time.Time {
@@ -114,6 +125,7 @@ func (s *Service) Start(ctx context.Context, kind, actor string, params any, fn 
 	}
 	s.cancels[job.ID] = cancel
 	s.mu.Unlock()
+	s.emit(job)
 	go s.run(runCtx, cancel, job, fn)
 	return job, nil
 }
@@ -125,7 +137,9 @@ func (s *Service) run(ctx context.Context, cancel context.CancelFunc, job Job, f
 		string(Running), started.UnixMilli(), job.ID, string(Queued)); err != nil {
 		s.log().Warn("job start failed", "id", job.ID, "err", err)
 	}
+	job.State = Running
 	job.StartedAt = &started
+	s.emit(job)
 	lastMessage := ""
 	report := func(progress float64, message string) {
 		if progress < 0 {
@@ -138,6 +152,8 @@ func (s *Service) run(ctx context.Context, cancel context.CancelFunc, job Job, f
 			lastMessage = message
 		}
 		_, _ = s.DB.ExecContext(ctx, `UPDATE jobs SET progress=?, message=? WHERE id=?`, progress, message, job.ID)
+		job.Progress, job.Message = progress, lastMessage
+		s.emit(job)
 	}
 	err := func() (err error) {
 		defer func() {
@@ -181,6 +197,11 @@ func (s *Service) run(ctx context.Context, cancel context.CancelFunc, job Job, f
 	if state == Failed {
 		s.log().Warn("job failed", "id", job.ID, "kind", job.Kind, "err", err)
 	}
+	job.State, job.Message, job.Error, job.FinishedAt = state, msg, detail, &finished
+	if state != Succeeded {
+		job.Progress = 0 // the row keeps the progress it reached; the event reports the state, not a bar at 0
+	}
+	s.emit(job)
 }
 
 // Get returns one job.

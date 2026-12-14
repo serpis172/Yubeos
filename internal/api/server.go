@@ -18,6 +18,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
+	"github.com/serpis172/Yubeos/internal/events"
 	"github.com/serpis172/Yubeos/internal/files"
 	"github.com/serpis172/Yubeos/internal/health"
 	"github.com/serpis172/Yubeos/internal/identity"
@@ -106,6 +107,8 @@ type Options struct {
 	AlertsCollect func(context.Context) ([]health.Observation, error)
 	// Logs reads the recent lines of one Yubeos unit (nil: /system/logs answers 503), docs/ROADMAP.md Item 12.
 	Logs journal.Reader
+	// Events is the bus behind GET /ws/events (nil: the route answers 503), docs/ROADMAP.md A-20.
+	Events *events.Hub
 }
 
 // Server holds shared state for handlers.
@@ -171,6 +174,7 @@ func New(o Options) http.Handler {
 	s.registerRestoreRoutes(mux)
 	s.registerJobRoutes(mux)
 	s.registerBackupRunRoutes(mux)
+	s.registerEvents(mux)
 	mux.Handle("GET /api/v1/addons", s.require(RoleUser, s.addonsList))
 	s.registerAddonLifecycleRoutes(mux)
 	s.registerAddonStoreRoutes(mux)

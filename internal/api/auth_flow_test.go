@@ -20,6 +20,7 @@ import (
 	"github.com/serpis172/Yubeos/internal/clock"
 	"github.com/serpis172/Yubeos/internal/config"
 	"github.com/serpis172/Yubeos/internal/db"
+	"github.com/serpis172/Yubeos/internal/events"
 	"github.com/serpis172/Yubeos/internal/identity"
 	"github.com/serpis172/Yubeos/internal/metrics"
 	"github.com/serpis172/Yubeos/internal/netx"
@@ -38,6 +39,7 @@ type flow struct {
 	d    *db.DB
 	lock string         // lockdown flag file
 	metr *metrics.Store // dashboard store served by /metrics/*
+	ev   *events.Hub    // bus served by /ws/events
 }
 
 func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.Classifier)) *flow {
@@ -77,10 +79,11 @@ func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.
 		Audit:    audit.New(d, clk, quiet), Clock: clk, Log: quiet,
 	})
 	metr := metrics.NewStore(clk.Now)
+	hub := events.NewHub()
 	lock := filepath.Join(t.TempDir(), "lockdown")
 	h := New(Options{Config: cfg, Log: quiet, Clock: clk, UI: testUI(), Auth: svc, Net: cls, Metrics: metr, LockdownFile: lock,
-		Addons: addons.Demo{}})
-	return &flow{t: t, h: h, root: privd.Direct{Server: srv, UID: 0}, clk: clk, d: d, lock: lock, metr: metr}
+		Events: hub, Addons: addons.Demo{}})
+	return &flow{t: t, h: h, root: privd.Direct{Server: srv, UID: 0}, clk: clk, d: d, lock: lock, metr: metr, ev: hub}
 }
 
 type reqOpt func(*http.Request)
