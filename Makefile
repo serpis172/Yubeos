@@ -6,7 +6,7 @@ COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 LDFLAGS := -s -w -X github.com/serpis172/Yubeos/internal/version.Version=$(VERSION) -X github.com/serpis172/Yubeos/internal/version.Commit=$(COMMIT)
 DEMO_ADDR ?= 127.0.0.1:8443
 
-.PHONY: help deps gen status status-check web build test lint cross-build fmt demo dev dev-web check-schemas docs deb e2e vm-test clean
+.PHONY: help deps gen status status-check web build test lint cross-build fmt demo dev dev-web check-schemas docs deb e2e vm-test lab clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -82,6 +82,9 @@ soak: ## run scripts/soak.sh against SOAK_URL (default http://127.0.0.1:8443)
 
 vm-test: ## VM-lab smoke of the real libvirt/QEMU path (root + libvirt + /dev/kvm; docs/DEVELOPMENT.md §4)
 	sudo -E env "PATH=$$PATH" $(GO) test -tags vmlab -count=1 -run TestVMLabSmoke -v ./internal/privd
+
+lab: ## every check that needs a real host (root, systemd, libvirt, ZFS, Samba); writes lab-report/ (docs/TESTING.md §6)
+	bash test/lab/run-linux.sh
 
 clean:
 	rm -rf dist web/dist/* && touch web/dist/.gitkeep

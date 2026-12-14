@@ -62,6 +62,31 @@ The first axe run (2026-12-13) found 32 findings and closed them: the light pres
 
 The trap lives in `web/src/lib/useFocusTrap.ts` and its unit test covers both ends of the list and the focus restore; Escape is left to each dialog, so a dialog without a close action stays open. The same pass found the controls below 32 px and they were raised (see the ROADMAP A.12 table).
 
-## 6. Release checklist (excerpt)
+## 6. Real-host acceptance run (`make lab`)
+
+Some checks cannot run on a build machine: they need root, systemd, real Linux accounts, libvirt, ZFS, Samba or Docker. `test/lab/run-linux.sh` runs all of them on one host and writes a report you can read or send.
+
+```bash
+sudo -E bash test/lab/run-linux.sh        # or: make lab
+```
+
+It runs inside a **throwaway VM or container**. `make e2e` creates the users `alice`, `bob` and `yubeos`; `LAB_PACKAGE=1` installs and purges the `.deb`. Never run it on a machine whose accounts and packages matter.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LAB_OUT` | `lab-report/<UTC timestamp>` | Report folder (git-ignored) |
+| `LAB_SOAK_SECONDS` | `120` | Soak length; `86400` for the 1.0 gate |
+| `LAB_PACKAGE` | `0` | `1` also runs the install / reinstall / purge cycle |
+| `LAB_URL` | `http://127.0.0.1:8443` | Demo base URL for Playwright and the soak |
+
+**Steps:** schemas, Go build, web build, `go test -race`, web unit tests, lint, the Go auth smoke as root, the libvirt/QEMU smoke, `systemd-analyze verify/security` on both units, `make deb` and (with `LAB_PACKAGE=1`) `test/lab/deb-lifecycle.sh`, the Chromium install, the Playwright suite (smoke, axe, keyboard) against a demo daemon the script starts and stops itself, the soak, and a capability dump (`zpool status`, `aa-status`, tool versions).
+
+**Report:** `report.md` holds a header with the commit, distro, kernel and tool versions, then one row per step with `OK`, `FAIL` or `SKIP`, the duration and the log file. `logs/` holds the raw output of every command, the demo server log included. A step that fails does not stop the run: the value of the report is the whole picture. A skip always names its reason, and a skipped step is not a pass.
+
+The script prints no token and no cookie. The header does record the hostname and the addresses, so read the report before you publish it.
+
+**What it still cannot see:** ACME issuance (needs a public DNS name), the add-on reverse proxy (not built), a real SMB or NFS client on another machine, and the 24 h soak. Those stay manual until the lab runner of [ROADMAP A-01](ROADMAP.md) exists.
+
+## 7. Release checklist (excerpt)
 
 Clean install + upgrade tests on Ubuntu 24.04 and Debian 13 · destructive-operation negative tests · 24 h soak (3 dashboards, 2 terminals, 1 upload loop) · SBOM + signatures verified · docs and screenshots refreshed · CHANGELOG complete.

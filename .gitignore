@@ -24,6 +24,9 @@ tsconfig.tsbuildinfo
 # local verification screenshots
 artifacts/
 
+# real-host acceptance run (test/lab/run-linux.sh)
+/lab-report/
+
 # Playwright (web/e2e): traces and reports are build output
 web/test-results/
 web/playwright-report/
