@@ -7,14 +7,14 @@
 # Rules for the numbers: percent = share of the intended 1.0 scope that is implemented,
 # tested and verifiable on this tree. A feature that exists but was never run against
 # the real system is capped at 80 %.
-updated: 2026-12-13
-overall: 79
-features: 77
-gate: 60
+updated: 2026-12-14
+overall: 80
+features: 78
+gate: 62
 areas:
   - name: "Core platform: config, DB, migrations, API spine, middleware, jobs, backup"
     percent: 84
-    basis: "117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green, response contracts checked against the OpenAPI document in tests; no event stream"
+    basis: "117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green, response contracts checked against the OpenAPI document in tests; `GET /ws/events` with `job` and `alert` topics (add-on and drift accepted, idle)"
   - name: "Auth & security"
     percent: 78
     basis: "Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); coverage 43.9 %, ACME absent, no helper-side step-up ticket"
@@ -44,16 +44,16 @@ areas:
     basis: "Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector"
   - name: "Frontend platform"
     percent: 76
-    basis: "TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 145.2 kB gz; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`) plus `Skeleton`, `Toast` and `LoadError`; `ShareFolder`, Add-ons modals, recordings and step-up migrated to `Dialog`; audit and ports tables to `DataTable`"
+    basis: "TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 146.0 kB gz; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`) plus `Skeleton`, `Toast` and `LoadError`; every table but the CSV preview and every dialog now uses them; the status pills of eight pages are still per-module"
   - name: "UX, accessibility, i18n"
     percent: 78
     basis: "axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages and a focus trap in every dialog, all in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions"
   - name: "Tests & QA"
     percent: 66
-    basis: "59 % Go coverage against a 70 % target; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `metrics` 13.8 %, `priv` 22.2 %; the web suite takes 10 s; Playwright runs 18 cases (smoke, axe, keyboard) in the `web-e2e` job"
+    basis: "66.4 % Go coverage against a 70 % target, enforced by a ratchet in CI; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `api` 57.0 %, `privd` 53.1 %, `metrics` 58.0 % (13.8 % before the parser fixtures), `priv` 22.2 %; 112 web tests in 10 s; Playwright runs 18 cases (smoke, axe, keyboard) in the `web-e2e` job"
   - name: "Release & packaging"
     percent: 52
     basis: "`.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab"
   - name: "Documentation"
     percent: 91
-    basis: "Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; the UI-DESIGN performance promises are still unmeasured"
+    basis: "Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; `make lab` writes a real-host report; the UI-DESIGN performance promises are still unmeasured"

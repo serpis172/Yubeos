@@ -210,7 +210,7 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | PATCH | `/repopapers/sources` | **implemented** (2026-12-08): switches a source on or off, stored in `rp_source_state` |
 | GET/PUT | `/appearance/preferences` · `/appearance/defaults` · `/appearance/themes*` · `/appearance/fonts*` | not implemented |
 | GET/POST | `/vms/{name}/snapshots` · `/vms/{name}/autostart` | not implemented; the VNC console listens on `127.0.0.1` and is not proxied |
-| WS | `/ws/events` | not implemented; no job/drift/add-on event stream |
+| WS | `/ws/events?topics=job,alert` | one frame per event, preceded by a `hello` frame that lists the topics; `?topics` accepts `job`, `alert`, `addon` and `drift` (all of them by default) and an unknown topic is `400`. Job and alert events are published today; a slow reader gets a `dropped` count instead of a stalled daemon |
 
 ## 4. WebSocket channels
 

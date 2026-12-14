@@ -4,7 +4,7 @@
 
 <!-- status:begin (generated from docs/status.yaml by `make status`; do not edit by hand) -->
 
-**Overall 79 %** · planned features 77 % · 1.0 gate 60 % · updated 2026-12-13
+**Overall 80 %** · planned features 78 % · 1.0 gate 62 % · updated 2026-12-14
 
 Weakest areas (the full scorecard is in [ROADMAP A.2](docs/ROADMAP.md#a2-scorecard)):
 
@@ -82,7 +82,7 @@ make dev                   # hot reload: backend (plain HTTP) + Vite on http://l
 make test lint             # Go (race) + web tests, vet, tsc, eslint, schema checks
 ```
 
-Needs Go ≥ 1.26 and Node ≥ 22 (the CI uses Node 22; `npm ci` installs the locked versions). `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), the File Explorer, the Disk Manager, SMB/NFS sharing, the Add-ons catalogue and lifecycle (opened as direct links in a new tab), Repo-Papers, appearance preferences, and the security page with the remote-access checklist and lockdown. Built-in ACME is **not** implemented yet: use `tls.mode: files` or a reverse proxy ([TD-013](docs/engineering/TECH-DEBT.md)). The remaining gaps are listed in the [ROADMAP](docs/ROADMAP.md#a3-missing-nothing-exists): SMART self-test jobs, pool replace and import, VM snapshots, the add-on reverse proxy and the `/ws/events` stream.
+Needs Go ≥ 1.26 and Node ≥ 22 (the CI uses Node 22; `npm ci` installs the locked versions). `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), the File Explorer, the Disk Manager, SMB/NFS sharing, the Add-ons catalogue and lifecycle (opened as direct links in a new tab), Repo-Papers, appearance preferences, and the security page with the remote-access checklist and lockdown. Built-in ACME is **not** implemented yet: use `tls.mode: files` or a reverse proxy ([TD-013](docs/engineering/TECH-DEBT.md)). The remaining gaps are listed in the [ROADMAP](docs/ROADMAP.md#a3-missing-nothing-exists): SMART self-test jobs, pool replace and import, VM snapshots, the add-on reverse proxy and the add-on/drift event topics.
 
 ## License
 

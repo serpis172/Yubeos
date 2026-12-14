@@ -148,7 +148,7 @@ Anything that may exceed ~2 s (pool create, scrub, add-on install, archive build
 
 States: `queued → running → succeeded | failed | cancelled`. Jobs persist in SQLite. After a daemon restart, `running` jobs become `failed(reason=interrupted)`; idempotent ones offer *retry*. A job records `actor`, `kind`, redacted `params`, `progress`, `logTail`.
 
-**As built:** the registry exists (`internal/jobs`, the `jobs` table, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, cancel of a queued/running job, seven-day pruning, `failed(interrupted)` handling on restart). Its first producer is the snapshot-policy apply (`POST /storage/policies/apply`, admin + step-up), which the dataset panel and Settings → System follow with state and progress. Pool create/scrub, add-on actions and Repo-Papers refresh still run inside the HTTP handler and return their result; some answer `202` for compatibility without a `jobId`. `/ws/events` is not implemented: clients poll `GET /jobs`. Tracked in [ROADMAP](ROADMAP.md) P1 (1e) and P9.
+**As built:** the registry exists (`internal/jobs`, the `jobs` table, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, cancel of a queued/running job, seven-day pruning, `failed(interrupted)` handling on restart). Its first producer is the snapshot-policy apply (`POST /storage/policies/apply`, admin + step-up), which the dataset panel and Settings → System follow with state and progress. Pool create/scrub, add-on actions and Repo-Papers refresh still run inside the HTTP handler and return their result; some answer `202` for compatibility without a `jobId`. `/ws/events` (2026-12-14) publishes a `job` frame on every state change — queued, running, a progress report, done — and an `alert` frame when a check, an ack or a silence changes the inbox. `JobsTray` and the Alerts page re-read on the frame and keep their poll as the fallback, so a closed socket costs one interval and never a wrong number. The `addon` and `drift` topics are accepted and not published yet.
 
 ## 9. State ownership
 
@@ -176,7 +176,7 @@ Storage code addresses devices only via `/dev/disk/by-id/*` (WWN → `nvme-eui` 
 - **Stack:** React 19, TypeScript (strict), Vite, React Router, TanStack Query (server state), Zustand (ephemeral UI state), TanStack Table, uPlot (charts), `@xterm/xterm`, Radix primitives (a11y), i18next (`en`, `it`), CSS Modules + design tokens. **No CSS framework, no component kit** ([ADR-0004](adr/0004-react-spa.md), [ADR-0011](adr/0011-theming.md)).
 - **Structure:** `web/src/{app,shell,modules,components,lib,theme,i18n}`; one lazy-loaded route chunk per module.
 - **API client:** generated from `api/openapi.yaml`; hand-written API types are forbidden.
-- **Real-time:** one connection manager for `/ws/metrics` (and `/ws/events` once it exists), exponential back-off, pauses when the tab is hidden.
+- **Real-time:** one connection manager for `/ws/metrics` and `/ws/events`, exponential back-off, pauses when the tab is hidden.
 - **State rules:** server data only in TanStack Query; Zustand only for ephemeral UI; persisted preferences go through `/me/preferences` (plus a pre-auth theme cache in `localStorage` to avoid a flash of wrong theme).
 - **Accessibility:** WCAG 2.2 AA; keyboard-navigable tables/tree; `prefers-reduced-motion` honoured.
 
