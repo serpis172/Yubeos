@@ -17,7 +17,7 @@ import (
 
 // addonsDir is the only directory the helper will run Docker Compose in: yubeosd writes the package files there,
 // and the helper refuses any other path.
-const addonsDir = "/var/lib/yubeos/addons"
+var addonsDir = "/var/lib/yubeos/addons"
 
 var projectRE = regexp.MustCompile(`^yubeos-[a-z0-9][a-z0-9-]{0,62}$`)
 

@@ -33,6 +33,12 @@ type env struct {
 
 func newEnv(t *testing.T, require2fa string, idents identity.Static) *env {
 	t.Helper()
+	return newEnvCfg(t, Config{Require2FA: require2fa}, idents)
+}
+
+// newEnvCfg is newEnv with a full Config, for the second-factor and trusted-device tests.
+func newEnvCfg(t *testing.T, cfg Config, idents identity.Static) *env {
+	t.Helper()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	clk := clock.NewFake(time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC))
 	d, err := db.Open(context.Background(), filepath.Join(t.TempDir(), "y.db"), db.Migrations(), quiet)
@@ -50,7 +56,7 @@ func newEnv(t *testing.T, require2fa string, idents identity.Static) *env {
 	credstore.Register(srv, st)
 	al := audit.New(d, clk, quiet)
 	svc := NewService(Deps{
-		Config:   Config{Require2FA: require2fa},
+		Config:   cfg,
 		Priv:     privd.Direct{Server: srv, UID: 998}, // the daemon's uid
 		Identity: idents,
 		Sessions: NewSessions(d, clk, SessionConfig{IdleLocal: 30 * time.Minute, IdleRemote: 15 * time.Minute, MaxAge: 12 * time.Hour}),

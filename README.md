@@ -4,13 +4,13 @@
 
 <!-- status:begin (generated from docs/status.yaml by `make status`; do not edit by hand) -->
 
-**Overall 80 %** · planned features 78 % · 1.0 gate 62 % · updated 2026-12-14
+**Overall 81 %** · planned features 78 % · 1.0 gate 64 % · updated 2026-12-15
 
 Weakest areas (the full scorecard is in [ROADMAP A.2](docs/ROADMAP.md#a2-scorecard)):
 
 - Release & packaging — 52 %
 - Virtual Machines — 60 %
-- Tests & QA — 66 %
+- Add-ons — 68 %
 <!-- status:end -->
 
 **Status:** `beta` — Phases 1–8 are implemented: accounts/2FA/passkeys and API tokens, the live dashboard (with a draggable, persisted card order), the terminal (real PTYs, replay, tabs), the File Explorer, the ZFS Disk Manager, SMB/NFS sharing with drift detection, the add-on catalogue and lifecycle, and Repo-Papers. Phase 9 (packaging, hardening, release) is in progress: `make deb` builds the Debian package and [RELEASE](docs/RELEASE.md) lists what still has to be checked in the VM lab. See [ROADMAP](docs/ROADMAP.md).

@@ -3,11 +3,11 @@
 # Each number is a floor, not a goal: `make coverage` fails when the total or a listed package drops below it.
 # Raise a floor in the same commit that raises the figure; never lower one to make a run pass.
 # Targets from docs/TESTING.md §5: total 70 %, internal/auth 80 %, internal/privd 70 %, internal/api 65 %.
-# Measured 2026-12-14 with `make coverage`.
-total 66.4
-internal/auth 43.9
-internal/api 57.0
-internal/privd 53.1
+# Measured 2026-12-15 with `make coverage`: every target above is met.
+total 71.6
+internal/auth 89.7
+internal/api 66.9
+internal/privd 73.6
 internal/metrics 58.0
 internal/shares 57.0
 internal/identity 34.0

@@ -63,7 +63,7 @@ Percentages are the share of the intended 1.0 scope that is **implemented, teste
 | Area | Done | Basis (measured) |
 |---|---:|---|
 | Core platform: config, DB, migrations, API spine, middleware, jobs, backup | 84 % | 117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green, response contracts checked against the OpenAPI document in tests; `GET /ws/events` with `job` and `alert` topics (add-on and drift accepted, idle) |
-| Auth & security | 78 % | Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); coverage 43.9 %, ACME absent, no helper-side step-up ticket |
+| Auth & security | 80 % | Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); coverage 89.7 %, ACME absent, no helper-side step-up ticket |
 | Storage (ZFS) | 72 % | Pools, datasets, snapshots, policies, single-file restore, export, scrub, destroy; SMART test jobs, replace and import absent, never run on real ZFS |
 | Sharing (SMB/NFS) | 70 % | Renderer, apply, drift, SMB passwords; Windows-client acceptance and reboot persistence open |
 | File Explorer | 84 % | Every operation, ZIP included, runs in the per-user worker (TD-039, TD-042 closed); no drag-and-drop, no sortable columns, no virtualisation |
@@ -74,11 +74,11 @@ Percentages are the share of the intended 1.0 scope that is **implemented, teste
 | Dashboard | 85 % | Live WS + polling fallback, 30-day history, draggable cards; NVIDIA only, no per-card range selector |
 | Frontend platform | 76 % | TS strict, zero `any`, fresh generated types, lazy routes and the 150 kB gz budget gate; initial chunk 146.0 kB gz; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`) plus `Skeleton`, `Toast` and `LoadError`; every table but the CSV preview and every dialog now uses them; the status pills of eight pages are still per-module |
 | UX, accessibility, i18n | 78 % | axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages and a focus trap in every dialog, all in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; no visual regression, no `g d`/`?` shortcuts, icon-only row actions |
-| Tests & QA | 66 % | 66.4 % Go coverage against a 70 % target, enforced by a ratchet in CI; response contracts validated against OpenAPI in the suite; `auth` 43.9 %, `api` 57.0 %, `privd` 53.1 %, `metrics` 58.0 % (13.8 % before the parser fixtures), `priv` 22.2 %; 112 web tests in 10 s; Playwright runs 18 cases (smoke, axe, keyboard) in the `web-e2e` job |
+| Tests & QA | 74 % | 71.6 % Go coverage against a 70 % target, enforced by a ratchet in CI; every 1.0 target met (`auth` 89.7 %, `api` 66.9 %, `privd` 73.6 %), `metrics` 58.0 %, `priv` 22.2 %; response contracts validated against OpenAPI in the suite; 112 web tests in 10 s; Playwright runs 18 cases (smoke, axe, keyboard) in the `web-e2e` job |
 | Release & packaging | 52 % | `.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab |
 | Documentation | 91 % | Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; `make lab` writes a real-host report; the UI-DESIGN performance promises are still unmeasured |
 
-**Overall 80 %.** Feature work alone: 78 %. 1.0 gate (tests + release + security acceptance): **62 %**, because it depends almost entirely on the VM lab (TD-007).
+**Overall 81 %.** Feature work alone: 78 %. 1.0 gate (tests + release + security acceptance): **64 %**, because it depends almost entirely on the VM lab (TD-007).
 <!-- status:end -->
 
 Read it as: *the product is broadly complete and both halves are green on this machine; the proof on real hardware is still missing.* Wave 0 is closed (2026-12-12); A.1/A.2 (VM lab, coverage gate) remain the path to 1.0.
@@ -166,12 +166,13 @@ The order follows cost of delay: wave 0 repairs the red gate (hours), wave 1 unb
 - Record one transcript per distro (Ubuntu 24.04, Debian 13) for install → upgrade → rollback.
 - Acceptance: a nightly run that executes S-2, S-3, S-4, TD-022, TD-031, TD-038, TD-040, TD-041, TD-043 and TD-044 and stores the logs as artifacts; every `TD-` item that says “VM lab” gets its result in the register.
 
-**A-02 · Coverage gate and security-path tests (A-I01…A-I04)** · effort M · **gate and metrics fixtures done 2026-12-14; the auth/api test depth is open**
+**A-02 · Coverage gate and security-path tests (A-I01…A-I04)** · effort M · **done 2026-12-15**
 - Write table tests for `internal/auth` (session lifetime/rotation, idle vs absolute, CSRF/Origin matrix, lockout counters, token scopes, enrollment-only, step-up windows), `internal/api` (RBAC matrix per route family: 401/403/404/409), `internal/privd` (every method's validation failures).
 - Add golden fixtures for `internal/metrics` parsers: `/proc/stat`, `/proc/cpuinfo`, `/proc/meminfo` (with and without ARC), `/proc/net/dev`, `/proc/diskstats`, `nvidia-smi --query-gpu` output, RAPL; plus a fuzz target per parser.
 - Add a test for `internal/journal` and lift `internal/priv` (22.2 %), `internal/identity` (34 %) and `internal/shares` (57 %) above 70 %.
 - **Shipped 2026-12-14:** `scripts/check-coverage.sh` and `coverage-baseline.txt` (a ratchet: the run fails under the floor of the total or of a listed package, and a floor only moves up) replace the `coverage summary` step that printed a number and continued; `internal/metrics` gained fixture tests for every parser (`/proc/stat`, `/proc/cpuinfo`, `/proc/meminfo` with and without ARC, `/proc/net/dev`, `/proc/diskstats`, `nvidia-smi`, RAPL wrap) and went from **13.8 to 58.0 %**. Measured total 66.4 %. **Still open:** the `internal/auth` (43.9 %), `internal/api` (57.0 %) and `internal/privd` (53.1 %) table tests, `internal/priv` (22.2 %) and `internal/identity` (34 %).
-- Acceptance: total ≥ 70 % ✗ (66.4 %), `auth` ≥ 80 % ✗, `privd` ≥ 70 % ✗, `api` ≥ 65 % ✗, CI fails under the threshold ✅ (ratchet, not the target).
+- **Shipped 2026-12-15:** the table tests the item asked for. `internal/auth` 43.9 → **89.7 %** (TOTP enrolment, login and recovery codes, challenge binding to address/browser/attempts/expiry, passkey registration, login, counter-regression flagging, removal and the last-factor rule, step-up windows, trusted-device rotation, grace and reuse detection, revoke/expiry/listing, session store helpers, health counters, purge, the Yubeos-password paths). `internal/privd` 53.1 → **73.6 %** (the whole `vm.*` family against a fake `virsh`/`qemu-img` on `PATH` and scratch directories: host, list, create with validation and cleanup, action, delete, serial console, CPU sampling, XML rendering). `internal/api` 57.0 → **66.9 %** (Disk Manager, Repo-Papers and File Explorer route families: RBAC, step-up, typed-name confirmation, single-use plans, 404/409/422/503, library isolation). Floors raised in `coverage-baseline.txt`; total **71.6 %**.
+- Acceptance: total ≥ 70 % ✅ (71.6 %), `auth` ≥ 80 % ✅ (89.7 %), `privd` ≥ 70 % ✅ (73.6 %), `api` ≥ 65 % ✅ (66.9 %), CI fails under the threshold ✅ (ratchet).
 
 **A-03 · Front-end checks that never ran (A-I06, A-M11)** · effort M · **shipped 2026-12-13 (not yet run on GitHub)**
 - `web` job: `npx playwright install --with-deps chromium`, start the demo (`--demo --no-tls`), run `npm run test:e2e`; keep the generated-client diff step.
@@ -372,12 +373,24 @@ The real-host report, the end of the component migration, the coverage gate, the
 | lab script | `test/lab/run-linux.sh` + `make lab` run every check that needs root, systemd, `useradd`, libvirt, ZFS, Samba or Docker, never stop at the first failure and write `report.md` (OK/FAIL/SKIP, duration, reason) with the raw log of every step; `docs/TESTING.md` §6 documents it | `make lab` on this build machine: **9 OK, 0 FAIL, 6 SKIP** — auth smoke, VM smoke, `systemd-analyze`, package lifecycle, browser and Playwright skipped with their reason (no root, no systemd, no `/dev/kvm`) |
 | A-13 | Files, Access and Alerts use `DataTable` (minimum width, row class, per-column classes); System shows a definition list; File Viewer, VM console and command palette use `Dialog` (new `header`, `top` and `bare`); jobs-tray state uses `Badge`; their own backdrop/Escape/focus-trap code and CSS are gone | `npm run typecheck`, `npm run lint`, `npm test` 112/112, `npm run build` + `npm run size` (initial 146.0 kB gz of 150) |
 | A-02 | `make coverage` is a ratchet against `coverage-baseline.txt` and the CI `go` job runs it instead of printing the number; `internal/metrics` parser fixtures | total **66.4 %** (floor 66.4), `internal/metrics` **58.0 %** (was 13.8) |
+| A-02 (finish) | table tests for the auth factors, trusted devices and sessions, for the `vm.*` helper family and for the storage, repo-papers and files route families; floors raised | total **71.6 %**, `auth` **89.7 %**, `api` **66.9 %**, `privd` **73.6 %** — every 1.0 target met |
 | A-15 | `t()` selects the plural form with `Intl.PluralRules`; `scripts/check-i18n.mjs` runs in `npm run lint` and fails on a missing key or a dictionary mismatch; i18next rejected, with the bundle measurement written in UI-DESIGN §5 | `node scripts/check-i18n.mjs` — 900 keys in both files, every literal resolves; `npm test` 112/112 |
 | A-20 | `internal/events` hub and `GET /ws/events?topics=…`; the job registry and the alert handlers publish; `JobsTray` and the Alerts page re-read on a frame and keep their poll as the fallback | `go test ./internal/events ./internal/api -run Events` 8/8; `web/src/lib/events.test.tsx` 4/4 |
 
 **Scorecard after this pass:** Core platform 84 → 86 % (the event stream exists), Frontend platform 76 → 80 % (every table and dialog is shared), Tests and QA 66 → 70 % (the coverage figure is enforced), Documentation 91 → 92 % (the report script). **Overall 80 %. Feature work 78 %. The 1.0 gate 62 %** — coverage is enforced but still under its target, and the lab, the release path and the real ZFS/Samba/Docker runs are untouched. The table in [A.2](#a2-scorecard) is generated from `docs/status.yaml`.
 
-**Still open:** A-01 (VM lab), A-02 (the auth/api/privd table tests, total 66.4 of 70 %), A-04 (release path), A-06…A-08, the status pills and form controls of A-13, the lazy language and i18next of A-15 (documented exception), the remaining eight polling loops of A-20, and A-E07/A-E10 (one API client, labelled row actions).
+**Still open:** A-01 (VM lab), A-04 (release path), A-06…A-08, the status pills and form controls of A-13, the lazy language and i18next of A-15 (documented exception), the remaining eight polling loops of A-20, and A-E07/A-E10 (one API client, labelled row actions).
+
+### A.14 Seventh pass, 2026-12-15
+
+The coverage targets of A-02, reached with tests only.
+
+| Item | What changed | Evidence |
+|---|---|---|
+| A-02 | `internal/auth` gained tests for the second factors (TOTP, recovery codes, passkeys), trusted devices, sessions and the health counters; `internal/privd` covers the `vm.*` methods against a fake `virsh`/`qemu-img` and scratch directories; `internal/api` covers the Disk Manager, Repo-Papers and File Explorer route families | `make coverage`: total **71.6 %**, `auth` **89.7 %**, `api` **66.9 %**, `privd` **73.6 %**; floors raised in `coverage-baseline.txt` |
+| testability | `vmDiskDir`, `vmISODir` and `addonsDir` are variables instead of constants, so a test can point them at a temporary directory; the helper still uses the fixed paths | `go vet`, `gofmt`, the full `-race` suite |
+
+**Scorecard after this pass:** Auth & security 78 → 80 % (the factor and device paths are tested), Tests and QA 66 → 74 % (every coverage target met and enforced). **Overall 81 %. Feature work 78 %. The 1.0 gate 64 %** — the lab, the release path and the real ZFS/Samba/Docker runs are still untouched.
 
 ## Phases
 

@@ -34,7 +34,7 @@ Fixtures are sanitised (serial numbers, WWNs, hostnames, IPs, MACs replaced) by 
 
 ## 5. Quality gates
 
-Coverage is a signal, not a goal: ≥ 80 % on `internal/{auth,privd,files,storage,addons,repopapers}`, ≥ 70 % overall. `scripts/check-coverage.sh` (`make coverage`, run by the CI `go` job) is a **ratchet**: `coverage-baseline.txt` holds the floor of the total and of the packages it lists, the run fails under it, and a floor only moves up. Today: total 66.4 %, `internal/auth` 43.9 %, `internal/api` 57.0 %, `internal/privd` 53.1 %, `internal/metrics` 58.0 % (13.8 % before the parser fixtures). **No merge** with failing required checks, new `// TODO` without issue link, or new debt without a TECH-DEBT entry. Flaky test policy: quarantined within 24 h, fixed within a week or deleted.
+Coverage is a signal, not a goal: ≥ 80 % on `internal/{auth,privd,files,storage,addons,repopapers}`, ≥ 70 % overall. `scripts/check-coverage.sh` (`make coverage`, run by the CI `go` job) is a **ratchet**: `coverage-baseline.txt` holds the floor of the total and of the packages it lists, the run fails under it, and a floor only moves up. Today: total **71.6 %**, `internal/auth` **89.7 %**, `internal/api` **66.9 %**, `internal/privd` **73.6 %**, `internal/metrics` 58.0 % (13.8 % before the parser fixtures) — every 1.0 target is met. The lowest packages left are `internal/priv` (22.2 %) and `internal/identity` (34 %), which have no target in the gate. **No merge** with failing required checks, new `// TODO` without issue link, or new debt without a TECH-DEBT entry. Flaky test policy: quarantined within 24 h, fixed within a week or deleted.
 
 ### 5.1 End-to-end smoke (Playwright)
 

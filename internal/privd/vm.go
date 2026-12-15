@@ -25,10 +25,14 @@ import (
 // Virtual Machines (docs/modules/vms.md): the helper owns the libvirt connection, the disk directory and the ISO
 // directory. yubeosd can only name one of the methods below; no command line ever crosses the socket.
 const (
-	vmDiskDir = "/var/lib/yubeos/vms"
-	vmISODir  = "/var/lib/yubeos/isos"
 	vmURI     = "qemu:///system"
 	vmNetwork = "default"
+)
+
+// The two directories are variables so a test can point them at a scratch directory; the helper uses the fixed paths.
+var (
+	vmDiskDir = "/var/lib/yubeos/vms"
+	vmISODir  = "/var/lib/yubeos/isos"
 )
 
 const (

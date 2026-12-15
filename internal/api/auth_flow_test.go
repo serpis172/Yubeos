@@ -42,7 +42,7 @@ type flow struct {
 	ev   *events.Hub    // bus served by /ws/events
 }
 
-func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.Classifier)) *flow {
+func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.Classifier), tweaks ...func(*Options)) *flow {
 	t.Helper()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	clk := clock.NewFake(time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC))
@@ -81,8 +81,12 @@ func newFlow(t *testing.T, require2fa string, mutate func(*config.Config, *netx.
 	metr := metrics.NewStore(clk.Now)
 	hub := events.NewHub()
 	lock := filepath.Join(t.TempDir(), "lockdown")
-	h := New(Options{Config: cfg, Log: quiet, Clock: clk, UI: testUI(), Auth: svc, Net: cls, Metrics: metr, LockdownFile: lock,
-		Events: hub, Addons: addons.Demo{}})
+	opts := Options{Config: cfg, Log: quiet, Clock: clk, UI: testUI(), Auth: svc, Net: cls, Metrics: metr, LockdownFile: lock,
+		Events: hub, Addons: addons.Demo{}}
+	for _, tweak := range tweaks {
+		tweak(&opts)
+	}
+	h := New(opts)
 	return &flow{t: t, h: h, root: privd.Direct{Server: srv, UID: 0}, clk: clk, d: d, lock: lock, metr: metr, ev: hub}
 }
 
