@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cancelJob, getNotificationSettings, getSMTPSettings, getSystemInfo, listJobs, setNotificationSettings, setSMTPSettings, uploadRestore } from "../lib/client";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
-import { useT } from "../i18n";
+import { getLang, useT } from "../i18n";
+import { formatUptime } from "../dashboard/format";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
 import { Badge, Field, type BadgeTone } from "../components";
@@ -33,13 +34,6 @@ function SystemBody() {
   });
   useEvents(ALL_TOPICS, () => { void qc.invalidateQueries({ queryKey: ["system-info"] }); });
 
-  const uptime = (seconds: number) => {
-    const d = Math.floor(seconds / 86400);
-    const h = Math.floor((seconds % 86400) / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    return d > 0 ? `${d}d ${h}h` : `${h}h ${m}m`;
-  };
-
   return (
     <div className={styles.page}>
       <h1>{t("system.title")}</h1>
@@ -51,7 +45,7 @@ function SystemBody() {
           <dl className={styles.infoList}>
             <dt>{t("system.host")}</dt><dd>{q.data.hostname}</dd>
             <dt>{t("system.version")}</dt><dd>{q.data.version}</dd>
-            <dt>{t("system.uptime")}</dt><dd>{uptime(q.data.uptimeSeconds ?? 0)}</dd>
+            <dt>{t("system.uptime")}</dt><dd>{formatUptime(q.data.uptimeSeconds ?? 0, getLang())}</dd>
             <dt>{t("system.os")}</dt><dd>{q.data.os?.name} {q.data.os?.version}</dd>
             <dt>{t("system.kernel")}</dt><dd>{q.data.os?.kernel || "—"}</dd>
             <dt>{t("system.demo")}</dt><dd>{q.data.demoMode ? t("system.demoOn") : t("system.demoOff")}</dd>

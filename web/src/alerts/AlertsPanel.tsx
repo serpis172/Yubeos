@@ -71,7 +71,7 @@ export function AlertsPanel() {
                 <b>{a.title}</b>
                 <span className={styles.muted}>{a.rule} · {a.subject}{a.detail ? ` — ${a.detail}` : ""}</span>
               </div>
-              <Badge tone={a.severity === "critical" ? "danger" : "warn"}>{a.severity}</Badge>
+              <Badge tone={a.severity === "critical" ? "danger" : "warn"}>{a.severity === "critical" ? t("alerts.severityCritical") : t("alerts.severityWarning")}</Badge>
               <Badge tone={a.state === "open" ? "warn" : "ok"}>{a.state}</Badge>
               {(a.silencedUntil ?? 0) > 0 && <span className={styles.muted}>{t("alerts.silenced", { until: when(a.silencedUntil ?? 0) })}</span>}
               {admin && a.state === "open" && (

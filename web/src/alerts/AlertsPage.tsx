@@ -79,7 +79,7 @@ export function AlertsPage() {
     {
       key: "severity",
       header: t("alerts.colSeverity"),
-      render: (a) => <Badge tone={a.severity === "critical" ? "danger" : "warn"}>{a.severity}</Badge>,
+      render: (a) => <Badge tone={a.severity === "critical" ? "danger" : "warn"}>{a.severity === "critical" ? t("alerts.severityCritical") : t("alerts.severityWarning")}</Badge>,
     },
     {
       key: "state",

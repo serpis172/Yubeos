@@ -9,7 +9,16 @@
     <script src="/theme-init.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--y-bg,#0b1116);color:var(--y-text,#e6edf3);font-family:system-ui,sans-serif;">
+        <div style="width:min(420px,90vw);display:flex;flex-direction:column;gap:12px;">
+          <div style="height:28px;width:140px;border-radius:6px;background:var(--y-surface-2,#161b22);"></div>
+          <div style="height:14px;width:100%;border-radius:6px;background:var(--y-surface-2,#161b22);"></div>
+          <div style="height:14px;width:78%;border-radius:6px;background:var(--y-surface-2,#161b22);"></div>
+          <div style="height:14px;width:62%;border-radius:6px;background:var(--y-surface-2,#161b22);"></div>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

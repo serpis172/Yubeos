@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertsPanel } from "../alerts/AlertsPanel";
 import { CpuCard, DisksCard, GpuCard, NetCard, RamCard, SystemCard } from "../dashboard/cards";
-import { historySeriesFor, useLiveMetrics, type LiveOptions } from "../dashboard/live";
+import { useLiveMetrics, type LiveOptions } from "../dashboard/live";
 import { useConnection } from "../dashboard/store";
 import styles from "../dashboard/Dashboard.module.css";
 import { useT } from "../i18n";
@@ -24,12 +24,35 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
   useEffect(() => { document.title = `${t("dash.title")} · Yubeos`; }, [t]);
 
   const devices = useMemo(() => catalog.data?.devices ?? [], [catalog.data]);
-  // Wait for the catalog so the history prefill asks only for the cards that are actually rendered (A-E09): one
-  // request, with the device families the layout shows, instead of one request per mount for every series.
-  const historySeries = useMemo(
-    () => (catalog.data ? historySeriesFor(devices, showVirtual) : ""),
-    [catalog.data, devices, showVirtual],
-  );
+  // Track which series families and network interfaces have already been prefetched so toggling virtual interfaces
+  // requests only the newly visible ones (A-E15) instead of re-downloading every interface's history.
+  const requestedRef = useRef<{ families: Set<string>; nets: Set<string> }>({ families: new Set(), nets: new Set() });
+  /* eslint-disable react-hooks/refs -- tracking which series have already been prefetched across renders */
+  const historySeries = useMemo(() => {
+    if (!catalog.data) return "";
+    const req = requestedRef.current;
+    const patterns = new Set<string>();
+    if (devices.some((d) => d.kind === "cpu") && !req.families.has("cpu")) { patterns.add("cpu.*"); req.families.add("cpu"); }
+    if (!req.families.has("mem")) { patterns.add("mem.*"); req.families.add("mem"); }
+    const nets = devices.filter((d) => d.kind === "net");
+    const visibleNets = nets.filter((d) => showVirtual || !d.hidden);
+    const newNets = visibleNets.filter((d) => !req.nets.has(d.id));
+    if (newNets.length > 0) {
+      const allVisibleNow = visibleNets.length === nets.length;
+      const allNew = newNets.length === visibleNets.length;
+      if (allVisibleNow && allNew && req.nets.size === 0) {
+        patterns.add("net.*");
+        visibleNets.forEach((d) => req.nets.add(d.id));
+      } else {
+        for (const d of newNets) { patterns.add(`net.${d.id}.*`); req.nets.add(d.id); }
+      }
+    }
+    if (devices.some((d) => d.kind === "gpu") && !req.families.has("gpu")) { patterns.add("gpu.*"); req.families.add("gpu"); }
+    if (devices.some((d) => d.kind === "disk") && !req.families.has("disk")) { patterns.add("disk.*"); req.families.add("disk"); }
+    if (!req.families.has("sys")) { patterns.add("sys.*"); req.families.add("sys"); }
+    return [...patterns].join(",");
+  }, [catalog.data, devices, showVirtual]);
+  /* eslint-enable react-hooks/refs */
   const store = useLiveMetrics({ ...live, historySeries });
   const connection = useConnection(store);
   const stale = connection === "reconnecting";

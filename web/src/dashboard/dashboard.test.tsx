@@ -145,7 +145,8 @@ describe("Dashboard", () => {
 
     act(() => { screen.getByLabelText("Show virtual interfaces").click(); });
     await waitFor(() => expect(history).toHaveLength(2));
-    expect(history[1]).toBe("cpu.*,mem.*,net.*,gpu.*,disk.*,sys.*");
+    // Only the newly visible interface is requested on toggle (A-E15).
+    expect(history[1]).toBe("net.docker0.*");
   });
 
   it("hides virtual interfaces until asked and survives a dropped socket", async () => {

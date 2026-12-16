@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// i18n gate (docs/ROADMAP.md A-15, docs/TESTING.md §5).
-//
-// Fails when a `t("…")` literal in the front-end has no key in `en.ts`, or when `it.ts` and `en.ts` do not hold the same
-// keys. The Vitest suite checks parity too; this runs in `npm run lint`, so a missing key fails the `web` CI job before a
-// page renders `undefined` in front of the user.
-//
-// Dynamic keys (`t(`nav.${id}` as Key)`) cannot be checked here: those lists come from one typed union, so the type
-// system covers them.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -26,6 +18,44 @@ const problems = [];
 for (const key of en) if (!it.has(key)) problems.push(`it.ts misses "${key}"`);
 for (const key of it) if (!en.has(key)) problems.push(`en.ts misses "${key}" (only in it.ts)`);
 
+// Tokens that are intentionally not translated: brand, symbols, units, punctuation, single glyphs.
+const ALLOWLIST = new Set([
+  "Yubeos", "Y", "⌘K", "⌘", "·", "—", "–", "…", "↑", "↓", "→", "←", "✓", "✗", "×",
+  "v", "°C", "°F", "GHz", "W", "IOPS", "B", "KiB", "MiB", "GiB", "TiB", "PiB", "kB", "MB", "GB", "TB", "PB",
+  "bit/s", "kbit/s", "Mbit/s", "Gbit/s", "Tbit/s", "B/s", "kB/s", "MB/s", "GB/s", "TB/s",
+  "d", "h", "m", "g", "min", "s", "admin", "user", "DEMO", "custom", "Warning", "Critical",
+  "Yubeos", "Yubeosd", "Promise", "w.ratio", "yubeosctl user add",
+]);
+
+function isAllowedLiteral(s) {
+  const t = s.trim();
+  if (!t) return true;
+  if (ALLOWLIST.has(t)) return true;
+  if (/^[\d\s.,:%°+\-/*()]+$/.test(t)) return true;
+  if (/^[^A-Za-z]+$/.test(t)) return true;
+  if (/^[A-Za-z0-9][A-Za-z0-9 .,!?'-]{0,2}$/.test(t)) return true;
+  return false;
+}
+
+function checkLiterals(path, text) {
+  const rel = relative(root, path);
+  for (const m of text.matchAll(/<option\b[^>]*>([^<{]+)<\/option>/g)) {
+    const label = m[1].trim();
+    if (isAllowedLiteral(label)) continue;
+    problems.push(`${rel}: <option> label "${label}" is not translated`);
+  }
+  for (const m of text.matchAll(/>([^<>\n{};()]+)</g)) {
+    const node = m[1].trim();
+    if (!node) continue;
+    if (node.length > 60) continue;
+    if (isAllowedLiteral(node)) continue;
+    // Only plausible short labels: letters/spaces/punctuation, no code.
+    if (!/^[A-Za-z][A-Za-z0-9 ,.!?\'’\-–—]*$/.test(node)) continue;
+    if (!/[A-Za-z]{4,}/.test(node) && !/\s/.test(node)) continue;
+    problems.push(`${rel}: JSX text "${node}" is not translated`);
+  }
+}
+
 const walk = (dir) => {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
@@ -38,6 +68,7 @@ const walk = (dir) => {
     for (const m of text.matchAll(/(?<![\w.$])t\(\s*"([A-Za-z0-9_.-]+)"/g)) {
       if (!en.has(m[1])) problems.push(`${relative(root, path)}: t("${m[1]}") has no key in en.ts`);
     }
+    checkLiterals(path, text);
   }
 };
 walk(src);
