@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT, type Key } from "../i18n";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
-import { ApiError, createVM, deleteVM, getVMHost, listVMs, openVMConsole, vmAction } from "../lib/api";
+import { ApiError, createVM, deleteVM, getVMHost, listVMs, openVMConsole, vmAction } from "../lib/client";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import { Badge, Field } from "../components";

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { stepUp, stepUpBegin, type WebAuthnChallenge } from "../lib/api";
+import { stepUp, stepUpBegin, type WebAuthnChallenge } from "../lib/client";
 import { useT } from "../i18n";
 import { Field } from "../components";
 import { Dialog } from "../components/Dialog";

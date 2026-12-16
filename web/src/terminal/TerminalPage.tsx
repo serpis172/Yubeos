@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, createTerminalSession, killTerminalSession, listTerminalSessions, type TerminalSession } from "../lib/api";
+import { ApiError, createTerminalSession, killTerminalSession, listTerminalSessions, type TerminalSession } from "../lib/client";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT, type Key } from "../i18n";

@@ -48,13 +48,13 @@ Yubeos is a web control plane for a single Linux home server. Operators manage h
                  │ Unix socket /run/yubeos/priv.sock  (JSON-RPC 2.0, SO_PEERCRED-checked)
 ┌────────────────▼────────────────────────────────────────────────────────────────────┐
 │ yubeos-priv  (root · no network · allow-listed typed RPC · audits every call)       │
-│  auth store · rapl · samba/nfs · docker compose · pty (no zfs/smart/fs worker)        │
+│  auth store · rapl · zfs writes · samba/nfs · docker compose · pty · fsworker spawn    │
 └───────┬────────┬─────────┬──────────┬──────────┬──────────┬─────────────────────────┘
         ▼        ▼         ▼          ▼          ▼          ▼
     cred.db   OpenZFS   smartctl   Samba/NFS   Docker   systemd (transient units)
 ```
 
-Network egress (yubeosd only): GitHub Search, arXiv and Hugging Face Daily Papers (Repo-Papers), the configured add-on catalogue and the app-store icons (fetched once and cached) over HTTPS. Semantic Scholar and OpenAlex are **not implemented**, and `repopapers.sources` is validated but not applied: the source list is fixed.
+Network egress (yubeosd only): GitHub Search, arXiv and Hugging Face Daily Papers (Repo-Papers), the configured add-on catalogue and the app-store icons (fetched once and cached) over HTTPS. Semantic Scholar and OpenAlex are **not implemented**: the sources are GitHub Search, arXiv and Hugging Face Daily Papers, with a per-source on/off switch stored in `rp_source_state`.
 
 ## 4. Components
 
@@ -83,12 +83,12 @@ yubeos/
 │   ├── files/        path policy, listing, transfer
 │   ├── terminal/     session registry, ring buffer, WS bridge
 │   ├── vms/          libvirt domains through the helper (vm.* methods)
-│   ├── addons/       manifest, catalogue, lifecycle, reverse proxy
+│   ├── addons/       manifest, catalogue, store, lifecycle
 │   ├── repopapers/   GitHub + arXiv clients, ranking, 6 h refresh loop
 │   ├── prefs/        per-user theme, language, units, custom themes
 │   ├── priv/         RPC client (yubeosd side) + shared wire types
 │   └── privd/        RPC server + method handlers (yubeos-priv side)
-├── web/              Vite + React + TS (src/modules/<section>/)
+├── web/              Vite + React + TS (src/<section>/, components/, lib/)
 ├── api/openapi.yaml  HTTP contract — source of truth
 ├── schemas/          JSON Schemas: theme, addon manifest, config
 ├── addons/           first-party manifests
@@ -144,11 +144,11 @@ every 60 s: rollup (min/avg/max) ─▶ SQLite metrics_rollup (retained 30 d)
 
 Anything that may exceed ~2 s (pool create, scrub, add-on install, archive build, catalogue refresh) is a **job**:
 
-`POST …` → `202 {jobId}` → progress via `/ws/events` (`job.updated`) or `GET /api/v1/jobs/{id}`.
+`POST …` → `202 {jobId}` → progress via `/ws/events` (`{topic:"job", data:…}`) or `GET /api/v1/jobs/{id}`.
 
 States: `queued → running → succeeded | failed | cancelled`. Jobs persist in SQLite. After a daemon restart, `running` jobs become `failed(reason=interrupted)`; idempotent ones offer *retry*. A job records `actor`, `kind`, redacted `params`, `progress`, `logTail`.
 
-**As built:** the registry exists (`internal/jobs`, the `jobs` table, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, cancel of a queued/running job, seven-day pruning, `failed(interrupted)` handling on restart). Its first producer is the snapshot-policy apply (`POST /storage/policies/apply`, admin + step-up), which the dataset panel and Settings → System follow with state and progress. Pool create/scrub, add-on actions and Repo-Papers refresh still run inside the HTTP handler and return their result; some answer `202` for compatibility without a `jobId`. `/ws/events` (2026-12-14) publishes a `job` frame on every state change — queued, running, a progress report, done — and an `alert` frame when a check, an ack or a silence changes the inbox. `JobsTray` and the Alerts page re-read on the frame and keep their poll as the fallback, so a closed socket costs one interval and never a wrong number. Since 2026-12-16 the add-on handlers publish `addon` and the share handlers publish `drift`; every other polling loop (jobs card, system info, metric catalog, VMs, alerts card, terminal sessions, add-ons, snapshot job) follows the stream too, and its interval runs only while the socket is closed. The browser shares one socket per topic set per tab (`web/src/lib/events.ts`).
+**As built:** the registry exists (`internal/jobs`, the `jobs` table, `GET /jobs`, `GET /jobs/{id}`, `POST /jobs/{id}/cancel`, cancel of a queued/running job, seven-day pruning, `failed(interrupted)` handling on restart). Its producers are the snapshot-policy apply (`POST /storage/policies/apply`, admin + step-up) and backups (`POST /backups` and the schedule), which the dataset panel, the jobs tray and Settings → System follow with state and progress. Pool create/scrub, add-on actions and Repo-Papers refresh still run inside the HTTP handler and return their result; some answer `202` for compatibility without a `jobId`. `/ws/events` (2026-12-14) publishes a `job` frame on every state change — queued, running, a progress report, done — and an `alert` frame when a check, an ack or a silence changes the inbox. `JobsTray` and the Alerts page re-read on the frame and keep their poll as the fallback, so a closed socket costs one interval and never a wrong number. Since 2026-12-16 the add-on handlers publish `addon` and the share handlers publish `drift`; every other polling loop (jobs card, system info, metric catalog, VMs, alerts card, terminal sessions, add-ons, snapshot job) follows the stream too, and its interval runs only while the socket is closed. The browser shares one socket per topic set per tab (`web/src/lib/events.ts`).
 
 ## 9. State ownership
 
@@ -162,7 +162,7 @@ States: `queued → running → succeeded | failed | cancelled`. Jobs persist in
 | Linux identity (uid, groups → role) | Linux | read live |
 | Web credentials (Argon2id verifiers, TOTP secrets, passkeys, recovery hashes) | Yubeos, **inside `yubeos-priv`** | `/var/lib/yubeos-priv/credentials.db` (root, `0600`) — never readable by `yubeosd` |
 | Sessions, trusted devices, throttling, bans | Yubeos (daemon) | SQLite `sessions`, `trusted_devices`, `ip_bans`, `login_failures` |
-| Themes, preferences | Yubeos | SQLite + `/var/lib/yubeos/fonts` |
+| Themes, preferences | Yubeos | SQLite (the theme, custom themes, language and units travel in `/me/preferences`; there is no font store) |
 | Repo-Papers data | Yubeos | SQLite `rp_*` |
 
 **Reconciliation (as built):** there is no background reconciler. Share drift is computed on `GET /shares` (desired hash vs. the file on disk) and add-on state is read from the helper on each list call. Nothing is corrected automatically: applying shares is an explicit admin action, and storage is never auto-imported or auto-destroyed.
@@ -173,12 +173,12 @@ Storage code addresses devices only via `/dev/disk/by-id/*` (WWN → `nvme-eui` 
 
 ## 10. Front-end architecture
 
-- **Stack:** React 19, TypeScript (strict), Vite, React Router, TanStack Query (server state), Zustand (ephemeral UI state), TanStack Table, uPlot (charts), `@xterm/xterm`, Radix primitives (a11y), i18next (`en`, `it`), CSS Modules + design tokens. **No CSS framework, no component kit** ([ADR-0004](adr/0004-react-spa.md), [ADR-0011](adr/0011-theming.md)).
-- **Structure:** `web/src/{app,shell,modules,components,lib,theme,i18n}`; one lazy-loaded route chunk per module.
-- **API client:** generated from `api/openapi.yaml`; hand-written API types are forbidden.
-- **Real-time:** one connection manager for `/ws/metrics` and `/ws/events`, exponential back-off, pauses when the tab is hidden.
-- **State rules:** server data only in TanStack Query; Zustand only for ephemeral UI; persisted preferences go through `/me/preferences` (plus a pre-auth theme cache in `localStorage` to avoid a flash of wrong theme).
-- **Accessibility:** WCAG 2.2 AA; keyboard-navigable tables/tree; `prefers-reduced-motion` honoured.
+- **Stack:** React 19, TypeScript (strict), Vite, React Router, TanStack Query (server state), `@xterm/xterm`, `qrcode`, self-hosted font packages, CSS Modules + design tokens. Charts are hand-rolled SVG, the dictionary is hand-rolled (`en`, `it` with `Intl.PluralRules` and a build-time key gate — the i18next exception is in [UI-DESIGN §5](UI-DESIGN.md#5-internationalisation-and-formatting)), and there is no third-party component kit ([ADR-0004](adr/0004-react-spa.md), [ADR-0011](adr/0011-theming.md)). Ephemeral UI state lives in component state; there is no Zustand store and no TanStack Table.
+- **Structure:** `web/src/{app,shell,components,lib,theme,i18n}` plus one folder per section (`files`, `storage`, `addons`, …); one lazy-loaded route chunk per module.
+- **API client:** generated from `api/openapi.yaml` into `lib/api.gen.ts`; `lib/client.ts` holds every endpoint function with types derived from the generated paths and schemas, and `lib/api.ts` is transport only (fetch, CSRF, problem documents). Hand-written API types are forbidden (A-E07).
+- **Real-time:** `/ws/events` is shared per topic set per tab (`lib/events.ts`, reference-counted) with polling as the fallback only while the socket is closed; `/ws/metrics` belongs to the dashboard; each reconnects with back-off and pauses when the tab is hidden.
+- **State rules:** server data only in TanStack Query; persisted preferences go through `/me/preferences` (plus a pre-auth theme cache in `localStorage` to avoid a flash of wrong theme).
+- **Accessibility:** WCAG 2.2 AA; keyboard-navigable tables/tree and row menus; `prefers-reduced-motion` honoured.
 
 ## 11. Configuration
 
@@ -195,7 +195,7 @@ providers:  { storage: auto, gpu: auto, power: auto }
 files:      { roots: ["/mnt"], followSymlinks: false }  # a root is a path string, or {path, label, groups, mode}
 terminal:   { allowUsers: false, requireStepUpWhenRemote: true, maxSessionsPerUser: 5, detachedTtlMinutes: 30 }
 addons:     { enabled: true, baseDomain: "", catalogs: [ { id: official, url: "https://github.com/serpis172/Yubeos-addons", verify: true } ] }
-repopapers: { enabled: true, githubTokenFile: "", sources: [github, arxiv, semanticscholar, huggingface] }
+repopapers: { enabled: true, githubTokenFile: "", sources: [github, arxiv, huggingface] }
 logging:    { level: info, format: json }
 ```
 
@@ -229,7 +229,7 @@ At start-up `yubeosd` records versions of OpenZFS, smartmontools, Samba, Docker,
 |---|---|---|
 | Two processes (daemon + helper) | IPC layer, more packaging | Never — security foundation |
 | SQLite only | Single writer, no HA | Multi-node or > 10 k writes/s |
-| File operations run as the daemon account ([files](modules/files.md)) | No per-user kernel isolation; `files.roots` is the boundary. Roots are filtered per caller by Linux group (Item 7 stage 1), but inside a root the daemon's permissions apply | Wiring `/files/*` onto the delivered `cmd/yubeos-fsworker` (Item 7 stage 2) and the two-user acceptance test |
+| File operations run as the caller's Linux account through `yubeos-fsworker` ([files](modules/files.md)); a Yubeos-only account with no Linux identity stays in-process | Such an account gets the application rules (`files.roots`, access rules) but not the kernel check; the two-real-accounts acceptance test is still open (RELEASE §3 P4) | Add a Linux identity to every account that needs kernel isolation, and close the two-user acceptance test in the VM lab |
 | `nvidia-smi` streaming instead of NVML | CSV parsing, extra process | Need MIG details / sub-second sampling |
 | Compose CLI via helper instead of Docker SDK | Less typed control | Per-container streaming stats at scale |
 | Layer on stock Ubuntu, no own ISO | Less control of base image | Demand for appliance install → `live-build` ISO (post-1.0) |

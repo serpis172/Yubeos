@@ -1,0 +1,22 @@
+.wrap { position: relative; display: inline-flex; }
+.trigger {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 10px;
+  background: var(--y-surface-2); color: var(--y-text); border: 1px solid var(--y-border);
+  border-radius: calc(var(--y-radius) / 1.5); font: inherit; font-size: 13px; cursor: pointer;
+}
+.trigger:hover { border-color: var(--y-accent); }
+.trigger:focus-visible, .item:focus-visible { outline: 2px solid var(--y-accent); outline-offset: 1px; }
+.caret { font-size: 11px; color: var(--y-text-muted); }
+.panel {
+  position: fixed; z-index: 50; min-width: 184px; display: grid; gap: 2px; padding: 4px;
+  background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius);
+  box-shadow: 0 8px 24px var(--y-overlay);
+}
+.item {
+  display: flex; align-items: center; width: 100%; min-height: 34px; padding: 6px 10px;
+  background: transparent; color: var(--y-text); border: 0; border-radius: calc(var(--y-radius) / 1.5);
+  font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer;
+}
+.item:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--y-surface-2); }
+.item:disabled, .item[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.danger { color: var(--y-danger); }

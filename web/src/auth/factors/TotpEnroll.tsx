@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
-import { totpConfirm, totpEnroll } from "../../lib/api";
+import { totpConfirm, totpEnroll } from "../../lib/client";
 import { useT } from "../../i18n";
 import { authErrorMessage } from "../messages";
 import { Field } from "../../components";

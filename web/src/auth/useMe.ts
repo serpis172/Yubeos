@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getMe, setCsrfToken } from "../lib/api";
+import { getMe, setCsrfToken } from "../lib/client";
 
 export const ME_KEY = ["me"] as const;
 

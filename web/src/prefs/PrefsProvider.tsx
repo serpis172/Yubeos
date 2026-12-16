@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { getPreferences, putPreferences, type Preferences } from "../lib/api";
+import { getPreferences, putPreferences, type Preferences } from "../lib/client";
 import { getLang, setLang, subscribeLang, type Lang } from "../i18n";
 import { getThemeState, replaceThemeState, subscribeTheme, validateTheme, type Theme } from "../theme/engine";
 

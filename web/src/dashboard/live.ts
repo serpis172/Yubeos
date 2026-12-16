@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { getMetricHistory, getMetricSnapshot } from "../lib/api";
+import { getMetricHistory, getMetricSnapshot } from "../lib/client";
 import { MetricsStore, type Frame } from "./store";
 
 const BACKOFF_MIN = 1000;

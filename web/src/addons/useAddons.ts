@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getAddons } from "../lib/api";
+import { getAddons } from "../lib/client";
 import { useEvents, useEventsConnected } from "../lib/events";
 
 export const ADDONS_KEY = ["addons"] as const;

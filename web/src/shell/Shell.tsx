@@ -3,7 +3,7 @@ import { NavLink, Outlet } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAddons } from "../addons/useAddons";
 import { useMe } from "../auth/useMe";
-import { ApiError, getSystemInfo, logout, setCsrfToken } from "../lib/api";
+import { ApiError, getSystemInfo, logout, setCsrfToken } from "../lib/client";
 import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
 import { hardNavigate } from "../lib/navigate";
 import { LANGS, useLang, useT, type Key } from "../i18n";

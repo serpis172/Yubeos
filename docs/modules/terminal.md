@@ -11,7 +11,7 @@ Route `/terminal` · Roles: admin, user (if `terminal.allowUsers`) · Backend: `
 - Resize, Ctrl-C/Ctrl-D semantics, bracketed paste, OSC 52 clipboard *disabled* by default.
 - Idle timeout (optional), max sessions per user, admin can list/kill sessions.
 
-Non-goals v1: session recording UI, file transfer in terminal (use File Explorer), split panes.
+Non-goals v1: a recording editor (the admin Recordings panel plays recordings; recording itself is controlled by `terminal.recordSessions`), file transfer in terminal (use File Explorer), split panes.
 
 ## 2. Wire protocol (`/ws/terminal/{id}`)
 

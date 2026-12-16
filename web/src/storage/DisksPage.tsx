@@ -5,7 +5,7 @@ import { useT } from "../i18n";
 import {
   createDataset, destroyDataset, exportPool, getStorageCapabilities, listDatasets, listDisks, listPools, renameDataset,
   scrubPool, setDataset, setDiskMeta,
-} from "../lib/api";
+} from "../lib/client";
 import { DatasetPanel } from "./DatasetPanel";
 import { LoadError } from "../components/LoadError";
 import { Skeleton } from "../components/Skeleton";

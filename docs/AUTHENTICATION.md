@@ -16,7 +16,7 @@ Goal: a login system that is safe to expose to the internet, usable daily (passk
 | Credential epoch (reset/password change ends sessions within 60 s), role re-validation | ✅ |
 | TOTP (RFC 6238, secrets sealed with AES-256-GCM in the helper, replay-proof), recovery codes, login challenge (single use, 5 min, 5 attempts, bound to the browser), enrolment-only → full session upgrade, step-up window (5 min) for TOTP removal and recovery-code regeneration | ✅ implemented, tested end to end |
 | TOTP, recovery codes, WebAuthn passkeys, trusted devices, step-up windows | ✅ implemented (see `internal/auth/factors.go`, `devices.go`) |
-| API tokens (`read`, `files`, `admin`; 1–365 d; step-up to create; bearer auth) | ✅ implemented; the scope list is stored but only `admin` changes the effective role, `read`/`files` are not enforced per route (TD-021) |
+| API tokens (`read`, `files`, `admin`; 1–365 d; step-up to create; bearer auth) | ✅ implemented; `admin` gives the administrator role and may mutate any route, `files` adds mutating `/files/*` on top of read access, and `read` (or any token without the required scope) is refused on mutations with `403 token-scope`; enforced per route in `internal/api` (TD-021 closed) |
 | Global login cool-down, `lockdown`, `yubeosctl doctor --remote`, readiness endpoint | ✅ implemented |
 | Built-in ACME | ⏳ not implemented: `tls.mode: acme` is rejected by config validation (TD-013) |
 | Login, setup/enrolment and Security pages, theme editor, i18n en/it | ✅ implemented (step-up and enrollment-only sessions are covered by HTTP-flow tests) |

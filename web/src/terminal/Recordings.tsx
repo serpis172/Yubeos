@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { getRecording, listRecordings } from "../lib/api";
+import { getRecording, listRecordings } from "../lib/client";
 import { Dialog } from "../components/Dialog";
 import { useT } from "../i18n";
 import styles from "./TerminalPage.module.css";

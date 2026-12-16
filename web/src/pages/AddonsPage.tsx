@@ -4,7 +4,7 @@ import { useAddons } from "../addons/useAddons";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { getLang, useT, type Key } from "../i18n";
 import { Icon } from "../shell/Icon";
-import { ApiError, addonAction, getAddonCatalog, getAddonLogs, getAddonStore, importAddon, removeAddon, type AddonStoreApp } from "../lib/api";
+import { ApiError, addonAction, getAddonCatalog, getAddonLogs, getAddonStore, importAddon, removeAddon, type AddonStoreApp } from "../lib/client";
 import { Skeleton } from "../components/Skeleton";
 import { Dialog } from "../components/Dialog";
 import { LoadError } from "../components/LoadError";

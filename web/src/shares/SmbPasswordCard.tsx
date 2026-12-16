@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStepUp } from "../auth/StepUp";
 import { useT } from "../i18n";
-import { ApiError, getSmbUser, setSmbPassword } from "../lib/api";
+import { ApiError, getSmbUser, setSmbPassword } from "../lib/client";
 import { Badge, Field } from "../components";
 import styles from "../pages/Page.module.css";
 

@@ -39,19 +39,21 @@ test("a ZIP is uploaded and extracted from the explorer", async ({ page }) => {
   await expect(row).toBeVisible();
 
   page.once("dialog", (dialog) => dialog.accept(dest));
-  await row.getByTitle("Extract ZIP").click();
+  await row.getByRole("button", { name: `Actions: ${name}` }).click();
+  await page.getByRole("menuitem", { name: "Extract ZIP" }).click();
 
   // The extracted folder appears in the listing; opening it shows the archive's own member.
   const folder = page.getByRole("row").filter({ hasText: dest });
   await expect(folder).toBeVisible();
-  await folder.getByRole("button", { name: dest }).click();
+  await folder.getByRole("button", { name: dest, exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: "smoke.txt" })).toBeVisible();
 });
 
 test("a folder is shared from the explorer", async ({ page }) => {
   await page.goto("/files");
   const row = page.getByRole("row").filter({ hasText: "Documents" });
-  await row.getByTitle("Share this folder").click();
+  await row.getByRole("button", { name: "Actions: Documents" }).click();
+  await page.getByRole("menuitem", { name: "Share this folder" }).click();
 
   const dialog = page.getByRole("dialog", { name: "Share a folder" });
   await expect(dialog).toBeVisible();

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addonAction } from "../lib/api";
+import { addonAction } from "../lib/client";
 import { jsonRes, problem, routeFetch } from "../test/fetchMock";
 import { StepUpProvider, useStepUp } from "./StepUp";
 

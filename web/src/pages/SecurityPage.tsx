@@ -9,7 +9,7 @@ import { useMe } from "../auth/useMe";
 import {
   changePassword, createApiToken, getFactors, getRemoteStatus, listApiTokens, listDevices, passkeyRemove, regenerateRecoveryCodes,
   revokeAllDevices, revokeApiToken, revokeDevice, setLockdown, totpRemove, type ApiTokenCreated,
-} from "../lib/api";
+} from "../lib/client";
 import { getLang, useT } from "../i18n";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";

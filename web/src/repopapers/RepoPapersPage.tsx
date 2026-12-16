@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { ApiError, addLibraryItem, getPapers, getRepos, getRepoSources, getTopics, refreshRepoPapers, setRepoSource, setRepoState } from "../lib/api";
+import { ApiError, addLibraryItem, getPapers, getRepos, getRepoSources, getTopics, refreshRepoPapers, setRepoSource, setRepoState } from "../lib/client";
 import { LoadError } from "../components/LoadError";
 import { Badge } from "../components";
 import { SkeletonTable } from "../components/Skeleton";

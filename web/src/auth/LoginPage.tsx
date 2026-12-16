@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { getPasskey, passkeysSupported } from "./webauthn";
-import { login, setCsrfToken, verifySecondFactor, webauthnLoginBegin, webauthnLoginFinish, type Me, type SecondFactorChallenge } from "../lib/api";
+import { login, setCsrfToken, verifySecondFactor, webauthnLoginBegin, webauthnLoginFinish, type Me, type SecondFactorChallenge } from "../lib/client";
 import { useT } from "../i18n";
 import { Field } from "../components";
 import { authErrorMessage } from "./messages";

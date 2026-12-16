@@ -623,6 +623,10 @@ paths:
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -811,8 +815,8 @@ paths:
       - auth
       summary: Change own password (step-up required)
       responses:
-        '200':
-          description: OK
+        '204':
+          description: Password changed
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -901,8 +905,8 @@ paths:
       - auth
       summary: 'Consume a one-time setup link (local origin only): set the first password'
       responses:
-        '200':
-          description: OK
+        '204':
+          description: Password set
         '401':
           $ref: '#/components/responses/Problem'
       security: []
@@ -1197,6 +1201,9 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                - enabled
+                - items
                 properties:
                   enabled:
                     type: boolean
@@ -1204,6 +1211,10 @@ paths:
                     type: array
                     items:
                       type: object
+                      required:
+                      - name
+                      - size
+                      - modifiedAt
                       properties:
                         name:
                           type: string
@@ -2018,6 +2029,15 @@ paths:
       responses:
         '200':
           description: Renamed
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - dataset
+                properties:
+                  dataset:
+                    type: string
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -2118,6 +2138,18 @@ paths:
       responses:
         '200':
           description: Rolled back
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - dataset
+                - snapshot
+                properties:
+                  dataset:
+                    type: string
+                  snapshot:
+                    type: string
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -2502,6 +2534,18 @@ paths:
       responses:
         '202':
           description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - name
+                - action
+                properties:
+                  name:
+                    type: string
+                  action:
+                    type: string
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -3107,7 +3151,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FileEntry'
+                $ref: '#/components/schemas/Share'
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -3350,6 +3394,20 @@ paths:
       responses:
         '202':
           description: Accepted
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/AddonManifest'
+                - type: object
+                  required:
+                  - id
+                  - action
+                  properties:
+                    id:
+                      type: string
+                    action:
+                      type: string
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -3540,7 +3598,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/FileEntry'
+                $ref: '#/components/schemas/Topic'
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -3574,6 +3632,21 @@ paths:
       responses:
         '202':
           description: Refresh attempted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
+                  error:
+                    type: string
+                  sources:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RepoPaperSource'
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -3758,21 +3831,13 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                - items
                 properties:
                   items:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        enabled:
-                          type: boolean
-                        lastFetch:
-                          type: string
-                          format: date-time
-                        lastError:
-                          type: string
+                      $ref: '#/components/schemas/RepoPaperSource'
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -3808,21 +3873,13 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                - items
                 properties:
                   items:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        enabled:
-                          type: boolean
-                        lastFetch:
-                          type: string
-                          format: date-time
-                        lastError:
-                          type: string
+                      $ref: '#/components/schemas/RepoPaperSource'
         '401':
           $ref: '#/components/responses/Problem'
         '403':
@@ -6032,6 +6089,21 @@ components:
         spec:
           type: object
           additionalProperties: true
+    RepoPaperSource:
+      type: object
+      required:
+      - name
+      - enabled
+      properties:
+        name:
+          type: string
+        enabled:
+          type: boolean
+        lastFetch:
+          type: string
+          format: date-time
+        lastError:
+          type: string
     RepoItem:
       type: object
       required:

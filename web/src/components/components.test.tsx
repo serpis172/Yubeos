@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
   Badge, Breadcrumb, Card, ConfirmDialog, CoreHeatGrid, DataTable, Dialog, Drawer,
-  EmptyState, Field, Gauge, JobProgress, Sparkline, StatTile, Tabs, Tooltip, TreeRow,
+  EmptyState, Field, Gauge, JobProgress, Menu, Sparkline, StatTile, Tabs, Tooltip, TreeRow,
 } from "./index";
 
 describe("shared components", () => {
@@ -55,6 +55,18 @@ describe("shared components", () => {
     expect(btn).toBeDisabled();
     await userEvent.type(screen.getByRole("textbox"), "yes");
     expect(btn).not.toBeDisabled();
+  });
+  it("Menu opens with named entries and closes on Escape", async () => {
+    render(<Menu label="Actions" context="a.txt" entries={[{ label: "Open", onSelect: () => {} }, { label: "Delete", danger: true }]} />);
+    const trigger = screen.getByRole("button", { name: "Actions: a.txt" });
+    await userEvent.click(trigger);
+    expect(screen.getByRole("menu", { name: "Actions: a.txt" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Open" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
   it("Drawer opens", () => {
     render(<Drawer open onClose={() => {}} title="D">x</Drawer>);

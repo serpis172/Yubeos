@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { setupPassword } from "../lib/api";
+import { setupPassword } from "../lib/client";
 import { useT } from "../i18n";
 import { Field } from "../components";
 import { authErrorMessage } from "./messages";

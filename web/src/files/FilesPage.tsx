@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, deleteEntry, downloadArchive, extractArchive, fileDownloadUrl, getFileRoots, listFiles,
-  makeDirectory, renameEntry, uploadFile, type FileEntry } from "../lib/api";
+  makeDirectory, renameEntry, uploadFile, type FileEntry } from "../lib/client";
 import { useMe } from "../auth/useMe";
 import { FileViewer } from "./FileViewer";
 import { ShareFolder } from "./ShareFolder";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
-import { Badge, DataTable, type DataTableColumn } from "../components";
+import { Badge, DataTable, Menu, type DataTableColumn, type MenuEntry } from "../components";
 import styles from "../pages/Page.module.css";
 
 const fmtBytes = (n: number): string => {
@@ -186,29 +186,23 @@ export function FilesPage() {
       header: "",
       headerLabel: t("files.actions"),
       className: styles.actionsCol,
-      render: (e) => (
-        <span className={styles.rowActions}>
-          {/* The row actions are icon-only: title is the tooltip, aria-label the name a screen reader says. */}
-          {!e.dir && <button className={styles.iconButton} title={t("files.open")} aria-label={t("files.open")} onClick={() => setOpen({ path: e.path, name: e.name })}>↗</button>}
-          {!e.dir && <a className={styles.iconButton} title={t("files.download")} aria-label={t("files.download")} href={fileDownloadUrl(root, e.path)}>⤓</a>}
-          {!e.dir && /\.zip$/i.test(e.name) && (
-            <button className={styles.iconButton} title={t("files.extract")} aria-label={t("files.extract")} onClick={() => extract(e.path, e.name)} disabled={busy || readOnly}>⧉</button>
-          )}
-          {e.dir && canShare && rootPath && (
-            <button
-              className={styles.iconButton}
-              title={t("files.share")}
-              aria-label={t("files.share")}
-              onClick={() => setSharing({ abs: `${rootPath}/${e.path}`, name: e.name })}
-              disabled={busy}
-            >
-              ⤴
-            </button>
-          )}
-          <button className={styles.iconButton} title={t("files.rename")} aria-label={t("files.rename")} onClick={() => rename(e.path, e.name)} disabled={busy || readOnly}>✎</button>
-          <button className={styles.iconButton} title={t("files.delete")} aria-label={t("files.delete")} onClick={() => remove(e.path, e.name, e.dir)} disabled={busy || readOnly}>✕</button>
-        </span>
-      ),
+      render: (e) => {
+        // Labelled row actions (ROADMAP A-E10): one menu with named entries instead of five tiny glyphs.
+        const actions: MenuEntry[] = [];
+        if (!e.dir) {
+          actions.push({ label: t("files.open"), onSelect: () => setOpen({ path: e.path, name: e.name }) });
+          actions.push({ label: t("files.download"), href: fileDownloadUrl(root, e.path) });
+          if (/\.zip$/i.test(e.name)) {
+            actions.push({ label: t("files.extract"), onSelect: () => extract(e.path, e.name), disabled: busy || readOnly });
+          }
+        }
+        if (e.dir && canShare && rootPath) {
+          actions.push({ label: t("files.share"), onSelect: () => setSharing({ abs: `${rootPath}/${e.path}`, name: e.name }), disabled: busy });
+        }
+        actions.push({ label: t("files.rename"), onSelect: () => rename(e.path, e.name), disabled: busy || readOnly });
+        actions.push({ label: t("files.delete"), onSelect: () => remove(e.path, e.name, e.dir), disabled: busy || readOnly, danger: true });
+        return <Menu label={t("files.actions")} context={e.name} entries={actions} />;
+      },
     },
   ];
 

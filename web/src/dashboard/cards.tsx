@@ -1,5 +1,5 @@
 import { getLang, useT } from "../i18n";
-import type { MetricDevice } from "../lib/api";
+import type { MetricDevice } from "../lib/client";
 import type { TempUnit, Units } from "../prefs/PrefsProvider";
 import { formatBytes, formatCapacity, formatHz, formatIops, formatLinkSpeed, formatPercent, formatRate, formatTemp, formatUptime, formatWatts } from "./format";
 import type { MetricsStore } from "./store";

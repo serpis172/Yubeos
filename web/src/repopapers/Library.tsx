@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { ApiError, addLibraryItem, deleteLibraryItem, listLibrary } from "../lib/api";
+import { ApiError, addLibraryItem, deleteLibraryItem, listLibrary } from "../lib/client";
 import { SkeletonTable } from "../components/Skeleton";
 import { Badge } from "../components";
 import styles from "../pages/Page.module.css";

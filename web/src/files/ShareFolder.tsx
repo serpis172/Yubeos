@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { ApiError, applyShares, createShare, type Share } from "../lib/api";
+import { ApiError, applyShares, createShare, type Share } from "../lib/client";
 import { Dialog } from "../components/Dialog";
 import { Field } from "../components";
 import { parseClients } from "../shares/clients";

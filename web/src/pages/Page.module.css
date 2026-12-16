@@ -62,10 +62,6 @@
   .stickyEnd { position: sticky; right: 0; background: var(--y-surface-1); box-shadow: inset 1px 0 0 var(--y-border); }
 }
 .rowActions { display: inline-flex; gap: 2px; }
-/* A row action is a 32 px target (docs/ROADMAP.md A-17): 26 px was a miss with a mouse and a miss with a finger. */
-.iconButton { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: calc(var(--y-radius) / 1.5); border: 1px solid transparent; background: transparent; color: var(--y-text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
-.iconButton:hover:not(:disabled) { background: var(--y-surface-2); border-color: var(--y-border); color: var(--y-text); }
-.iconButton:disabled { opacity: 0.4; cursor: not-allowed; }
 .rowActive td { background: color-mix(in srgb, var(--y-accent) 8%, transparent); }
 
 /* App store (CasaOS-format catalogue) and add-on dialogs. */

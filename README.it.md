@@ -17,8 +17,8 @@ le operazioni autorizzate.
 - **Terminale** — sessioni PTY nel browser, tab, riconnessione, registrazione delle sessioni.
 - **Macchine virtuali** — elenco, creazione, avvio, spegnimento e console seriale dei domini libvirt.
 - **Add-on** — catalogo CasaOS, import di un file compose, log dei container, aggiornamento e rollback.
-- **Repo-Papers** — repository e paper ordinati per rilevanza, con sorgenti GitHub e arXiv (ogni sorgente si accende
-  o si spegne dal pannello Sources).
+- **Repo-Papers** — repository e paper ordinati per rilevanza, con sorgenti GitHub, arXiv e Hugging Face Daily
+  Papers (ogni sorgente si accende o si spegne dal pannello Sources).
 - **Sicurezza** — Argon2id, passkey WebAuthn, TOTP, dispositivi fidati, token API, audit con catena di hash,
   blocco degli indirizzi e modalità remota con HSTS.
 
@@ -31,7 +31,7 @@ le operazioni autorizzate.
 ## Installazione rapida
 
 ```sh
-make build        # binari in ./bin
+make build        # binari in ./dist
 make test         # test Go e web
 make demo         # interfaccia su https://localhost:8443 con dati finti
 ```

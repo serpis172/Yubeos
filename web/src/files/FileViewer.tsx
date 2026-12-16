@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useT } from "../i18n";
-import { ApiError, fileDownloadUrl, getFileContent, saveFileContent } from "../lib/api";
+import { ApiError, fileDownloadUrl, getFileContent, saveFileContent } from "../lib/client";
 import { Dialog } from "../components";
 import { renderMarkdown } from "./markdown";
 import styles from "./FileViewer.module.css";

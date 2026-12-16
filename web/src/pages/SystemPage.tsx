@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelJob, getNotificationSettings, getSMTPSettings, getSystemInfo, listJobs, setNotificationSettings, setSMTPSettings, uploadRestore } from "../lib/api";
+import { cancelJob, getNotificationSettings, getSMTPSettings, getSystemInfo, listJobs, setNotificationSettings, setSMTPSettings, uploadRestore } from "../lib/client";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";

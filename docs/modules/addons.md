@@ -51,7 +51,7 @@ available ─install─▶ installing ─▶ starting ─▶ running ⇄ stopped
 running/stopped ─remove─▶ removing ─▶ removed (data kept unless "delete data" chosen + step-up)
 ```
 
-All transitions run synchronously inside the HTTP request; the job registry is not implemented. Compose project name `yubeos-<id>`; all objects labelled `dev.yubeos.addon=<id>`, `dev.yubeos.managed=true`. Yubeos only manages objects carrying its labels.
+All add-on transitions run synchronously inside the HTTP request and are not queued as jobs (the job registry exists for snapshot-policy apply and backups, but add-on handlers do not use it yet). Compose project name `yubeos-<id>`; all objects labelled `dev.yubeos.addon=<id>`, `dev.yubeos.managed=true`. Yubeos only manages objects carrying its labels.
 
 **Install flow:** fetch manifest → schema validate → capability checks (Docker present, GPU runtime if requested) → permission review dialog (admin approves privileged/hostNetwork/devices) → storage resolution (create `appdata` dataset/dir under `/mnt/<pool>/yubeos/addons/<id>/`; bind selected datasets) → port allocation (range 20000–29999 by default; conflict check against `ss -ltn` and other add-ons) → render override file `compose.yubeos.yaml` (labels, limits, ports, bind mounts) → `compose pull` (progress) → `compose up -d` → wait healthy (timeout 5 min) → register sidebar entry.
 

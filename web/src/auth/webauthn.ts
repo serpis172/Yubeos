@@ -42,7 +42,7 @@ function wrap<T>(p: Promise<T | null>): Promise<T> {
 }
 
 /** navigator.credentials.create() from the server's options; returns the JSON the API expects. */
-export async function createPasskey(options: Json): Promise<unknown> {
+export async function createPasskey(options: Json): Promise<Json> {
   if (!passkeysSupported()) throw new PasskeyError("unsupported");
   const o = options as Json & { user: Json; challenge: string };
   const cred = (await wrap(navigator.credentials.create({
@@ -62,7 +62,7 @@ export async function createPasskey(options: Json): Promise<unknown> {
 }
 
 /** navigator.credentials.get() from the server's options; returns the JSON the API expects. */
-export async function getPasskey(options: Json): Promise<unknown> {
+export async function getPasskey(options: Json): Promise<Json> {
   if (!passkeysSupported()) throw new PasskeyError("unsupported");
   const o = options as Json & { challenge: string };
   const cred = (await wrap(navigator.credentials.get({

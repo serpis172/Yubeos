@@ -870,7 +870,9 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": components["schemas"]["Me"];
+                    };
                 };
                 401: components["responses"]["Problem"];
                 403: components["responses"]["Forbidden"];
@@ -1204,8 +1206,8 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description OK */
-                200: {
+                /** @description Password changed */
+                204: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1400,8 +1402,8 @@ export interface paths {
                 };
             };
             responses: {
-                /** @description OK */
-                200: {
+                /** @description Password set */
+                204: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2471,7 +2473,11 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            dataset: string;
+                        };
+                    };
                 };
                 401: components["responses"]["Problem"];
                 403: components["responses"]["Forbidden"];
@@ -2626,7 +2632,12 @@ export interface paths {
                     headers: {
                         [name: string]: unknown;
                     };
-                    content?: never;
+                    content: {
+                        "application/json": {
+                            dataset: string;
+                            snapshot: string;
+                        };
+                    };
                 };
                 401: components["responses"]["Problem"];
                 403: components["responses"]["Forbidden"];
@@ -4498,6 +4509,13 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        RepoPaperSource: {
+            name: string;
+            enabled: boolean;
+            /** Format: date-time */
+            lastFetch?: string;
+            lastError?: string;
+        };
         RepoItem: {
             id: string;
             name: string;
@@ -4747,12 +4765,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        enabled?: boolean;
-                        items?: {
-                            name?: string;
-                            size?: number;
+                        enabled: boolean;
+                        items: {
+                            name: string;
+                            size: number;
                             /** Format: date-time */
-                            modifiedAt?: string;
+                            modifiedAt: string;
                         }[];
                     };
                 };
@@ -5560,7 +5578,12 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        name: string;
+                        action: string;
+                    };
+                };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
@@ -6169,7 +6192,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FileEntry"];
+                    "application/json": components["schemas"]["Share"];
                 };
             };
             401: components["responses"]["Problem"];
@@ -6387,7 +6410,12 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AddonManifest"] | {
+                        id: string;
+                        action: string;
+                    };
+                };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
@@ -6540,7 +6568,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FileEntry"];
+                    "application/json": components["schemas"]["Topic"];
                 };
             };
             401: components["responses"]["Problem"];
@@ -6583,7 +6611,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        error?: string;
+                        sources?: components["schemas"]["RepoPaperSource"][];
+                    };
+                };
             };
             401: components["responses"]["Problem"];
             403: components["responses"]["Forbidden"];
@@ -6763,13 +6797,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        items?: {
-                            name?: string;
-                            enabled?: boolean;
-                            /** Format: date-time */
-                            lastFetch?: string;
-                            lastError?: string;
-                        }[];
+                        items: components["schemas"]["RepoPaperSource"][];
                     };
                 };
             };
@@ -6801,13 +6829,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        items?: {
-                            name?: string;
-                            enabled?: boolean;
-                            /** Format: date-time */
-                            lastFetch?: string;
-                            lastError?: string;
-                        }[];
+                        items: components["schemas"]["RepoPaperSource"][];
                     };
                 };
             };

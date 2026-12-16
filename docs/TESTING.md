@@ -9,11 +9,11 @@
 | Contract | `internal/api/contract_test.go` validates the JSON body of every response the fixture produces against `api/openapi.yaml` (paths relative to the `/api/v1` server base, schema of the status code actually returned, `$ref`/`type`/`required`/`properties`/`items`/`enum`/`oneOf`); `make check-schemas` validates the documents themselves | every response vs spec | every PR |
 | Unit (UI) | Vitest + Testing Library | hooks, components, theme engine, formatters | every PR |
 | Component visual | 🟦 planned (Storybook + Playwright screenshots, TD-011) | components & key pages in `--demo` | every PR (planned) |
-| E2E | 🟩 Playwright against a real `yubeosd --demo` with the built UI (`web/e2e/smoke.spec.ts`, 8 cases); the Go auth-flow script covers the API | dashboard and palette, ZIP upload and extract, folder share, add-on rollback, Repo-Papers sources, recordings, activity tray | every PR (`web-e2e` job) |
+| E2E | 🟩 Playwright against a real `yubeosd --demo` with the built UI — 19 cases: 8 smoke (`web/e2e/smoke.spec.ts`), 2 axe scans (`a11y.spec.ts`), 9 keyboard (`keyboard.spec.ts`, including the row action menu); the Go auth-flow script covers the API | dashboard and palette, ZIP upload and extract, folder share, add-on rollback, Repo-Papers sources, recordings, activity tray, row Actions menu | every PR (`web-e2e` job) |
 | Integration (real) | VM lab (QEMU); `make vm-test` runs the `-tags vmlab` libvirt/QEMU smoke (create, start, console, stop, delete) on a real host | priv helper, credential store, WebAuthn/TOTP login, remote-mode origin rules, ZFS create/scrub/replace, Samba, terminals, Docker add-ons (`/files/*` runs through the per-user fsworker since 2026-12-09; no ACME) | nightly + before release |
 | Security | `govulncheck`, CodeQL (workflow present), `gitleaks` (CI), `npm audit`, `gosec` (planned), ZAP baseline vs demo, hostile-input suites, fuzzing (`go test -fuzz`) on parsers/path/manifest | | PR (static) / nightly (dynamic) |
 | Performance | 🟦 planned: `k6` (API) and Lighthouse CI have never run; the soak script (`make soak`) exists and needs the VM lab | budgets from ARCHITECTURE §1 & UI-DESIGN §6 | nightly (planned) |
-| Accessibility | 🟩 axe-core 4.14 through Playwright (`web/e2e/a11y.spec.ts`), fails on serious and critical; a Tab walk of six pages (`web/e2e/keyboard.spec.ts`); `eslint-plugin-jsx-a11y` in `make lint` | 14 pages × dark and light preset; files, disks, add-ons, three settings pages | every PR (`web-e2e` job) |
+| Accessibility | 🟩 axe-core 4.14 through Playwright (`web/e2e/a11y.spec.ts`), fails on serious and critical; 9 keyboard cases (`web/e2e/keyboard.spec.ts`: Tab walk of six pages plus the row action menu, a dialog focus trap and the command palette); `eslint-plugin-jsx-a11y` in `make lint` | 14 pages × dark and light preset; files, disks, add-ons, three settings pages | every PR (`web-e2e` job) |
 
 ## 2. What must always have tests
 
@@ -48,7 +48,7 @@ cd web && npm run test:e2e          # YUBEOS_URL overrides the default http://12
 
 It needs a running demo with the built UI and a Chromium that Playwright can launch: `npx playwright install chromium` downloads the browser, and `npx playwright install-deps chromium` (root) installs the system libraries. It is a smoke test, not a replacement for the unit tests: each case proves a screen opens and its main action reaches the API. A machine without the system libraries cannot run it (the browser refuses to start).
 
-The `web-e2e` CI job does all of this on `ubuntu-24.04`: it builds the UI and the daemon, starts the demo, installs Chromium with `--with-deps` and runs `npm run test:e2e`.
+`npm run test:e2e` runs the whole browser directory: 8 smoke cases, 2 axe scans and 9 keyboard cases, 19 in total (about 36 s on the build machine on 2026-12-16). The `web-e2e` CI job does all of this on `ubuntu-24.04`: it builds the UI and the daemon, starts the demo, installs Chromium with `--with-deps` and runs `npm run test:e2e`.
 
 ### 5.2 Accessibility scan (axe-core)
 
@@ -58,7 +58,7 @@ The first axe run (2026-12-13) found 32 findings and closed them: the light pres
 
 ### 5.3 Keyboard and touch targets
 
-`web/e2e/keyboard.spec.ts` covers the manual half of A-17 with the keyboard alone: on `/files`, `/disks`, `/addons`, `/settings/access`, `/settings/security` and `/settings/system` it presses Tab until the focus leaves the document, records every label it landed on, and fails when a visible, enabled control was never reached. The first stop must be the skip link. Two more cases check that a dialog keeps the focus inside itself (Tab and Shift+Tab wrap, the first control takes the focus, the opener gets it back) and that the command palette does the same with Escape.
+`web/e2e/keyboard.spec.ts` covers the manual half of A-17 with the keyboard alone: on `/files`, `/disks`, `/addons`, `/settings/access`, `/settings/security` and `/settings/system` it presses Tab until the focus leaves the document, records every label it landed on, and fails when a visible, enabled control was never reached. The first stop must be the skip link. Three more cases check that a row action menu works with the keyboard alone (`Actions ▾` → focus on `Share this folder`, arrow keys move, Escape closes and returns focus to the trigger), that a dialog keeps the focus inside itself (Tab and Shift+Tab wrap, the first control takes the focus, the opener gets it back) and that the command palette does the same with Escape.
 
 The trap lives in `web/src/lib/useFocusTrap.ts` and its unit test covers both ends of the list and the focus restore; Escape is left to each dialog, so a dialog without a close action stays open. The same pass found the controls below 32 px and they were raised (see the ROADMAP A.12 table).
 

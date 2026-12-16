@@ -28,6 +28,23 @@ function renderPage() {
 describe("FilesPage", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("offers labelled row actions in a keyboard menu", async () => {
+    mockFetch();
+    renderPage();
+    await screen.findByText("a");
+    const trigger = screen.getByRole("button", { name: "Actions: a" });
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    const menu = await screen.findByRole("menu", { name: "Actions: a" });
+    expect(menu).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Open" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "Download" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it("loads the next page of a large folder on demand", async () => {
     const fetchSpy = mockFetch();
     renderPage();

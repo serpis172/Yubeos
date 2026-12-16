@@ -40,10 +40,10 @@ Manual install of a build (still the supported path in the lab; `make deb` produ
 
 ```bash
 sudo systemd-sysusers packaging/sysusers.d/yubeos.conf
-sudo install -m0755 dist/yubeosd dist/yubeosctl /usr/bin/ && sudo install -D -m0755 dist/yubeos-priv dist/yubeos-userd /usr/libexec/yubeos/
+sudo install -m0755 dist/yubeosd dist/yubeosctl /usr/bin/ && sudo install -D -m0755 dist/yubeos-priv dist/yubeos-userd dist/yubeos-fsworker /usr/libexec/yubeos/
 sudo install -m0644 packaging/systemd/*.service /etc/systemd/system/
 sudo install -D -m0644 packaging/config/config.example.yaml /etc/yubeos/config.yaml
-sudo install -D -m0644 packaging/apparmor/usr.libexec.yubeos.yubeos-priv packaging/apparmor/usr.libexec.yubeos.yubeos-userd /etc/apparmor.d/
+sudo install -D -m0644 packaging/apparmor/usr.libexec.yubeos.yubeos-priv packaging/apparmor/usr.libexec.yubeos.yubeos-userd packaging/apparmor/usr.libexec.yubeos.yubeos-fsworker /etc/apparmor.d/
 sudo systemctl daemon-reload && sudo systemctl enable --now yubeos-userd yubeos-priv yubeosd
 sudo usermod -aG yubeos-admin <your-linux-user>
 sudo yubeosctl user add <your-linux-user> --admin        # prints the one-time setup link
@@ -82,7 +82,7 @@ Exposure guidance: the recommended way to reach Yubeos from outside is a private
 
 - **Logs:** journald (`yubeosd`, `yubeos-priv`, `yubeos-audit`).
 - **Backup:** `sudo yubeosctl backup --out /root/yubeos-$(date -u +%F).tar.gz` exports the daemon database (`VACUUM INTO`, safe while the daemon runs) and `/etc/yubeos/config.yaml`, with a `manifest.json` holding the format, app and schema version and one sha256 per member. It deliberately does **not** contain the credential store (`/var/lib/yubeos-priv`), file data or add-on volumes: copy those separately, or keep the helper state on the backup disk. ZFS data is protected by snapshots/replication, not by Yubeos.
-- **From the page:** Settings → System → Backup downloads the same archive (`GET /system/export`, administrators only). Restoring stays a CLI operation: `sudo systemctl stop yubeosd`, then `sudo yubeosctl restore /root/yubeos-2026-12-06.tar.gz`. The archive is validated in a staging directory (format, allow-list, checksums, `PRAGMA integrity_check`, schema not newer than the binary) before anything is replaced, and the current database is always kept as `yubeos.db.pre-restore-<timestamp>.bak`. The archived configuration is written next to the live one (`config.yaml.from-backup-<timestamp>`) unless `--restore-config` is passed. Start the daemon afterwards. The HTTP endpoints and the Settings page for this are still open (ROADMAP Item 8).
+- **From the page:** Settings → System → Backup downloads the same archive (`GET /system/export`, administrators only) and accepts a restore upload (`POST /system/restore`, admin + step-up, `typed=restore`); the archive is verified and queued, and applied by the next `yubeosd` start before the database is opened. The CLI path is `sudo systemctl stop yubeosd`, then `sudo yubeosctl restore /root/yubeos-2026-12-06.tar.gz`. The archive is validated in a staging directory (format, allow-list, checksums, `PRAGMA integrity_check`, schema not newer than the binary) before anything is replaced, and the current database is always kept as `yubeos.db.pre-restore-<timestamp>.bak`. The archived configuration is written next to the live one (`config.yaml.from-backup-<timestamp>`) unless `--restore-config` is passed. Start the daemon afterwards.
 - **Monitoring:** `/healthz` is the only health endpoint; there is no Prometheus `/metrics` endpoint (the `/api/v1/metrics/*` routes are the dashboard's JSON API).
 - **Certificates:** the daemon re-checks every 6 h and on `SIGHUP`: self-signed certificates are regenerated 30 days before expiry, replaced `files` certificates are picked up without a restart (a failed reload keeps the previous certificate). Built-in ACME is **not implemented** (`tls.mode: acme` is rejected by config validation, TD-013); use `tls.mode: files` with a certificate from certbot/Caddy or a TLS-terminating proxy.
 - **Time:** relies on system NTP; clock jumps invalidate nothing but are logged.

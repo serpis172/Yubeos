@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { StepUpProvider } from "../auth/StepUp";
 import { useT } from "../i18n";
-import { ApiError, applyShares, createShare, deleteShare, getFileRoots, listShares, type Share } from "../lib/api";
+import { ApiError, applyShares, createShare, deleteShare, getFileRoots, listShares, type Share } from "../lib/client";
 import { parseClients } from "./clients";
 import { SmbPasswordCard } from "./SmbPasswordCard";
 import { LoadError } from "../components/LoadError";

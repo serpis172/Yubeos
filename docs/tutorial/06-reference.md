@@ -47,14 +47,15 @@ Errors are `application/problem+json`; the `type` ends with a stable code such a
 | Target | Does |
 |---|---|
 | `make help` | List targets |
-| `make deps` | `go mod download` + `npm ci` |
+| `make deps` | `go mod tidy` + `npm ci` + Python tools (`jsonschema`, `pyyaml`) for the schema checks |
 | `make gen` | Regenerate the TypeScript client from `api/openapi.yaml` |
 | `make web` | Build the UI into `web/dist` (embedded in the binary) |
-| `make build` | Static binary in `dist/yubeosd` |
+| `make build` | Embeds `web/dist` and builds the static binaries into `dist/` (`yubeosd`, `yubeos-priv`, `yubeos-userd`, `yubeosctl`, `yubeos-fsworker`) |
+| `make size` | Builds the UI, then fails above 150 kB gzip initial / 400 kB gzip per lazy chunk |
 | `make demo` | Build UI and run the demo on `https://localhost:8443` (`DEMO_PORT` to change) |
 | `make dev-web` | Vite dev server with hot reload |
 | `make test` | Go tests (race detector) + web tests |
-| `make lint` | gofmt, vet, tsc, eslint, no-raw-colours, schema validation |
+| `make lint` | gofmt, vet, tsc, eslint (incl. `eslint-plugin-jsx-a11y`), `no-raw-colors`, the i18n key check, JSON-Schema/OpenAPI validation, darwin cross-build |
 | `make check-schemas` | Validate JSON Schemas and the OpenAPI document |
 | `make fmt` | Format Go sources |
 | `make clean` | Remove build output |

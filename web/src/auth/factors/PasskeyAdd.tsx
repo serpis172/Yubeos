@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from "react";
-import { passkeyRegisterBegin, passkeyRegisterFinish } from "../../lib/api";
+import { passkeyRegisterBegin, passkeyRegisterFinish } from "../../lib/client";
 import { useT } from "../../i18n";
 import { authErrorMessage } from "../messages";
 import { Field } from "../../components";

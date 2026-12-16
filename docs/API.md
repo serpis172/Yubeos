@@ -1,13 +1,13 @@
 # HTTP API (v1)
 
-Machine-readable contract: [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1). This document is the human overview and the status of what `yubeosd` actually serves (verified 2026-11-29). The spec lists only operations `yubeosd` serves, so the generated TypeScript client cannot call a path that answers `404`; designed-but-unrouted endpoints are listed in §3 and deliberately kept out of `openapi.yaml`. WebSocket channels (§4) are also outside the spec.
+Machine-readable contract: [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.1). This document is the human overview and the status of what `yubeosd` actually serves (verified 2026-12-16). The spec lists only operations `yubeosd` serves, so the generated TypeScript client cannot call a path that answers `404`; designed-but-unrouted endpoints are listed in §3 and deliberately kept out of `openapi.yaml`. WebSocket channels (§4) are also outside the spec.
 
 ## 1. Conventions
 
 | Topic | Rule | Status |
 |---|---|---|
 | Base path | `/api/v1` (breaking change ⇒ `/api/v2`; additive changes are non-breaking) | ✅ |
-| Format | JSON (`application/json`), `camelCase` fields, sizes in bytes, timestamps as Unix milliseconds (`*At`, `t`, `updatedAt`), not RFC 3339 strings | ✅ (ms) |
+| Format | JSON (`application/json`), `camelCase` fields, sizes in bytes; most `*At` fields are Unix milliseconds, while file and source dates use RFC 3339 (`format: date-time`) | ✅ |
 | Auth | Session cookie `__Host-yubeos_session` + `X-Yubeos-CSRF` (browser) **or** `Authorization: Bearer yb_…` (API tokens, no CSRF needed) | ✅ |
 | Tokens vs step-up | An API token can never satisfy a step-up route: it gets `403 step-up-required`. Use an interactive session for destructive actions. | ✅ |
 | Errors | RFC 9457 `application/problem+json`; `type` ends with a stable code (`https://yubeos.dev/problems/<code>`); validation details in `errors: [{pointer, message}]` | ✅ |
@@ -15,9 +15,9 @@ Machine-readable contract: [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.
 | Pagination | Only `GET /files/list` pages (`?limit=&after=`, response `{entries, next}`); every other list returns all items | ✅ files only |
 | Sorting/filtering | Per endpoint, not generic: `/files/list?sort=`, `/repopapers/repos|papers?window=&topic=&sort=` | ✅ per endpoint |
 | Idempotency | `Idempotency-Key` dedupe | ❌ not implemented |
-| Async | Operations return `202` when accepted but run synchronously; there is **no job registry**, no `jobId` and no `Location` header | ❌ |
+| Async | `GET /jobs*`, `POST /jobs/{id}/cancel`, snapshot-policy apply (`202 {jobId, kind}`) and backups (`202` with a job) use the job registry; the other operations that answer `202` (pool scrub, VM action, add-on action, Repo-Papers refresh, restore) run synchronously inside the request without a `jobId` | ✅ partial |
 | Concurrency | `ETag`/`If-Match` on mutable resources | ❌ not implemented |
-| Rate limits | Login lockout, per-IP bans and the global cool-down; `/ws/metrics` is capped at 8 sockets per user (64 total); no generic per-endpoint limiter | ✅ partial |
+| Rate limits | Login lockout, per-IP bans and the global cool-down; WebSocket connections (`/ws/metrics`, `/ws/events`) share a cap of 8 per user and 64 total; no generic per-endpoint limiter | ✅ partial |
 | Compression | gzip for JSON and the SPA when the client accepts it | ✅ (no brotli) |
 
 Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(403), `csrf`(403), `step-up-required`(403), `local-origin-required`(403), `enrollment-required`(403), `enrollment-required-local`(403), `ip-banned`(403), `host-not-allowed`(403), `not-found`(404), `conflict`(409), `plan-expired`(409), `validation`(422), `payload-too-large`(413), `invalid-json`(400), `locked-out`(429), `not-supported`(501), `priv-unavailable`(503), `source-failed`/`addon-failed`/`apply-failed`(502).
@@ -133,9 +133,10 @@ Long-running work is registered in `internal/jobs` and visible through `GET /job
 | PUT | `/files/content` | atomic save with the `etag` it was opened with (`409 stale` when the file changed) |
 | POST | `/files/archive` | `{root, paths[]}` → streamed ZIP (files and directories) |
 | PUT | `/files/upload?root=&path=&name=&overwrite=1` | raw streaming body |
+| POST | `/files/extract` | `{root, path, dest?, overwrite?}` unpacks a `.zip` that already lives in a root; zip-slip refused, symlinks/devices skipped, 100 000 entries / 64 GiB caps |
 | POST | `/files/mkdir` · `/files/rename` · DELETE `/files?root=&path=&recursive=` | mutations |
 
-Every operation runs with the daemon's own account (`yubeos`), not the signed-in user's; `files.roots` is the boundary (see [files §6](modules/files.md#6-as-built-notes-phase-4)). A root the caller cannot see answers `404`, exactly like a missing one, and a root with `mode: ro` answers `403 root-read-only` on every mutation. With an API token, the `files` scope is required for mutating methods (or `admin`); any scope may read.
+Every operation runs as the caller's mapped Linux account through `yubeos-fsworker` (started by `yubeos-priv`); a Yubeos-only account with no Linux identity and `--demo` stay in-process under the daemon's account. `files.roots` and the access rules are the boundary (see [files §6](modules/files.md#6-as-built-notes-phase-4)). A root the caller cannot see answers `404`, exactly like a missing one, and a root with `mode: ro` answers `403 root-read-only` on every mutation. With an API token, the `files` scope is required for mutating methods (or `admin`); any scope may read.
 
 ### Access (administrator)
 | Method | Path | Notes |
@@ -191,8 +192,9 @@ Items are private to the account; another account's id answers `404`.
 | GET | `/repopapers/papers?window=&topic=&sort=` | `{items, updatedAt, state}`; the server does not hide `hidden` items, the UI does |
 | GET/POST/PUT/DELETE | `/repopapers/topics[/{id}]` | reading is a user role, changes are admin |
 | GET/PUT | `/repopapers/state` | per-user `{state}` / `{itemId, state: saved|hidden|read|""}` |
-| GET | `/repopapers/sources` | admin: per-source status (read-only; the source list comes from the config) |
-| POST | `/repopapers/refresh` | admin; runs the refresh synchronously and returns `202 {ok, sources}` (`ok:false` when a source failed) |
+| GET | `/repopapers/sources` | admin: per-source status; the list is GitHub, arXiv and Hugging Face |
+| PATCH | `/repopapers/sources` | admin: `{id, enabled}` switches one source on or off (stored in `rp_source_state`; the next refresh skips a disabled source) |
+| POST | `/repopapers/refresh` | admin; runs the refresh synchronously and returns `202 {ok, error?, sources}` (`ok:false` with `error` when a source failed) |
 
 ### Appearance
 The UI stores theme, language, units and custom themes through `/me/preferences` (see above). There is no separate `/appearance/*` API.
@@ -206,11 +208,9 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | POST | `/addons/catalogs/refresh` · GET/POST/DELETE `/addons/catalogs` | not implemented (catalogues come from the config) |
 | GET | `/addons/{id}` · POST `/addons` · PATCH `/addons/{id}/config` | not implemented (use `/addons/{id}/action`) |
 | GET | `/addons/{id}/logs` (SSE stream) · ANY `/addons/{id}/ui/…` | only a bounded snapshot exists (`?lines=`); no live stream; add-on UIs open on their own origin |
-| GET | `/repopapers/items/{id}/score` | not implemented; the score is part of the item (`GET /repopapers/items`) |
-| PATCH | `/repopapers/sources` | **implemented** (2026-12-08): switches a source on or off, stored in `rp_source_state` |
+| GET | `/repopapers/items/{id}/score` | not implemented; the score is a field of each item returned by `GET /repopapers/repos` and `/repopapers/papers` |
 | GET/PUT | `/appearance/preferences` · `/appearance/defaults` · `/appearance/themes*` · `/appearance/fonts*` | not implemented |
 | GET/POST | `/vms/{name}/snapshots` · `/vms/{name}/autostart` | not implemented; the VNC console listens on `127.0.0.1` and is not proxied |
-| WS | `/ws/events?topics=job,alert` | one frame per event, preceded by a `hello` frame that lists the topics; `?topics` accepts `job`, `alert`, `addon` and `drift` (all of them by default) and an unknown topic is `400`. All four topics are published: `job` on every job state change, `alert` on a check, ack or silence, `addon` on install, start, stop, restart, update, rollback, remove and compose import, and `drift` on every share change or apply with the new drift list. A slow reader gets a `dropped` count instead of a stalled daemon |
 
 ## 4. WebSocket channels
 
@@ -219,8 +219,9 @@ The UI stores theme, language, units and custom themes through `/me/preferences`
 | `/ws/metrics` | live series | see above |
 | `/ws/terminal/{id}` | PTY | see terminal spec |
 | `/ws/vms/console/{id}` | VM serial console (ticket from `POST /vms/{name}/console`) | binary TTY bytes; `{"t":"resize","cols","rows"}` from the browser |
+| `/ws/events?topics=…` | change events | one `{topic, data}` frame per event, preceded by a `hello` frame that lists the topics; `?topics` accepts `job`, `alert`, `addon` and `drift` (all by default) and an unknown topic is `400`. All four topics are published: `job` on every job state change, `alert` on a check, ack or silence, `addon` on install, start, stop, restart, update, rollback, remove and compose import, and `drift` on every share change or apply with the new drift list. A slow reader gets a dropped-frame notice instead of stalling the daemon |
 
-Both check `Origin`, require a session, ping every 20 s, and cap messages at 1 MiB (terminal output is sent in binary frames).
+All four check `Origin`, require a session, ping every 20 s, and cap messages at 1 MiB (terminal output is sent in binary frames).
 
 ## 5. Example
 
@@ -239,4 +240,4 @@ POST /api/v1/storage/pools
 
 ## 6. Contract testing
 
-The TypeScript client is generated from `openapi.yaml`. There is **no** response-schema validation middleware and no automated spec↔handler drift test yet: `make check-schemas` validates the documents themselves, while handler behaviour is covered by the Go HTTP tests.
+The TypeScript client is generated from `openapi.yaml` (`web/src/lib/api.gen.ts`); `web/src/lib/client.ts` is the single hand-written facade whose request, response and query types are derived from the generated `paths`/`components["schemas"]`, and `web/src/lib/api.ts` is transport only (fetch, CSRF, `ApiError`, problem documents). `internal/api/contract_test.go` wraps the real router and validates every JSON response the handler suite produces against the response schema of the method, path and status code (`$ref`, `type`, `required`, `properties`, `items`, `additionalProperties: false`, `enum`, `oneOf`/`anyOf`/`allOf`); a negative test drops each required field of `SystemInfo` and expects a failure. `make check-schemas` validates the documents themselves. Hand-written API types are forbidden.

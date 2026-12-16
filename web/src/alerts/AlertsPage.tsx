@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { acknowledgeAlert, checkAlerts, getAlerts, silenceAlert, type Alert } from "../lib/api";
+import { acknowledgeAlert, checkAlerts, getAlerts, silenceAlert, type Alert } from "../lib/client";
 import { useMe } from "../auth/useMe";
 import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";

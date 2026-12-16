@@ -7,7 +7,7 @@ import {
   deleteUser, getAccess, listUsers, removeAccessGroupMember, resetUserPassword, setAccessModules, setAccessRule, setAccessTags,
   updateUser,
   type AccessGroup, type AccessLevel, type AccessRule,
-} from "../lib/api";
+} from "../lib/client";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
 import { Badge, DataTable, type DataTableColumn } from "../components";

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { auditExportUrl, getAudit, getUnitLogs, type AuditFilters } from "../lib/api";
+import { auditExportUrl, getAudit, getUnitLogs, type AuditFilters } from "../lib/client";
 import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";

@@ -20,6 +20,8 @@ export { ConfirmDialog } from "./ConfirmDialog";
 export type { ConfirmDialogProps } from "./ConfirmDialog";
 export { Drawer } from "./Drawer";
 export type { DrawerProps } from "./Drawer";
+export { Menu } from "./Menu";
+export type { MenuProps, MenuEntry } from "./Menu";
 export { StatTile } from "./StatTile";
 export type { StatTileProps } from "./StatTile";
 export { Gauge } from "./Gauge";

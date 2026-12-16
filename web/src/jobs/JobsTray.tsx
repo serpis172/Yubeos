@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../auth/useMe";
 import { useT, type Key } from "../i18n";
-import { ApiError, cancelJob, listJobs, startBackup, type Job } from "../lib/api";
+import { ApiError, cancelJob, listJobs, startBackup, type Job } from "../lib/client";
 import { useToast } from "../components/Toast";
 import { Badge, type BadgeTone } from "../components";
 import { useEvents, useEventsConnected } from "../lib/events";

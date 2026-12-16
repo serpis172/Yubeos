@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   applyPolicies, createSnapshot, deletePolicy, destroySnapshot, diffSnapshot, getJob, listPolicies, listSnapshots, restoreSnapshotFile,
   rollbackSnapshot, setPolicy, type SnapshotPolicy,
-} from "../lib/api";
+} from "../lib/client";
 import { getLang, useT } from "../i18n";
 import { Field } from "../components";
 import { useEvents, useEventsConnected } from "../lib/events";

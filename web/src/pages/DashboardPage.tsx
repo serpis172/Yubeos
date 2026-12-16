@@ -6,7 +6,7 @@ import { useLiveMetrics, type LiveOptions } from "../dashboard/live";
 import { useStoreVersion } from "../dashboard/store";
 import styles from "../dashboard/Dashboard.module.css";
 import { useT } from "../i18n";
-import { getMetricCatalog } from "../lib/api";
+import { getMetricCatalog } from "../lib/client";
 import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
 import { Badge } from "../components";
 import { usePrefs } from "../prefs/PrefsProvider";

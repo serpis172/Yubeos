@@ -7,18 +7,21 @@
 - Ubuntu Server 24.04 LTS (primary) or Debian 13, x86_64.
 - Optional but recommended: OpenZFS, Samba/NFS, Docker Engine + Compose v2. Yubeos starts without them and greys out the matching sections.
 
-## 3.2 Install (manual, until packages exist)
+## 3.2 Install (manual, or build the `.deb` with `make deb`)
 
 ```bash
-make deps && make build                       # dist/yubeosd, dist/yubeosctl, dist/yubeos-priv
+make deps && make build                       # dist/{yubeosd,yubeos-priv,yubeos-userd,yubeosctl,yubeos-fsworker}
 sudo systemd-sysusers packaging/sysusers.d/yubeos.conf
 sudo install -m0755 dist/yubeosd dist/yubeosctl /usr/bin/
-sudo install -D -m0755 dist/yubeos-priv /usr/libexec/yubeos/yubeos-priv
+sudo install -D -m0755 dist/yubeos-priv dist/yubeos-userd dist/yubeos-fsworker /usr/libexec/yubeos/
 sudo install -m0644 packaging/systemd/*.service /etc/systemd/system/
 sudo install -D -m0644 packaging/config/config.example.yaml /etc/yubeos/config.yaml
-sudo systemctl daemon-reload && sudo systemctl enable --now yubeos-priv yubeosd
+sudo install -D -m0644 packaging/apparmor/usr.libexec.yubeos.yubeos-priv packaging/apparmor/usr.libexec.yubeos.yubeos-userd packaging/apparmor/usr.libexec.yubeos.yubeos-fsworker /etc/apparmor.d/
+sudo systemctl daemon-reload && sudo systemctl enable --now yubeos-userd yubeos-priv yubeosd
 sudo yubeosctl doctor                         # services, permissions, capabilities
 ```
+
+There is no apt repository yet; the `.deb` from `make deb` can be installed with `sudo apt install ./dist/yubeos_*_amd64.deb`. After changing `files.roots`, run `sudo yubeosctl dropin --reload`.
 
 The first start generates the TLS certificate and keys, creates the databases and prints the URL plus the certificate fingerprint. **There is no default password.**
 

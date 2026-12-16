@@ -4,7 +4,7 @@
 
 | Tool | Version | Notes |
 |---|---|---|
-| Go | ≥ 1.22 minimum language level (CI builds with 1.24; see TD-015) | `yubeosd` and `yubeos-priv` are pure Go by default; the optional LAN-only PAM mode needs `-tags pam`, cgo and `libpam0g-dev` |
+| Go | ≥ 1.26 (`go.mod` declares `go 1.26.0`; CI reads the Go version from `go.mod`) | `yubeosd`, `yubeos-priv`, `yubeos-userd`, `yubeos-fsworker` and `yubeosctl` are pure Go by default; `yubeos-priv` only needs cgo with the optional LAN-only `pam` build tag (`libpam0g-dev`) |
 | Node.js | ≥ 22 LTS | + `npm` (lockfile enforced) |
 | make, git | any | |
 | Docker | optional | only to test add-ons for real |
@@ -25,9 +25,7 @@ WSL2 specifics: work inside the Linux filesystem (`~/src`, not `/mnt/c`) for fil
 
 ### 2.1 First build on a networked machine
 
-The repository intentionally ships `go.mod` without third-party requirements. Run `make deps` once: it executes `go mod tidy`
-(resolving the pure-Go SQLite driver, `golang.org/x/crypto`, `golang.org/x/text`, `gopkg.in/yaml.v3`) and creates `go.sum`.
-Commit both files. After that `make lint test` and `make e2e` are the full local check.
+`go.mod` and `go.sum` are committed. Run `make deps` once: it runs `go mod tidy`, `npm ci` in `web/` and installs the Python tools used by the schema checks (`jsonschema`, `pyyaml`). After that `make lint test` is the full local check, and `make e2e` adds the root-only auth smoke.
 
 ## 3. Make targets
 
@@ -35,16 +33,16 @@ Commit both files. After that `make lint test` and `make e2e` are the full local
 |---|---|
 | `make dev` | demo backend (plain HTTP on loopback) + Vite HMR, both stopped with Ctrl-C |
 | `make demo` | everything mocked, deterministic |
-| `make test` | `go test ./... -race` + `vitest` (the web suite is about 9 s: `pool: "vmThreads"` in `web/vite.config.ts`) |
-| `make lint` | `golangci-lint`, `go vet`, ESLint, Stylelint (`no-raw-colors`), `tsc --noEmit`, OpenAPI + JSON-Schema lint |
+| `make test` | `go test -race ./cmd/... ./internal/... ./web ./packaging/...` + `npm test` (the web suite, 116 tests, is about 11 s: `pool: "vmThreads"` in `web/vite.config.ts`) |
+| `make lint` | `gofmt`, `go vet`, `tsc --noEmit`, ESLint (with `eslint-plugin-jsx-a11y`), `no-raw-colors`, the i18n key gate, OpenAPI + JSON-Schema validation and the darwin cross-build of the helper/terminal packages |
 | `make cross-build` | builds `internal/pty`, `internal/terminal` and `internal/privd` for darwin, so their non-Linux stubs (`pty_other.go`, `spawn_other.go`, `peercred_other.go`, `snapshot_restore_other.go`, …) are type-checked against their call sites; part of `make lint` |
-| `make gen` | regenerate TS client from OpenAPI, Go types from schemas |
+| `make gen` | regenerate the TypeScript client (`web/src/lib/api.gen.ts`) from `api/openapi.yaml` |
 | `make build` | embeds `web/dist` and builds static binaries into `dist/` |
 | `make deb` | builds `dist/yubeos_<version>_<arch>.deb` with `scripts/build-deb.sh` (needs `dpkg-deb`; see [RELEASE](RELEASE.md)) |
 | `make size` | builds the web UI, then fails when the initial chunk is over 150 kB gzip or a lazy chunk over 400 kB (`scripts/check-bundle.mjs`, the same check the `web` job runs) |
-| `make e2e` | builds the three binaries and runs `test/e2e/auth-smoke.sh` (needs root; creates test users — use the VM lab or a container) |
+| `make e2e` | `make build`, then runs `test/e2e/auth-smoke.sh` against the real binaries (needs root; creates test users — use the VM lab or a container) |
 | `make vm-test` | VM-lab smoke of the real libvirt/QEMU path: creates a domain, waits for it, opens and kills the serial console, stops and deletes it (needs root, libvirt, KVM and `/dev/kvm`; skips otherwise) |
-| `make docs` | link-check and render docs |
+| `make docs` | runs `make status-check`, then the offline link/anchor check with `lychee` |
 
 ## 4. VM lab
 
@@ -65,7 +63,7 @@ prerequisites matter in the lab:
 ## 5. Conventions
 
 **Go:** `gofmt`/`goimports`, `internal/` layering (modules must not import each other — only `events`, `jobs`, `priv`, `db`, `audit`); errors wrapped with `%w`; `context.Context` first param; no globals except `slog`; tables-driven tests; `-race` always; interfaces defined where *consumed*; no `init()` side effects.
-**TypeScript:** strict mode, no `any` (lint error), feature folders, hooks per query, components < 200 lines, no default exports except routes.
+**TypeScript:** strict mode, no `any` (lint error), feature folders, hooks per query, small components (200 lines is a guideline, not a lint rule), no default exports except routes.
 **Commits/PRs:** Conventional Commits; PR template asks for contract changes, security impact, test evidence, screenshots (demo mode, light+dark).
 **Docs:** any user-visible change updates the relevant doc in the same PR, **including the [tutorial](tutorial/README.md)** (flip a feature badge from 🟦 to ✅ when its phase ships and retake affected screenshots in demo mode, see [tutorial/img](tutorial/img/README.md)); ADR for decisions that are expensive to reverse (template in [adr/README](adr/README.md)).
 **Dependencies:** [ADR-0013](adr/0013-dependency-policy.md).

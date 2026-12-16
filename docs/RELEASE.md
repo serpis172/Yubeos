@@ -9,6 +9,8 @@ Samba, no Docker, no libvirt, no AppArmor). The boxes ticked below were executed
 the others need the VM lab or a published artifact and stay open on purpose. Ticking a box here means "command run
 and output inspected", never "should work".
 
+**Update 2026-12-16.** A-E07 (one API client derived from `api.gen.ts`), A-E10 (labelled row action menu) and the documentation/contract review changed the web client, the OpenAPI document and the docs only; the release boxes below keep the evidence recorded on 2026-12-10. The web suite is now 116 tests and the Playwright suite 19 cases, all green on this tree.
+
 ## 1. Build and package
 
 ```bash
@@ -137,10 +139,9 @@ be representative (no real disks, no ZFS, no dashboard clients).
 ## 6. Documentation and release notes
 
 - [x] [CHANGELOG](../CHANGELOG.md) has the 1.0 section with breaking changes, migrations and known limitations —
-      updated 2026-12-08 (terminal session recording, `cmd/yubeos-fsworker` + `fsworker.spawn` delivered but not yet
-      wired into `/files/*`; previously: SMTP channel, Sources panel, `/jobs*` and `/system/restore` served, snapshot
-      file restore implemented).
-- [x] [ROADMAP](ROADMAP.md) phase status matches reality; every remaining item links a TD id — updated 2026-12-07.
+      updated 2026-12-16 with A-E07 and A-E10 (and the OpenAPI response-contract fixes); earlier entries cover terminal
+      session recording, the file worker wired into `/files/*`, SMTP, the Sources panel, `/jobs*` and `/system/restore`.
+- [x] [ROADMAP](ROADMAP.md) phase status matches reality; every remaining item links a TD id — updated 2026-12-16 (A.16).
 - [ ] Screenshots refreshed from the release build (dashboard, files, disks, sharing, repo-papers, add-ons). **Needs a browser and a running demo build; not captured here.**
 - [ ] `install.sh` (release asset) tested against the published `.deb` and its `SHA256SUMS` line. **Needs the
       published release.**
@@ -153,8 +154,9 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
 - Add-on UIs are opened as separate origins/direct links; the isolated subdomain reverse proxy needs wildcard
   DNS-01 certificates (ADR-0018, TD-006). Catalogue signatures and image-digest pinning are not enforced either.
 - Terminal sessions use the ADR-0014 fallback spawner unless spike S-3 passes on the target distro (TD-033).
-- Session recording writes asciicast v2 files under `<state-dir>/recordings` and includes keystrokes; Yubeos has no
-  playback page (use `asciinema play`) and tab titles still live only in the browser (TD-034 residual).
+- Session recording writes asciicast v2 files under `<state-dir>/recordings` and includes keystrokes by design; the
+  admin Recordings panel plays the output events only (the playback route strips keystrokes server-side), and tab
+  titles still live only in the browser (TD-034 residual).
 - `auth.mode: pam` is not implemented (TD-037).
 - File operations, the ZIP download included, run as the signed-in user through `cmd/yubeos-fsworker`, and the
   generated `ReadWritePaths=` drop-in belongs to `yubeos-priv.service`. A Yubeos-only account with no Linux identity

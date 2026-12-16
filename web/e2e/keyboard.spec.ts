@@ -69,10 +69,28 @@ for (const path of PAGES) {
   });
 }
 
+test("a row action menu works with the keyboard", async ({ page }) => {
+  await page.goto("/files");
+  const trigger = page.getByRole("button", { name: "Actions: Documents" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu", { name: "Actions: Documents" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Share this folder" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", { name: "Rename" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).not.toBeVisible();
+  await expect(trigger).toBeFocused();
+});
+
 test("a dialog keeps the focus inside and gives it back on close", async ({ page }) => {
   await page.goto("/files");
-  const trigger = page.getByTitle("Share this folder").first();
+  const row = page.getByRole("row").filter({ hasText: "Documents" });
+  const trigger = row.getByRole("button", { name: "Actions: Documents" });
   await trigger.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Share this folder" }).focus();
   await page.keyboard.press("Enter");
 
   const dialog = page.getByRole("dialog", { name: "Share a folder" });
