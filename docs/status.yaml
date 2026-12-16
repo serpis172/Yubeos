@@ -8,8 +8,8 @@
 # tested and verifiable on this tree. A feature that exists but was never run against
 # the real system is capped at 80 %.
 updated: 2026-12-16
-overall: 84
-features: 80
+overall: 85
+features: 81
 gate: 64
 areas:
   - name: "Core platform: config, DB, migrations, API spine, middleware, jobs, backup"
@@ -40,17 +40,17 @@ areas:
     percent: 85
     basis: "Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry"
   - name: "Dashboard"
-    percent: 87
-    basis: "Live WS + polling fallback, 30-day history, draggable cards; history prefill asks only for the visible card families and waits for the catalog (A-E09); NVIDIA only, no per-card range selector, drag-and-drop has no keyboard reorder"
+    percent: 89
+    basis: "Live WS + polling fallback, 30-day history, draggable cards; history prefill asks only for the visible card families and waits for the catalog (A-E09); card reorder and reset now work from the keyboard (A-I20); cards subscribe individually and the page no longer re-renders at 1 Hz, with updates paused while the tab is hidden (A-E14); NVIDIA only, no per-card range selector"
   - name: "Frontend platform"
     percent: 82
     basis: "TS strict, zero `any`, fresh generated types, one endpoint facade (`client.ts`) over the transport-only `api.ts` with request/response types derived from `api.gen.ts` (A-E07); lazy routes and lazy language dictionaries (A-E08: active language only, 13.7 kB gz en / 14.7 kB gz it, initial chunk 118.4 kB gz of 150), 21 chunks within budget; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`, `Menu`) plus `Skeleton`, `Toast` and `LoadError`; every table but the CSV preview, every dialog, every status badge and every form field uses them; dashboard primitives in `dashboard/widgets.tsx` still duplicate `Card`/`Gauge`/`StatTile`/`CoreHeatGrid`; the app store is paged (24 cards) and fetches icons on intersection"
   - name: "UX, accessibility, i18n"
-    percent: 82
-    basis: "axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages, a row action menu, a dialog focus trap and a command palette in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; labelled row actions instead of icon-only buttons (A-E10); active language loads before the first render and switching fetches only the other dictionary, tested in Playwright (A-E08); no visual regression, no mobile viewport scan, no `g d`/`?` shortcuts; untranslated literals remain (alert severity options, raw role, custom-theme suffix, uptime units)"
+    percent: 83
+    basis: "axe-core clean on 14 pages × 2 themes (serious and critical), a Tab walk of six pages, a row action menu, a dialog focus trap and a command palette in the `web-e2e` job; every control ≥ 32 px; skeletons, toast and retry on every data page; labelled row actions instead of icon-only buttons (A-E10); active language loads before the first render and switching fetches only the other dictionary, tested in Playwright (A-E08); dashboard cards can be reordered and reset from the keyboard (A-I20); alert severity, shell role/demo badge, custom-theme suffix and uptime units are translated; a failed language chunk now reports an error with retry; no visual regression, no mobile viewport scan, no `g d`/`?` shortcuts"
   - name: "Tests & QA"
-    percent: 78
-    basis: "71.6 % Go coverage against a 70 % target, enforced by a ratchet in CI; every 1.0 target met (`auth` 89.7 %, `api` 66.9 %, `privd` 73.6 %), `metrics` 58.0 %, `priv` 22.2 %; response contracts validated against OpenAPI in the suite for 11 fixture responses, not every route; no per-version migration upgrade fixtures yet; 120 web tests in about 10 s; Playwright runs 20 cases (9 smoke, 2 axe, 9 keyboard) in the `web-e2e` job"
+    percent: 79
+    basis: "71.6 % Go coverage against a 70 % target, enforced by a ratchet in CI; every 1.0 target met (`auth` 89.7 %, `api` 66.9 %, `privd` 73.6 %), `metrics` 58.0 %, `priv` 22.2 %; response contracts validated against OpenAPI in the suite for 11 fixture responses, not every route; no per-version migration upgrade fixtures yet; 120 web tests in about 10 s; Playwright runs 21 cases (9 smoke, 2 axe, 10 keyboard) in the `web-e2e` job"
   - name: "Release & packaging"
     percent: 52
     basis: "`.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab"

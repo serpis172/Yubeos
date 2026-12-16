@@ -9,7 +9,7 @@ Samba, no Docker, no libvirt, no AppArmor). The boxes ticked below were executed
 the others need the VM lab or a published artifact and stay open on purpose. Ticking a box here means "command run
 and output inspected", never "should work".
 
-**Update 2026-12-16.** A-E07 (one API client derived from `api.gen.ts`), A-E10 (labelled row action menu), A-E08 (active language loaded on demand), A-E09 (history prefill for the visible dashboard cards), the documentation/contract review and audit A.17 changed the web client, the OpenAPI document and the docs only; no Go handler changed. The release boxes below keep the evidence recorded on 2026-12-10. The web suite is now 120 tests and the Playwright suite 20 cases, all green on this tree; the initial JS is 118.4 kB gz plus the active language chunk (13.7 kB en / 14.7 kB it). The gate remains open as listed below.
+**Update 2026-12-16.** A-E07 (one API client derived from `api.gen.ts`), A-E10 (labelled row action menu), A-E08 (active language loaded on demand), A-E09 (history prefill for the visible dashboard cards), the documentation/contract review and audit A.17 changed the web client, the OpenAPI document and the docs only; no Go handler changed. The release boxes below keep the evidence recorded on 2026-12-10. The web suite is now 120 tests and the Playwright suite 21 cases, all green on this tree; the initial JS is 118.4 kB gz plus the active language chunk (13.7 kB en / 14.7 kB it). The gate remains open as listed below.
 
 ## 1. Build and package
 

@@ -12,10 +12,20 @@ export type Connection = "connecting" | "live" | "reconnecting" | "polling";
  * cheap change detection. Fed by the WebSocket (or polling) and by one-off history prefills.
  */
 export class MetricsStore {
+  private dirty = false;
+  private onVisibility = () => {
+    if (typeof document === "undefined" || document.hidden || !this.dirty) return;
+    this.dirty = false;
+    this.bump();
+  };
   private values = new Map<string, number>();
   private history = new Map<string, number[]>();
   private seeded = new Set<string>();
   private listeners = new Set<() => void>();
+
+  constructor() {
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisibility);
+  }
   private _version = 0;
   private _conn: Connection = "connecting";
   private _lastT = 0;
@@ -32,6 +42,7 @@ export class MetricsStore {
   setConnection(c: Connection) {
     if (c === this._conn) return;
     this._conn = c;
+    if (typeof document !== "undefined" && document.hidden) { this.dirty = true; return; }
     this.bump();
   }
 
@@ -45,6 +56,7 @@ export class MetricsStore {
       const cap = k.startsWith("cpu.core.") ? CORE_HISTORY : HISTORY;
       if (h.length > cap) h.splice(0, h.length - cap);
     }
+    if (typeof document !== "undefined" && document.hidden) { this.dirty = true; return; }
     this.bump();
   }
 
@@ -65,7 +77,10 @@ export class MetricsStore {
       if (!this.values.has(k) && merged.length) this.values.set(k, merged[merged.length - 1]!);
       changed = true;
     }
-    if (changed) this.bump();
+    if (changed) {
+      if (typeof document !== "undefined" && document.hidden) this.dirty = true;
+      else this.bump();
+    }
   }
 
   get(key: string): number | undefined { return this.values.get(key); }
@@ -78,4 +93,9 @@ const EMPTY: number[] = [];
 /** Re-render the calling component whenever the store changes (≈1 Hz). */
 export function useStoreVersion(store: MetricsStore): number {
   return useSyncExternalStore(store.subscribe, store.getVersion);
+}
+
+/** Read the connection state without re-rendering on every frame. */
+export function useConnection(store: MetricsStore): Connection {
+  return useSyncExternalStore(store.subscribe, () => store.connection);
 }

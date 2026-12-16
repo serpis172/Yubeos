@@ -5,13 +5,14 @@ import {
   type ColorKey, type Theme,
 } from "../theme/engine";
 import { usePrefs } from "../prefs/PrefsProvider";
-import { Field } from "../components";
+import { Field, useToast } from "../components";
 import { useTheme } from "../theme/useTheme";
 import styles from "./Page.module.css";
 import editor from "./Appearance.module.css";
 
 export function AppearancePage() {
   const t = useT();
+  const toast = useToast();
   const { choice, custom, setChoice } = useTheme();
   const [lang, setLang] = useLang();
   const { units, temperature, setUnits, setTemperature } = usePrefs();
@@ -24,7 +25,7 @@ export function AppearancePage() {
   );
 
   const startFrom = (base: Theme, fresh: boolean) =>
-    setDraft(structuredClone({ ...base, id: fresh ? slug(`${base.name} custom`) : base.id, name: fresh ? `${base.name} custom` : base.name }));
+    setDraft(structuredClone({ ...base, id: fresh ? slug(`${base.name} custom`) : base.id, name: fresh ? `${base.name} ${t("app.customSuffix")}` : base.name }));
 
   return (
     <div className={styles.page}>
@@ -50,7 +51,7 @@ export function AppearancePage() {
           )}
         </div>
         <Field label={t("app.language")} htmlFor="lang-select">
-          <select id="lang-select" value={lang} onChange={(e) => void setLang(e.target.value as "en" | "it")}>
+          <select id="lang-select" value={lang} onChange={async (e) => { const next = e.target.value as "en" | "it"; const ok = await setLang(next); if (!ok) toast.push(t("i18n.loadFailed"), "error"); }}>
             {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>
         </Field>

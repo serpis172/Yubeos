@@ -8,6 +8,7 @@ import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
 import { hardNavigate } from "../lib/navigate";
 import { LANGS, useLang, useT, type Key } from "../i18n";
 import { PRESETS } from "../theme/engine";
+import { formatUptime } from "../dashboard/format";
 import { useTheme } from "../theme/useTheme";
 import { JobsTray } from "../jobs/JobsTray";
 import { CommandPalette } from "./CommandPalette";
@@ -17,12 +18,6 @@ import styles from "./Shell.module.css";
 
 /** Re-exported for tests and public/theme-init.js parity: see src/theme/engine.ts. */
 export { resolveTheme } from "../theme/engine";
-
-function formatUptime(seconds: number): string {
-  const d = Math.floor(seconds / 86400);
-  const h = Math.floor((seconds % 86400) / 3600);
-  return d > 0 ? `${d}d ${h}h` : `${h}h ${Math.floor((seconds % 3600) / 60)}m`;
-}
 
 export function Shell() {
   const qc = useQueryClient();
@@ -125,9 +120,9 @@ export function Shell() {
         {info.data ? (
           <>
             <span className={styles.meta}>{t("shell.host")} <b>{info.data.hostname}</b></span>
-            <span className={`${styles.meta} ${styles.hideSm}`}>{t("shell.uptime")} <b>{formatUptime(info.data.uptimeSeconds ?? 0)}</b></span>
+            <span className={`${styles.meta} ${styles.hideSm}`}>{t("shell.uptime")} <b>{formatUptime(info.data.uptimeSeconds ?? 0, lang)}</b></span>
             <span className={`${styles.meta} ${styles.hideSm}`}>v{info.data.version}</span>
-            {info.data.demoMode && <span className={styles.demo}>DEMO</span>}
+            {info.data.demoMode && <span className={styles.demo}>{t("shell.demo")}</span>}
           </>
         ) : err ? (
           <span className={`${styles.meta} ${styles.error}`} role="status">
@@ -148,7 +143,7 @@ export function Shell() {
 		</button>
 		{me.data && (
           <span className={styles.meta}>
-            <b>{me.data.username}</b> ({me.data.role})
+            <b>{me.data.username}</b> ({t(me.data.role === "admin" ? "shell.roleAdmin" : "shell.roleUser")})
             <button type="button" className={styles.retry} onClick={() => void signOut()}>{t("shell.signOut")}</button>
           </span>
         )}

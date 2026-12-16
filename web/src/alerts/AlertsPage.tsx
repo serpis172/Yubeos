@@ -133,8 +133,8 @@ export function AlertsPage() {
           <Field label={t("alerts.filterSeverity")} htmlFor="alert-severity">
             <select id="alert-severity" value={severity} onChange={(e) => setSeverity(e.target.value)}>
               <option value="all">{t("alerts.everySeverity")}</option>
-              <option value="warning">warning</option>
-              <option value="critical">critical</option>
+              <option value="warning">{t("alerts.severityWarning")}</option>
+              <option value="critical">{t("alerts.severityCritical")}</option>
             </select>
           </Field>
           <Field label={t("alerts.filterRule")} htmlFor="alert-rule">

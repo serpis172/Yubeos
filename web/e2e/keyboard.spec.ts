@@ -124,3 +124,15 @@ test("the command palette takes the focus and closes on Escape", async ({ page }
   await page.keyboard.press("Escape");
   await expect(palette).not.toBeVisible();
 });
+
+test("dashboard cards can be reordered and reset with the keyboard", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  const down = page.getByRole("button", { name: "Move card down" }).first();
+  await down.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Card moved")).toBeAttached();
+  const reset = page.getByRole("button", { name: "Reset layout" });
+  await reset.click();
+  await expect(page.getByText("Layout reset")).toBeAttached();
+});

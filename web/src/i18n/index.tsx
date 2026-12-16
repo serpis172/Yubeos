@@ -59,20 +59,21 @@ export const hasKey = (k: string): k is Key => dict !== null && k in dict;
  * Loads the requested dictionary on demand, then switches. It never rejects: when the chunk cannot be fetched the
  * current language stays active and the stored preference is unchanged.
  */
-export async function setLang(l: Lang): Promise<void> {
+export async function setLang(l: Lang): Promise<boolean> {
   const id = ++switchId;
   if (l === current && dict) {
     try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
-    return;
+    return true;
   }
   let mod: { default: Dict };
   try {
     mod = await loaders[l]();
   } catch {
-    return;
+    return false;
   }
-  if (id !== switchId) return; // a newer request superseded this one
+  if (id !== switchId) return false; // a newer request superseded this one
   apply(l, mod.default);
+  return true;
 }
 
 /**
@@ -101,7 +102,7 @@ export function useT(): typeof t {
   return t;
 }
 
-export function useLang(): [Lang, (l: Lang) => Promise<void>] {
+export function useLang(): [Lang, (l: Lang) => Promise<boolean>] {
   const l = useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, getLang);
   return [l, setLang];
 }

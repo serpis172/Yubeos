@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { getLang, useT } from "../i18n";
 import type { MetricDevice } from "../lib/client";
 import type { TempUnit, Units } from "../prefs/PrefsProvider";
 import { formatBytes, formatCapacity, formatHz, formatIops, formatLinkSpeed, formatPercent, formatRate, formatTemp, formatUptime, formatWatts } from "./format";
-import type { MetricsStore } from "./store";
+import { type MetricsStore, useStoreVersion } from "./store";
 import { Bar, Card, Gauge, HeatGrid, LineChart, Stat, StackedBar } from "./widgets";
 import styles from "./Dashboard.module.css";
 
@@ -12,8 +13,9 @@ const dash = "–";
 const val = (s: MetricsStore, k: string) => s.get(k);
 const fmt = (v: number | undefined, f: (n: number) => string) => (v === undefined ? dash : f(v));
 
-export function CpuCard({ store, temp, stale, device }: CardProps & { device: MetricDevice }) {
+function CpuCardImpl({ store, temp, stale, device }: CardProps & { device: MetricDevice }) {
   const t = useT();
+  useStoreVersion(store);
   const id = device.id;
   const logical = ((device.props?.logical as number[] | undefined) ?? []);
   const util = val(store, `cpu.${id}.util`);
@@ -34,8 +36,9 @@ export function CpuCard({ store, temp, stale, device }: CardProps & { device: Me
   );
 }
 
-export function RamCard({ store, stale }: CardProps) {
+function RamCardImpl({ store, stale }: CardProps) {
   const t = useT();
+  useStoreVersion(store);
   const total = val(store, "mem.total");
   const used = val(store, "mem.used") ?? 0, cache = val(store, "mem.cache") ?? 0, arc = val(store, "mem.arc"), free = val(store, "mem.free") ?? 0;
   const f = (n: number) => formatBytes(n, lang());
@@ -62,8 +65,9 @@ export function RamCard({ store, stale }: CardProps) {
   );
 }
 
-export function NetCard({ store, units, stale, device }: CardProps & { device: MetricDevice }) {
+function NetCardImpl({ store, units, stale, device }: CardProps & { device: MetricDevice }) {
   const t = useT();
+  useStoreVersion(store);
   const id = device.id;
   const rx = val(store, `net.${id}.rx`), tx = val(store, `net.${id}.tx`), speed = val(store, `net.${id}.speed`) ?? (device.props?.speedBitsPerSec as number | undefined);
   const up = device.props?.up !== false;
@@ -81,8 +85,9 @@ export function NetCard({ store, units, stale, device }: CardProps & { device: M
   );
 }
 
-export function GpuCard({ store, temp, stale, device }: CardProps & { device: MetricDevice }) {
+function GpuCardImpl({ store, temp, stale, device }: CardProps & { device: MetricDevice }) {
   const t = useT();
+  useStoreVersion(store);
   const id = device.id;
   const util = val(store, `gpu.${id}.util`), used = val(store, `gpu.${id}.vram.used`), total = val(store, `gpu.${id}.vram.total`);
   const power = val(store, `gpu.${id}.power`), limit = val(store, `gpu.${id}.power.limit`);
@@ -107,8 +112,9 @@ export function GpuCard({ store, temp, stale, device }: CardProps & { device: Me
   );
 }
 
-export function DisksCard({ store, units, temp, stale, devices }: CardProps & { devices: MetricDevice[] }) {
+function DisksCardImpl({ store, units, temp, stale, devices }: CardProps & { devices: MetricDevice[] }) {
   const t = useT();
+  useStoreVersion(store);
   return (
     <Card title={t("dash.disks")} stale={stale} className={styles.wide}>
       {devices.length === 0 ? <p className={styles.empty}>{t("dash.noDisks")}</p> : (
@@ -140,14 +146,22 @@ export function DisksCard({ store, units, temp, stale, devices }: CardProps & { 
   );
 }
 
-export function SystemCard({ store, stale }: CardProps) {
+function SystemCardImpl({ store, stale }: CardProps) {
   const t = useT();
+  useStoreVersion(store);
   return (
     <Card title={t("dash.system")} stale={stale} className={styles.wide}>
       <div className={styles.stats}>
         {(["load1", "load5", "load15"] as const).map((k, i) => <Stat key={k} label={`${t("dash.load")} ${[1, 5, 15][i]} min`} value={fmt(val(store, `sys.${k}`), (v) => v.toFixed(2))} />)}
-        <Stat label={t("dash.uptime")} value={fmt(val(store, "sys.uptime"), formatUptime)} />
+        <Stat label={t("dash.uptime")} value={fmt(val(store, "sys.uptime"), (v) => formatUptime(v, lang()))} />
       </div>
     </Card>
   );
 }
+
+export const CpuCard = memo(CpuCardImpl);
+export const RamCard = memo(RamCardImpl);
+export const NetCard = memo(NetCardImpl);
+export const GpuCard = memo(GpuCardImpl);
+export const DisksCard = memo(DisksCardImpl);
+export const SystemCard = memo(SystemCardImpl);

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertsPanel } from "../alerts/AlertsPanel";
 import { CpuCard, DisksCard, GpuCard, NetCard, RamCard, SystemCard } from "../dashboard/cards";
 import { historySeriesFor, useLiveMetrics, type LiveOptions } from "../dashboard/live";
-import { useStoreVersion } from "../dashboard/store";
+import { useConnection } from "../dashboard/store";
 import styles from "../dashboard/Dashboard.module.css";
 import { useT } from "../i18n";
 import { getMetricCatalog } from "../lib/client";
@@ -31,15 +31,16 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
     [catalog.data, devices, showVirtual],
   );
   const store = useLiveMetrics({ ...live, historySeries });
-  useStoreVersion(store); // re-render on every frame (≈1 Hz)
-  const stale = store.connection === "reconnecting";
+  const connection = useConnection(store);
+  const stale = connection === "reconnecting";
   const common = { store, units, temp: temperature, stale };
-  const cpus = devices.filter((d) => d.kind === "cpu");
-  const nets = devices.filter((d) => d.kind === "net" && (showVirtual || !d.hidden));
-  const gpus = devices.filter((d) => d.kind === "gpu");
-  const disks = devices.filter((d) => d.kind === "disk");
-  const problems = (catalog.data?.providers ?? []).filter((p) => !p.ok);
-  const hasVirtual = devices.some((d) => d.kind === "net" && d.hidden);
+  const [announcement, setAnnouncement] = useState("");
+  const cpus = useMemo(() => devices.filter((d) => d.kind === "cpu"), [devices]);
+  const nets = useMemo(() => devices.filter((d) => d.kind === "net" && (showVirtual || !d.hidden)), [devices, showVirtual]);
+  const gpus = useMemo(() => devices.filter((d) => d.kind === "gpu"), [devices]);
+  const disks = useMemo(() => devices.filter((d) => d.kind === "disk"), [devices]);
+  const problems = useMemo(() => (catalog.data?.providers ?? []).filter((p) => !p.ok), [catalog.data]);
+  const hasVirtual = useMemo(() => devices.some((d) => d.kind === "net" && d.hidden), [devices]);
 
   // Phase 2d: cards are identified by stable keys and ordered by the saved profile layout.
   const cards = useMemo(() => {
@@ -58,6 +59,20 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
     const pos = new Map(layout.map((k, i) => [k, i]));
     return [...cards].sort((a, b) => (pos.get(a.key) ?? cards.length) - (pos.get(b.key) ?? cards.length));
   }, [cards, layout]);
+  const moveCard = useCallback((key: string, delta: number) => {
+    const keys = ordered.map((c) => c.key);
+    const from = keys.indexOf(key);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= keys.length) return;
+    const next = [...keys];
+    const a = next[from]!; const b = next[to]!; next[from] = b; next[to] = a;
+    setLayout(next);
+    setAnnouncement(t("dash.cardMoved"));
+  }, [ordered, setLayout, t]);
+  const resetLayout = useCallback(() => {
+    setLayout([]);
+    setAnnouncement(t("dash.layoutReset"));
+  }, [setLayout, t]);
   const [dragging, setDragging] = useState("");
   const move = (from: string, to: string) => {
     const keys = ordered.map((c) => c.key).filter((k) => k !== from);
@@ -77,7 +92,8 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
               {t("dash.showVirtual")}
             </label>
           )}
-          <Badge role="status" tone={store.connection === "live" ? "ok" : "warn"}>{t(CONN[store.connection])}</Badge>
+          <button type="button" className={styles.resetLayout} onClick={resetLayout}>{t("dash.resetLayout")}</button>
+          <Badge role="status" tone={connection === "live" ? "ok" : "warn"}>{t(CONN[connection])}</Badge>
         </div>
       </div>
 
@@ -89,7 +105,7 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
       {catalog.isError && <p className={styles.notice} role="alert">{t("sec.loadFailed")}</p>}
 
       <div className={styles.grid}>
-        {ordered.map((c) => (
+        {ordered.map((c, index) => (
           <div
             key={c.key}
             className={`${styles.slot} ${c.wide ? styles.wide : ""} ${dragging === c.key ? styles.dragging : ""}`}
@@ -104,10 +120,15 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
             onDrop={(e) => { e.preventDefault(); if (dragging && dragging !== c.key) move(dragging, c.key); setDragging(""); }}
             onDragEnd={() => setDragging("")}
           >
+            <div className={styles.cardTools}>
+              <button type="button" className={styles.moveButton} aria-label={t("dash.moveUp")} disabled={index === 0} onClick={() => moveCard(c.key, -1)}>↑</button>
+              <button type="button" className={styles.moveButton} aria-label={t("dash.moveDown")} disabled={index === ordered.length - 1} onClick={() => moveCard(c.key, 1)}>↓</button>
+            </div>
             {c.node}
           </div>
         ))}
       </div>
+      <div className={styles.srOnly} aria-live="polite" aria-atomic="true">{announcement}</div>
       <p className={styles.muted}>{t("dash.layoutHint")}</p>
     </div>
   );

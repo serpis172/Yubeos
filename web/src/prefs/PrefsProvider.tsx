@@ -78,8 +78,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       }
       const themes = p.customThemes.flatMap((t) => { const r = validateTheme(t); return r.ok ? [r.theme as Theme] : []; });
       replaceThemeState({ choice: p.theme, custom: themes });
-      await setLang(p.language as Lang);
-      if (ac.signal.aborted) return;
+      const langOk = await setLang(p.language as Lang);
+      if (!langOk || ac.signal.aborted) return;
       write(UNITS_KEY, p.units); write(TEMP_KEY, p.temperature);
       setUnitsState(p.units as Units); setTempState(p.temperature as TempUnit);
       const order = p.dashboardLayout ?? [];

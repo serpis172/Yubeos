@@ -56,8 +56,9 @@ export function formatIops(v: number, lang?: string): string {
   return Number.isFinite(v) ? `${num(v, v >= 100 ? 0 : 1, lang)} IOPS` : "–";
 }
 
-export function formatUptime(seconds: number): string {
+export function formatUptime(seconds: number, lang?: string): string {
   if (!Number.isFinite(seconds)) return "–";
   const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60);
-  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+  const unit = lang === "it" ? ["g", "h", "m"] : ["d", "h", "m"];
+  return d > 0 ? `${d}${unit[0]} ${h}${unit[1]}` : h > 0 ? `${h}${unit[1]} ${m}${unit[2]}` : `${m}${unit[2]}`;
 }
