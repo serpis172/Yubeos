@@ -1,7 +1,5 @@
 /** English strings. Every other language file must provide exactly these keys (checked by the type system). */
 const en = {
-  "lang.name": "English",
-
   "nav.dashboard": "Dashboard",
   "nav.files": "File Explorer",
   "nav.disks": "Disk Manager",

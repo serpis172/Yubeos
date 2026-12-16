@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertsPanel } from "../alerts/AlertsPanel";
 import { CpuCard, DisksCard, GpuCard, NetCard, RamCard, SystemCard } from "../dashboard/cards";
-import { useLiveMetrics, type LiveOptions } from "../dashboard/live";
+import { historySeriesFor, useLiveMetrics, type LiveOptions } from "../dashboard/live";
 import { useStoreVersion } from "../dashboard/store";
 import styles from "../dashboard/Dashboard.module.css";
 import { useT } from "../i18n";
@@ -16,8 +16,6 @@ const CONN = { live: "dash.live", connecting: "dash.connecting", reconnecting: "
 export function DashboardPage({ live }: { live?: LiveOptions }) {
   const t = useT();
   const { units, temperature, layout, setLayout } = usePrefs();
-  const store = useLiveMetrics(live);
-  useStoreVersion(store); // re-render on every frame (≈1 Hz)
   const [showVirtual, setShowVirtual] = useState(false);
   const qc = useQueryClient();
   const connected = useEventsConnected(ALL_TOPICS);
@@ -26,6 +24,14 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
   useEffect(() => { document.title = `${t("dash.title")} · Yubeos`; }, [t]);
 
   const devices = useMemo(() => catalog.data?.devices ?? [], [catalog.data]);
+  // Wait for the catalog so the history prefill asks only for the cards that are actually rendered (A-E09): one
+  // request, with the device families the layout shows, instead of one request per mount for every series.
+  const historySeries = useMemo(
+    () => (catalog.data ? historySeriesFor(devices, showVirtual) : ""),
+    [catalog.data, devices, showVirtual],
+  );
+  const store = useLiveMetrics({ ...live, historySeries });
+  useStoreVersion(store); // re-render on every frame (≈1 Hz)
   const stale = store.connection === "reconnecting";
   const common = { store, units, temp: temperature, stale };
   const cpus = devices.filter((d) => d.kind === "cpu");

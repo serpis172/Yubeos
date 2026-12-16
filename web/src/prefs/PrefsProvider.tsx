@@ -68,7 +68,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const ac = new AbortController();
-    getPreferences(ac.signal).then((p) => {
+    getPreferences(ac.signal).then(async (p) => {
       if (p.updatedAt === 0) {
         // nothing on the server yet: upload what this browser already has
         ready.current = true;
@@ -78,7 +78,8 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       }
       const themes = p.customThemes.flatMap((t) => { const r = validateTheme(t); return r.ok ? [r.theme as Theme] : []; });
       replaceThemeState({ choice: p.theme, custom: themes });
-      setLang(p.language as Lang);
+      await setLang(p.language as Lang);
+      if (ac.signal.aborted) return;
       write(UNITS_KEY, p.units); write(TEMP_KEY, p.temperature);
       setUnitsState(p.units as Units); setTempState(p.temperature as TempUnit);
       const order = p.dashboardLayout ?? [];

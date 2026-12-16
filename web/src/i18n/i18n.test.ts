@@ -1,6 +1,6 @@
 import en from "./en";
 import itDict from "./it";
-import { getLang, setLang, t } from "./index";
+import { getLang, initI18n, setLang, t } from "./index";
 
 describe("i18n", () => {
   it("Italian has exactly the English keys and no empty strings", () => {
@@ -15,24 +15,52 @@ describe("i18n", () => {
     }
   });
 
-  it("uses the plural form for a count", () => {
+  it("loads the active dictionary and switches on demand", async () => {
     const before = getLang();
-    setLang("en");
-    expect(t("files.lines", { count: 1 })).toBe("1 line");
-    expect(t("files.lines", { count: 3 })).toBe("3 lines");
-    setLang("it");
-    expect(t("files.lines", { count: 1 })).toBe("1 riga");
-    expect(t("files.lines", { count: 3 })).toBe("3 righe");
-    setLang(before);
+    await initI18n();
+    expect(getLang()).toBe(before);
+    expect(document.documentElement.lang).toBe(before);
+
+    await setLang("it");
+    expect(getLang()).toBe("it");
+    expect(document.documentElement.lang).toBe("it");
+    expect(t("nav.security")).toBe("Sicurezza");
+
+    await setLang("en");
+    expect(getLang()).toBe("en");
+    expect(t("nav.security")).toBe("Security");
+    await setLang(before);
   });
 
-  it("switches language and interpolates", () => {
+  it("keeps the last language when switches overlap", async () => {
     const before = getLang();
-    setLang("it");
+    await setLang("en");
+    const first = setLang("it");
+    const second = setLang("en");
+    await Promise.all([first, second]);
+    expect(getLang()).toBe("en");
+    expect(t("nav.security")).toBe("Security");
+    await setLang(before);
+  });
+
+  it("uses the plural form for a count", async () => {
+    const before = getLang();
+    await setLang("en");
+    expect(t("files.lines", { count: 1 })).toBe("1 line");
+    expect(t("files.lines", { count: 3 })).toBe("3 lines");
+    await setLang("it");
+    expect(t("files.lines", { count: 1 })).toBe("1 riga");
+    expect(t("files.lines", { count: 3 })).toBe("3 righe");
+    await setLang(before);
+  });
+
+  it("switches language and interpolates", async () => {
+    const before = getLang();
+    await setLang("it");
     expect(t("nav.security")).toBe("Sicurezza");
     expect(t("shell.serverError", { status: 500 })).toContain("500");
-    setLang("en");
+    await setLang("en");
     expect(t("nav.security")).toBe("Security");
-    setLang(before);
+    await setLang(before);
   });
 });

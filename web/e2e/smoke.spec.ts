@@ -17,6 +17,26 @@ test("the dashboard renders without a page error", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("loads only the active language and fetches the other one on switch", async ({ page }) => {
+  const prefs = { theme: "system", language: "en", units: "bytes", temperature: "c", customThemes: [], updatedAt: 0 };
+  // Keep this case independent from the demo's saved preferences and from earlier runs.
+  await page.route("**/api/v1/me/preferences", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(prefs) }),
+  );
+  const scripts: string[] = [];
+  page.on("request", (req) => {
+    if (req.resourceType() === "script") scripts.push(new URL(req.url()).pathname);
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  expect(scripts.some((p) => /\/en-[^/]+\.js$/.test(p))).toBe(true);
+  expect(scripts.some((p) => /\/it-[^/]+\.js$/.test(p))).toBe(false);
+
+  await page.getByLabel("Language").selectOption("it");
+  await expect(page.getByRole("link", { name: "Esplora file" })).toBeVisible();
+  expect(scripts.some((p) => /\/it-[^/]+\.js$/.test(p))).toBe(true);
+});
+
 test("the command palette opens a page", async ({ page }) => {
   await page.goto("/");
   // The shortcut is a document listener that the shell installs on mount: press only after the page is there.

@@ -12,7 +12,7 @@ function Probe() {
 const SERVER = { theme: "yubeos-light", language: "it", units: "bits", temperature: "f", customThemes: [], updatedAt: 1234 };
 
 describe("PrefsProvider", () => {
-  beforeEach(() => { localStorage.clear(); setLang("en"); setChoice("system"); });
+  beforeEach(async () => { localStorage.clear(); await setLang("en"); setChoice("system"); });
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
   it("applies the server's preferences when they exist (settings follow the user)", async () => {
@@ -41,7 +41,7 @@ describe("PrefsProvider", () => {
     const { calls } = routeFetch({ "GET /me/preferences": jsonRes(SERVER), "PUT /me/preferences": () => jsonRes(SERVER) });
     render(<PrefsProvider><Probe /></PrefsProvider>);
     await waitFor(() => expect(screen.getByTestId("u")).toHaveTextContent("bits/f"));
-    act(() => { setLang("en"); });
+    await act(async () => { await setLang("en"); });
     await waitFor(() => expect(calls.some((c) => c.key === "PUT /me/preferences")).toBe(true), { timeout: 3000 });
     expect(JSON.parse(String(calls.find((c) => c.key === "PUT /me/preferences")!.init!.body)).language).toBe("en");
   });

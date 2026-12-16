@@ -33,7 +33,7 @@ WSL2 specifics: work inside the Linux filesystem (`~/src`, not `/mnt/c`) for fil
 |---|---|
 | `make dev` | demo backend (plain HTTP on loopback) + Vite HMR, both stopped with Ctrl-C |
 | `make demo` | everything mocked, deterministic |
-| `make test` | `go test -race ./cmd/... ./internal/... ./web ./packaging/...` + `npm test` (the web suite, 116 tests, is about 11 s: `pool: "vmThreads"` in `web/vite.config.ts`) |
+| `make test` | `go test -race ./cmd/... ./internal/... ./web ./packaging/...` + `npm test` (the web suite, 120 tests, is about 10 s: `pool: "vmThreads"` in `web/vite.config.ts`) |
 | `make lint` | `gofmt`, `go vet`, `tsc --noEmit`, ESLint (with `eslint-plugin-jsx-a11y`), `no-raw-colors`, the i18n key gate, OpenAPI + JSON-Schema validation and the darwin cross-build of the helper/terminal packages |
 | `make cross-build` | builds `internal/pty`, `internal/terminal` and `internal/privd` for darwin, so their non-Linux stubs (`pty_other.go`, `spawn_other.go`, `peercred_other.go`, `snapshot_restore_other.go`, …) are type-checked against their call sites; part of `make lint` |
 | `make gen` | regenerate the TypeScript client (`web/src/lib/api.gen.ts`) from `api/openapi.yaml` |

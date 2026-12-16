@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { getMetricHistory, getMetricSnapshot } from "../lib/client";
+import { getMetricHistory, getMetricSnapshot, type MetricDevice } from "../lib/client";
 import { MetricsStore, type Frame } from "./store";
 
 const BACKOFF_MIN = 1000;
@@ -10,6 +10,8 @@ const POLL_MS = 2000;
 export interface LiveOptions {
   /** Test hook: how to build the WebSocket (default: same-origin /ws/metrics). */
   socketFactory?: (url: string) => WebSocket;
+  /** History prefill selector for the cards on screen (`/metrics/history?series=...`); empty skips the prefill. */
+  historySeries?: string;
 }
 
 function wsUrl(): string {
@@ -18,8 +20,29 @@ function wsUrl(): string {
 }
 
 /**
- * Feeds a MetricsStore: history prefill, then the WebSocket with exponential back-off; after three failed attempts
- * it degrades to polling /metrics/snapshot every 2 s (and keeps retrying the socket in between).
+ * Series patterns for the cards the dashboard actually renders (A-E09): CPU only when a CPU card exists, memory for
+ * the RAM card, network only for the visible interfaces (hidden ones stay out unless the user shows virtual
+ * interfaces), GPU/disk only when those cards have devices, and system metrics for the System card.
+ */
+export function historySeriesFor(devices: Pick<MetricDevice, "kind" | "id" | "hidden">[], showVirtual: boolean): string {
+  const patterns = new Set<string>();
+  if (devices.some((d) => d.kind === "cpu")) patterns.add("cpu.*");
+  patterns.add("mem.*");
+  const nets = devices.filter((d) => d.kind === "net");
+  const visibleNets = nets.filter((d) => showVirtual || !d.hidden);
+  if (visibleNets.length > 0) {
+    if (visibleNets.length === nets.length) patterns.add("net.*");
+    else for (const d of visibleNets) patterns.add(`net.${d.id}.*`);
+  }
+  if (devices.some((d) => d.kind === "gpu")) patterns.add("gpu.*");
+  if (devices.some((d) => d.kind === "disk")) patterns.add("disk.*");
+  patterns.add("sys.*");
+  return [...patterns].join(",");
+}
+
+/**
+ * Feeds a MetricsStore: history prefill for the visible cards, then the WebSocket with exponential back-off; after
+ * three failed attempts it degrades to polling /metrics/snapshot every 2 s (and keeps retrying the socket in between).
  */
 export function useLiveMetrics(opts: LiveOptions = {}): MetricsStore {
   const store = useMemo(() => new MetricsStore(), []);
@@ -35,10 +58,6 @@ export function useLiveMetrics(opts: LiveOptions = {}): MetricsStore {
     let failures = 0;
     let backoff = BACKOFF_MIN;
     const ac = new AbortController();
-
-    void getMetricHistory("cpu.*,mem.*,net.*,gpu.*,disk.*,sys.*", "5m", ac.signal).then((h) => {
-      store.seed(Object.fromEntries(Object.entries(h.series).map(([k, p]) => [k, p.v])));
-    }).catch(() => { /* live data still works without the prefill */ });
 
     const startPolling = () => {
       if (poll !== undefined) return;
@@ -79,6 +98,16 @@ export function useLiveMetrics(opts: LiveOptions = {}): MetricsStore {
     connect();
     return () => { closed = true; ac.abort(); window.clearTimeout(retry); stopPolling(); ws?.close(); };
   }, [store]);
+
+  const historySeries = opts.historySeries;
+  useEffect(() => {
+    if (!historySeries) return;
+    const ac = new AbortController();
+    void getMetricHistory(historySeries, "5m", ac.signal).then((h) => {
+      store.seed(Object.fromEntries(Object.entries(h.series).map(([k, p]) => [k, p.v])));
+    }).catch(() => { /* live data still works without the prefill */ });
+    return () => ac.abort();
+  }, [store, historySeries]);
 
   return store;
 }

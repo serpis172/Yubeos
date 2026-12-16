@@ -14,6 +14,7 @@ export type Connection = "connecting" | "live" | "reconnecting" | "polling";
 export class MetricsStore {
   private values = new Map<string, number>();
   private history = new Map<string, number[]>();
+  private seeded = new Set<string>();
   private listeners = new Set<() => void>();
   private _version = 0;
   private _conn: Connection = "connecting";
@@ -47,16 +48,24 @@ export class MetricsStore {
     this.bump();
   }
 
-  /** Replace the history of series (prefill from /metrics/history). Live points already received are appended after it. */
+  /**
+   * Replace the history of series (prefill from /metrics/history). Live points already received are appended after
+   * it. A series is seeded once: a later prefill (for a newly shown virtual interface, for example) fills only the
+   * series that were not seeded yet, so the same history is never duplicated.
+   */
   seed(series: Record<string, number[]>) {
+    let changed = false;
     for (const [k, v] of Object.entries(series)) {
+      if (this.seeded.has(k)) continue;
+      this.seeded.add(k);
       const cap = k.startsWith("cpu.core.") ? CORE_HISTORY : HISTORY;
       const live = this.history.get(k) ?? [];
       const merged = [...v, ...live].slice(-cap);
       this.history.set(k, merged);
       if (!this.values.has(k) && merged.length) this.values.set(k, merged[merged.length - 1]!);
+      changed = true;
     }
-    this.bump();
+    if (changed) this.bump();
   }
 
   get(key: string): number | undefined { return this.values.get(key); }

@@ -9,7 +9,8 @@ export function routeFetch(routes: Record<string, Handler | Response>) {
     const url = String(input).replace(/^.*\/api\/v1/, "");
     const key = `${(init?.method ?? "GET").toUpperCase()} ${url}`;
     calls.push({ key, init });
-    const h = routes[key];
+    const method = (init?.method ?? "GET").toUpperCase();
+    const h = routes[key] ?? routes[`${method} ${url.split("?")[0]}`];
     if (!h) return problem(404, "not-found");
     if (h instanceof Response) return h.clone();
     return h(init, url);

@@ -2,8 +2,6 @@ import type { Dict } from "./en";
 
 /** Traduzione italiana: deve avere esattamente le stesse chiavi di en.ts. */
 const it: Dict = {
-  "lang.name": "Italiano",
-
   "nav.dashboard": "Dashboard",
   "nav.files": "Esplora file",
   "nav.disks": "Gestione dischi",

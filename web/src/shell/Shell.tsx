@@ -152,7 +152,7 @@ export function Shell() {
             <button type="button" className={styles.retry} onClick={() => void signOut()}>{t("shell.signOut")}</button>
           </span>
         )}
-        <select className={styles.select} value={lang} onChange={(e) => setLang(e.target.value as "en" | "it")} aria-label={t("shell.language")}>
+        <select className={styles.select} value={lang} onChange={(e) => void setLang(e.target.value as "en" | "it")} aria-label={t("shell.language")}>
           {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
         </select>
         <select className={styles.select} value={choice} onChange={(e) => setChoice(e.target.value)} aria-label={t("shell.theme")}>

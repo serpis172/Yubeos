@@ -50,7 +50,7 @@ export function AppearancePage() {
           )}
         </div>
         <Field label={t("app.language")} htmlFor="lang-select">
-          <select id="lang-select" value={lang} onChange={(e) => setLang(e.target.value as "en" | "it")}>
+          <select id="lang-select" value={lang} onChange={(e) => void setLang(e.target.value as "en" | "it")}>
             {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>
         </Field>

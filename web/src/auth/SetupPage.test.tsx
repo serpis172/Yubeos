@@ -8,10 +8,10 @@ import { SetupPage } from "./SetupPage";
 describe("SetupPage", () => {
   const before = getLang();
   beforeEach(() => window.history.pushState({}, "", "/setup?token=abc"));
-  afterEach(() => setLang(before));
+  afterEach(async () => { await setLang(before); });
 
   it("is translated and validates before calling the server", async () => {
-    setLang("it");
+    await setLang("it");
     render(<MemoryRouter><SetupPage /></MemoryRouter>);
     expect(screen.getByRole("heading", { name: "Imposta la password" })).toBeInTheDocument();
     expect(window.location.search).toBe(""); // the token leaves the address bar immediately
@@ -22,9 +22,9 @@ describe("SetupPage", () => {
     expect(await screen.findByText("Le due password non coincidono.")).toBeInTheDocument();
   });
 
-  it("explains a missing token in English too", () => {
+  it("explains a missing token in English too", async () => {
     window.history.pushState({}, "", "/setup");
-    setLang("en");
+    await setLang("en");
     render(<MemoryRouter><SetupPage /></MemoryRouter>);
     expect(screen.getByRole("alert")).toHaveTextContent("This page needs a setup link");
   });

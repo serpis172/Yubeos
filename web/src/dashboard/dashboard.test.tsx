@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DashboardPage } from "../pages/DashboardPage";
 import { jsonRes, routeFetch } from "../test/fetchMock";
 import { formatBytes, formatCapacity, formatRate, formatTemp, formatUptime } from "./format";
+import { historySeriesFor } from "./live";
 import { MetricsStore } from "./store";
 
 describe("format", () => {
@@ -31,12 +32,28 @@ describe("MetricsStore", () => {
     expect(s.series("missing")).toEqual([]);
   });
 
-  it("seeds history underneath live points", () => {
+  it("seeds history underneath live points and does not seed the same series twice", () => {
     const s = new MetricsStore();
     s.push({ t: 1, v: { a: 10 } });
     s.seed({ a: [1, 2, 3] });
     expect(s.series("a")).toEqual([1, 2, 3, 10]);
     expect(s.get("a")).toBe(10);
+    s.seed({ a: [1, 2, 3], b: [4, 5] });
+    expect(s.series("a")).toEqual([1, 2, 3, 10]);
+    expect(s.series("b")).toEqual([4, 5]);
+  });
+});
+
+describe("historySeriesFor", () => {
+  it("asks only for the cards on screen", () => {
+    const devices = [
+      { kind: "cpu" as const, id: "0" },
+      { kind: "net" as const, id: "eth0" },
+      { kind: "net" as const, id: "docker0", hidden: true },
+    ];
+    expect(historySeriesFor(devices, false)).toBe("cpu.*,mem.*,net.eth0.*,sys.*");
+    expect(historySeriesFor(devices, true)).toBe("cpu.*,mem.*,net.*,sys.*");
+    expect(historySeriesFor([], false)).toBe("mem.*,sys.*");
   });
 });
 
@@ -68,12 +85,17 @@ const CATALOG = {
 
 function renderDash() {
   FakeWS.all = [];
+  const history: string[] = [];
   routeFetch({
     "GET /metrics/catalog": jsonRes(CATALOG),
-    "GET /metrics/history": jsonRes({ range: "5m", stepSeconds: 0, series: { "cpu.0.util": { t: [1, 2], v: [10, 20] } } }),
+    "GET /metrics/history": (_init, url) => {
+      history.push(new URL(url, "http://test").searchParams.get("series") ?? "");
+      return jsonRes({ range: "5m", stepSeconds: 0, series: { "cpu.0.util": { t: [1, 2], v: [10, 20] } } });
+    },
   });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={qc}><DashboardPage live={{ socketFactory: (u) => new FakeWS(u) as unknown as WebSocket }} /></QueryClientProvider>);
+  const result = render(<QueryClientProvider client={qc}><DashboardPage live={{ socketFactory: (u) => new FakeWS(u) as unknown as WebSocket }} /></QueryClientProvider>);
+  return { history, ...result };
 }
 
 const FRAME = {
@@ -111,6 +133,19 @@ describe("Dashboard", () => {
     expect(screen.getByText("ZFS ARC")).toBeInTheDocument();
     // provider problems are explained, not hidden
     expect(screen.getByText(/RAPL requires the privileged helper/)).toBeInTheDocument();
+  });
+
+  it("prefills history only for the cards on screen, and widens it when virtual interfaces are shown", async () => {
+    const { history } = renderDash();
+    await screen.findByText("eth0");
+    await waitFor(() => expect(history).toHaveLength(1));
+    expect(history[0]).toBe("cpu.*,mem.*,net.eth0.*,gpu.*,disk.*,sys.*");
+    expect(history[0]).not.toContain("docker0");
+    expect(history[0]).not.toContain("net.*");
+
+    act(() => { screen.getByLabelText("Show virtual interfaces").click(); });
+    await waitFor(() => expect(history).toHaveLength(2));
+    expect(history[1]).toBe("cpu.*,mem.*,net.*,gpu.*,disk.*,sys.*");
   });
 
   it("hides virtual interfaces until asked and survives a dropped socket", async () => {
