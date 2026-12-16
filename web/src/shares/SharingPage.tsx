@@ -7,6 +7,7 @@ import { parseClients } from "./clients";
 import { SmbPasswordCard } from "./SmbPasswordCard";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
+import { Badge, Field } from "../components";
 import styles from "../pages/Page.module.css";
 
 /** Sharing (docs/modules/storage.md §5, Phase 6): SMB/NFS shares, rendered configuration and drift. */
@@ -79,9 +80,9 @@ function SharingPageInner() {
       {shares.data && (
         <div className={styles.row}>
           {(shares.data.drift ?? []).map((d) => (
-            <span key={d.protocol} className={`${styles.pill} ${d.state === "in-sync" ? styles.ok : styles.warn}`}>
+            <Badge key={d.protocol} tone={d.state === "in-sync" ? "ok" : "warn"}>
               {(d.protocol ?? "").toUpperCase()}: {driftLabel(d.state ?? "")}
-            </span>
+            </Badge>
           ))}
         </div>
       )}
@@ -113,26 +114,22 @@ function SharingPageInner() {
       <div className={styles.card}>
         <h2>{t("sharing.create")}</h2>
         <div className={styles.row} style={{ alignItems: "flex-start" }}>
-          <div className={styles.field}>
-            <label htmlFor="share-name">{t("sharing.name")}</label>
+          <Field label={t("sharing.name")} htmlFor="share-name">
             <input id="share-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} />
-          </div>
-          <div className={styles.field} style={{ maxWidth: 140 }}>
-            <label htmlFor="share-protocol">{t("sharing.protocol")}</label>
+          </Field>
+          <Field label={t("sharing.protocol")} htmlFor="share-protocol" style={{ maxWidth: 140 }}>
             <select id="share-protocol" value={protocol} onChange={(e) => setProtocol(e.target.value as "smb" | "nfs")}>
               <option value="smb">SMB</option>
               <option value="nfs">NFS</option>
             </select>
-          </div>
+          </Field>
         </div>
-        <div className={styles.field}>
-          <label htmlFor="share-path">{t("sharing.path")}</label>
+        <Field label={t("sharing.path")} htmlFor="share-path">
           <input id="share-path" value={path} onChange={(e) => setPath(e.target.value)} />
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="share-clients">{protocol === "nfs" ? t("sharing.clientsRequired") : t("sharing.clientsOptional")}</label>
+        </Field>
+        <Field label={protocol === "nfs" ? t("sharing.clientsRequired") : t("sharing.clientsOptional")} htmlFor="share-clients">
           <input id="share-clients" value={clients} onChange={(e) => setClients(e.target.value)} placeholder="192.168.1.0/24, 10.0.0.5" spellCheck={false} aria-required={protocol === "nfs"} />
-        </div>
+        </Field>
         {protocol === "nfs" && <p className={styles.muted}>{t("sharing.clientsHintNfs")}</p>}
         <label className={styles.check}><input type="checkbox" checked={readOnly} onChange={(e) => setReadOnly(e.target.checked)} /> {t("sharing.readOnly")}</label>
         <div className={styles.row}>

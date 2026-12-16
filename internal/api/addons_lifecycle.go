@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/serpis172/Yubeos/internal/addons"
+	"github.com/serpis172/Yubeos/internal/events"
 	"github.com/serpis172/Yubeos/internal/problem"
 )
 
@@ -154,6 +155,7 @@ func (s *Server) addonsAction(w http.ResponseWriter, r *http.Request) {
 					}
 					s.opts.Log.Info("store add-on installed", "user", p.Username, "id", id, "version", m.Metadata.Version,
 						"ms", time.Since(start).Milliseconds(), "reqId", RequestID(r.Context()))
+					s.publishEvent(events.TopicAddon, map[string]any{"id": id, "action": action})
 					writeJSON(w, http.StatusAccepted, m)
 					return
 				}
@@ -168,12 +170,14 @@ func (s *Server) addonsAction(w http.ResponseWriter, r *http.Request) {
 		}
 		s.opts.Log.Info("add-on installed", "user", p.Username, "id", id, "version", m.Metadata.Version,
 			"ms", time.Since(start).Milliseconds(), "reqId", RequestID(r.Context()))
+		s.publishEvent(events.TopicAddon, map[string]any{"id": id, "action": action})
 		writeJSON(w, http.StatusAccepted, m)
 	case addons.ActionStart, addons.ActionStop, addons.ActionRestart, addons.ActionUpdate, addons.ActionRollback:
 		if err := s.opts.AddonsMgr.Action(r.Context(), id, action); err != nil {
 			s.writeAddonError(w, r, err)
 			return
 		}
+		s.publishEvent(events.TopicAddon, map[string]any{"id": id, "action": action})
 		writeJSON(w, http.StatusAccepted, map[string]string{"action": action, "id": id})
 	default:
 		problem.Write(w, r, http.StatusUnprocessableEntity, "validation", "Unknown action",
@@ -194,6 +198,7 @@ func (s *Server) addonsRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	p, _ := PrincipalFrom(r.Context())
 	s.opts.Log.Warn("add-on removed", "user", p.Username, "id", id, "deleteData", deleteData, "reqId", RequestID(r.Context()))
+	s.publishEvent(events.TopicAddon, map[string]any{"id": id, "action": "remove"})
 	w.WriteHeader(http.StatusNoContent)
 }
 

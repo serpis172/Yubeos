@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAddons } from "../addons/useAddons";
 import { useMe } from "../auth/useMe";
 import { ApiError, getSystemInfo, logout, setCsrfToken } from "../lib/api";
+import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
 import { hardNavigate } from "../lib/navigate";
 import { LANGS, useLang, useT, type Key } from "../i18n";
 import { PRESETS } from "../theme/engine";
@@ -24,14 +25,16 @@ function formatUptime(seconds: number): string {
 }
 
 export function Shell() {
+  const qc = useQueryClient();
+  const connected = useEventsConnected(ALL_TOPICS);
   const info = useQuery({
     queryKey: ["system-info"],
     queryFn: ({ signal }) => getSystemInfo(signal),
-    refetchInterval: 30_000, // TanStack Query pauses polling in background tabs by default
+    refetchInterval: connected ? false : 30_000, // the stream is the normal path; the poll covers a closed socket
     retry: false,
   });
+  useEvents(ALL_TOPICS, () => { void qc.invalidateQueries({ queryKey: ["system-info"] }); });
   const me = useMe();
-  const qc = useQueryClient();
   const t = useT();
   const addons = useAddons();
   const installed = (addons.data?.items ?? []).filter((a) => a.sidebar && a.url);

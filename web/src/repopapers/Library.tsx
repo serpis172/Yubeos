@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, addLibraryItem, deleteLibraryItem, listLibrary } from "../lib/api";
 import { SkeletonTable } from "../components/Skeleton";
+import { Badge } from "../components";
 import styles from "../pages/Page.module.css";
 
 type Sort = "recent" | "oldest" | "title";
@@ -80,7 +81,7 @@ export function Library() {
               <strong><a href={it.url} target="_blank" rel="noopener noreferrer">{it.title}</a></strong>
               {it.note && <span className={styles.muted}>{it.note}</span>}
               <span className={styles.row}>
-                {it.tags.map((tg) => <span key={tg} className={styles.pill}>{tg}</span>)}
+                {it.tags.map((tg) => <Badge key={tg}>{tg}</Badge>)}
                 <span className={styles.muted}>{it.kind} · {new Date(it.updatedAt).toLocaleDateString()}</span>
               </span>
             </div>

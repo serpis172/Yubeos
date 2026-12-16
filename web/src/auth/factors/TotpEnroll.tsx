@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { totpConfirm, totpEnroll } from "../../lib/api";
 import { useT } from "../../i18n";
 import { authErrorMessage } from "../messages";
+import { Field } from "../../components";
 import styles from "../Auth.module.css";
 
 /** Creates a TOTP secret, shows it as QR + text and confirms it with a first code. Resolves with the recovery codes. */
@@ -54,11 +55,10 @@ export function TotpEnroll({ onEnrolled, onCancel }: { onEnrolled: (recoveryCode
           <p className={styles.secret}>{secret}</p>
         </details>
       )}
-      <div className={styles.field} style={{ marginTop: 14 }}>
-        <label htmlFor={`${uid}-c`}>{t("auth.code")}</label>
+      <Field className={styles.field} style={{ marginTop: 14 }} label={t("auth.code")} htmlFor={`${uid}-c`}>
         <input id={`${uid}-c`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder={t("enroll.codePlaceholder")}
                value={code} onChange={(e) => setCode(e.target.value)} />
-      </div>
+      </Field>
       <div className={styles.row}>
         <button type="button" className={styles.secondary} onClick={onCancel}>{t("enroll.cancel")}</button>
         <button type="submit" className={styles.button} disabled={busy || code.replace(/\s/g, "").length !== 6}>

@@ -4,6 +4,8 @@ import { useMe } from "../auth/useMe";
 import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { Skeleton } from "../components/Skeleton";
+import { Badge } from "../components";
+import { useEvents, useEventsConnected } from "../lib/events";
 import styles from "../pages/Page.module.css";
 
 /**
@@ -16,13 +18,17 @@ export function AlertsPanel() {
   const me = useMe();
   const admin = me.data?.role === "admin";
   const qc = useQueryClient();
+  const connected = useEventsConnected(["alert"]);
   const q = useQuery({
     queryKey: ["alerts"],
     queryFn: ({ signal }) => getAlerts("open", signal),
-    refetchInterval: 30_000,
+    refetchInterval: connected ? false : 30_000,
     retry: false,
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
+  // Same event as the Alerts page: a check, an ack or a silence from another tab re-reads the dashboard card at once;
+  // the poll above stays as the fallback when the socket is down (docs/ROADMAP.md A-20).
+  useEvents(["alert"], () => { void refresh(); });
   const check = useMutation({ mutationFn: checkAlerts, onSuccess: refresh });
   const ack = useMutation({ mutationFn: (id: number) => acknowledgeAlert(id), onSuccess: refresh });
   const silence = useMutation({ mutationFn: (id: number) => silenceAlert(id, 24), onSuccess: refresh });
@@ -36,9 +42,9 @@ export function AlertsPanel() {
       <div className={styles.row}>
         <h2 style={{ flex: 1 }}>{t("alerts.title")}</h2>
         {q.data && (
-          <span className={`${styles.pill} ${q.data.summary.critical > 0 ? styles.fail : q.data.summary.open > 0 ? styles.warn : styles.ok}`}>
+          <Badge tone={q.data.summary.critical > 0 ? "danger" : q.data.summary.open > 0 ? "warn" : "ok"}>
             {t("alerts.summary", { open: String(q.data.summary.open), acknowledged: String(q.data.summary.acknowledged) })}
-          </span>
+          </Badge>
         )}
         {admin && (
           <button type="button" className={styles.secondary} disabled={busy} onClick={() => check.mutate()}>
@@ -65,8 +71,8 @@ export function AlertsPanel() {
                 <b>{a.title}</b>
                 <span className={styles.muted}>{a.rule} · {a.subject}{a.detail ? ` — ${a.detail}` : ""}</span>
               </div>
-              <span className={`${styles.pill} ${a.severity === "critical" ? styles.fail : styles.warn}`}>{a.severity}</span>
-              <span className={`${styles.pill} ${a.state === "open" ? styles.warn : styles.ok}`}>{a.state}</span>
+              <Badge tone={a.severity === "critical" ? "danger" : "warn"}>{a.severity}</Badge>
+              <Badge tone={a.state === "open" ? "warn" : "ok"}>{a.state}</Badge>
               {(a.silencedUntil ?? 0) > 0 && <span className={styles.muted}>{t("alerts.silenced", { until: when(a.silencedUntil ?? 0) })}</span>}
               {admin && a.state === "open" && (
                 <button type="button" className={styles.secondary} disabled={busy} onClick={() => ack.mutate(a.id)}>

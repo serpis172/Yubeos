@@ -9,6 +9,7 @@ import {
 import { DatasetPanel } from "./DatasetPanel";
 import { LoadError } from "../components/LoadError";
 import { Skeleton } from "../components/Skeleton";
+import { Badge } from "../components";
 import styles from "../pages/Page.module.css";
 
 const fmt = (n: number): string => {
@@ -118,7 +119,7 @@ export function DisksPage() {
               </span>
               <span className={styles.muted}>{d.tags.join(" · ")}</span>
             </div>
-            {d.smartPassed === false && <span className={`${styles.pill} ${styles.fail}`}>{t("disks.smartFailed")}</span>}
+            {d.smartPassed === false && <Badge tone="danger">{t("disks.smartFailed")}</Badge>}
             <button className={styles.secondary} onClick={() => void rename(d.id, d.alias ?? "", d.tags)}>{t("disks.alias")}</button>
           </li>
         ))}
@@ -135,7 +136,7 @@ export function DisksPage() {
                 {p.scan ? ` · ${p.scan}` : ""}
               </span>
             </div>
-            <span className={`${styles.pill} ${p.health === "ONLINE" ? styles.ok : styles.warn}`}>{p.health}</span>
+            <Badge tone={p.health === "ONLINE" ? "ok" : "warn"}>{p.health}</Badge>
             <button className={styles.secondary} onClick={() => { setOpenPool(openPool === p.name ? "" : p.name); setOpenDataset(""); }}>
               {t("disks.datasets")}
             </button>

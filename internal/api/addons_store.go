@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/serpis172/Yubeos/internal/addons"
+	"github.com/serpis172/Yubeos/internal/events"
 	"github.com/serpis172/Yubeos/internal/problem"
 )
 
@@ -310,6 +311,7 @@ func (s *Server) addonsImport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.opts.Log.Info("custom add-on imported", "user", p.Username, "id", app.ID, "ms", time.Since(start).Milliseconds(),
 		"reqId", RequestID(r.Context()))
+	s.publishEvent(events.TopicAddon, map[string]any{"id": app.ID, "action": "import"})
 	writeJSON(w, http.StatusAccepted, m)
 }
 

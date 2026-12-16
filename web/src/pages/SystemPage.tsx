@@ -6,7 +6,8 @@ import { useMe } from "../auth/useMe";
 import { useT } from "../i18n";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
-import { Badge, type BadgeTone } from "../components";
+import { Badge, Field, type BadgeTone } from "../components";
+import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
 import styles from "./Page.module.css";
 
 /** Settings → System: what this build and this host are (`GET /system/info`), read-only, plus the admin cards. */
@@ -22,12 +23,15 @@ function SystemBody() {
   const t = useT();
   useEffect(() => { document.title = `${t("system.title")} · Yubeos`; }, [t]);
   const me = useMe();
+  const qc = useQueryClient();
+  const connected = useEventsConnected(ALL_TOPICS);
   const q = useQuery({
     queryKey: ["system-info"],
     queryFn: ({ signal }) => getSystemInfo(signal),
-    refetchInterval: 30_000,
+    refetchInterval: connected ? false : 30_000,
     retry: false,
   });
+  useEvents(ALL_TOPICS, () => { void qc.invalidateQueries({ queryKey: ["system-info"] }); });
 
   const uptime = (seconds: number) => {
     const d = Math.floor(seconds / 86400);
@@ -117,15 +121,13 @@ function RestoreCard() {
     <section className={styles.card} aria-label={t("system.restore")}>
       <h2>{t("system.restore")}</h2>
       <p className={styles.hint}>{t("system.restoreHint")}</p>
-      <div className={styles.field}>
-        <label htmlFor="restore-file">{t("system.restoreFile")}</label>
+      <Field label={t("system.restoreFile")} htmlFor="restore-file">
         <input id="restore-file" type="file" accept=".tar.gz,.tgz,application/gzip"
           onChange={(e) => { setNotice(""); setError(""); setFile(e.target.files?.[0] ?? null); }} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="restore-typed">{t("system.restoreTyped")}</label>
+      </Field>
+      <Field label={t("system.restoreTyped")} htmlFor="restore-typed">
         <input id="restore-typed" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
-      </div>
+      </Field>
       <div className={styles.row}>
         <button type="button" className={styles.danger} disabled={!file || typed !== "restore" || send.isPending}
           onClick={() => { if (file) send.mutate(file); }}>
@@ -150,9 +152,11 @@ const JOB_TONE: Record<string, BadgeTone> = {
 function JobsCard() {
   const t = useT();
   const qc = useQueryClient();
+  const connected = useEventsConnected(["job"]);
   const jobs = useQuery({
-    queryKey: ["jobs"], queryFn: ({ signal }) => listJobs("", 10, signal), refetchInterval: 4000,
+    queryKey: ["jobs"], queryFn: ({ signal }) => listJobs("", 10, signal), refetchInterval: connected ? false : 4000,
   });
+  useEvents(["job"], () => { void qc.invalidateQueries({ queryKey: ["jobs"] }); });
   const cancel = useMutation({ mutationFn: (id: string) => cancelJob(id), onSuccess: () => void qc.invalidateQueries({ queryKey: ["jobs"] }) });
 
   return (
@@ -221,18 +225,16 @@ function NotificationsCard() {
           {q.data.configured ? t("system.webhookConfigured", { host: q.data.host ?? "—" }) : t("system.webhookNone")}
         </p>
       )}
-      <div className={styles.field}>
-        <label htmlFor="webhook-url">{t("system.webhook")}</label>
+      <Field label={t("system.webhook")} htmlFor="webhook-url">
         <input id="webhook-url" type="url" inputMode="url" autoComplete="off" placeholder={t("system.webhookPlaceholder")}
           value={url} onChange={(e) => setUrl(e.target.value)} maxLength={2048} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="webhook-severity">{t("system.minSeverity")}</label>
+      </Field>
+      <Field label={t("system.minSeverity")} htmlFor="webhook-severity">
         <select id="webhook-severity" value={severity} onChange={(e) => setSeverity(e.target.value === "critical" ? "critical" : "warning")}>
           <option value="warning">{t("system.severityWarning")}</option>
           <option value="critical">{t("system.severityCritical")}</option>
         </select>
-      </div>
+      </Field>
       <div className={styles.row}>
         <button type="button" className={styles.button} disabled={save.isPending || url.trim() === ""} onClick={() => save.mutate(false)}>
           {save.isPending ? t("system.saving") : t("system.save")}
@@ -307,46 +309,38 @@ function SmtpCard() {
             : t("system.smtpNone")}
         </p>
       )}
-      <div className={styles.field}>
-        <label htmlFor="smtp-host">{t("system.smtpHost")}</label>
+      <Field label={t("system.smtpHost")} htmlFor="smtp-host">
         <input id="smtp-host" autoComplete="off" value={host} onChange={(e) => set({ host: e.target.value })} maxLength={255} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="smtp-port">{t("system.smtpPort")}</label>
+      </Field>
+      <Field label={t("system.smtpPort")} htmlFor="smtp-port">
         <input id="smtp-port" type="number" min={1} max={65535} value={port} onChange={(e) => set({ port: e.target.value })} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="smtp-security">{t("system.smtpSecurity")}</label>
+      </Field>
+      <Field label={t("system.smtpSecurity")} htmlFor="smtp-security">
         <select id="smtp-security" value={security} onChange={(e) => set({ security: e.target.value as "starttls" | "tls" | "none" })}>
           <option value="starttls">{t("system.smtpStarttls")}</option>
           <option value="tls">{t("system.smtpTls")}</option>
           <option value="none">{t("system.smtpNoneSecurity")}</option>
         </select>
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="smtp-from">{t("system.smtpFrom")}</label>
+      </Field>
+      <Field label={t("system.smtpFrom")} htmlFor="smtp-from">
         <input id="smtp-from" type="email" autoComplete="off" value={from} onChange={(e) => set({ from: e.target.value })} maxLength={320} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="smtp-to">{t("system.smtpTo")}</label>
+      </Field>
+      <Field label={t("system.smtpTo")} htmlFor="smtp-to">
         <input id="smtp-to" autoComplete="off" value={to} onChange={(e) => set({ to: e.target.value })} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="smtp-username">{t("system.smtpUsername")}</label>
+      </Field>
+      <Field label={t("system.smtpUsername")} htmlFor="smtp-username">
         <input id="smtp-username" autoComplete="username" value={username} onChange={(e) => set({ username: e.target.value })} maxLength={255} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="smtp-password">{t("system.smtpPassword")}</label>
+      </Field>
+      <Field label={t("system.smtpPassword")} htmlFor="smtp-password">
         <input id="smtp-password" type="password" autoComplete="new-password" value={password}
           onChange={(e) => set({ password: e.target.value })} placeholder={t("system.smtpPasswordKeep")} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor="smtp-severity">{t("system.minSeverity")}</label>
+      </Field>
+      <Field label={t("system.minSeverity")} htmlFor="smtp-severity">
         <select id="smtp-severity" value={severity} onChange={(e) => set({ severity: e.target.value === "critical" ? "critical" : "warning" })}>
           <option value="warning">{t("system.severityWarning")}</option>
           <option value="critical">{t("system.severityCritical")}</option>
         </select>
-      </div>
+      </Field>
       <div className={styles.row}>
         <button type="button" className={styles.button} disabled={save.isPending || host.trim() === ""} onClick={() => save.mutate(false)}>
           {save.isPending ? t("system.saving") : t("system.save")}

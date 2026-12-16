@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, applyShares, createShare, type Share } from "../lib/api";
 import { Dialog } from "../components/Dialog";
+import { Field } from "../components";
 import { parseClients } from "../shares/clients";
 import styles from "../pages/Page.module.css";
 
@@ -70,24 +71,21 @@ export function ShareFolder({ path, name, onClose }: Props) {
         <p className={styles.hint}>{t("files.shareHint")}</p>
 
         <div className={styles.row}>
-          <label className={styles.field}>
-            <span>{t("files.shareName")}</span>
+          <Field label={t("files.shareName")}>
             <input value={share} onChange={(e) => setShare(e.target.value)} />
-          </label>
-          <label className={styles.field}>
-            <span>{t("files.shareProtocol")}</span>
+          </Field>
+          <Field label={t("files.shareProtocol")}>
             <select value={protocol} onChange={(e) => setProtocol(e.target.value as "smb" | "nfs")}>
               <option value="smb">SMB</option>
               <option value="nfs">NFS</option>
             </select>
-          </label>
+          </Field>
         </div>
 
         {protocol === "nfs" && (
-          <label className={styles.field} style={{ maxWidth: "none" }}>
-            <span>{t("files.shareClients")}</span>
+          <Field label={t("files.shareClients")} style={{ maxWidth: "none" }}>
             <input value={clients} onChange={(e) => setClients(e.target.value)} placeholder="192.168.1.0/24" />
-          </label>
+          </Field>
         )}
 
         <label className={styles.muted}>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertsPanel } from "../alerts/AlertsPanel";
 import { CpuCard, DisksCard, GpuCard, NetCard, RamCard, SystemCard } from "../dashboard/cards";
 import { useLiveMetrics, type LiveOptions } from "../dashboard/live";
@@ -7,6 +7,8 @@ import { useStoreVersion } from "../dashboard/store";
 import styles from "../dashboard/Dashboard.module.css";
 import { useT } from "../i18n";
 import { getMetricCatalog } from "../lib/api";
+import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
+import { Badge } from "../components";
 import { usePrefs } from "../prefs/PrefsProvider";
 
 const CONN = { live: "dash.live", connecting: "dash.connecting", reconnecting: "dash.reconnecting", polling: "dash.polling" } as const;
@@ -17,7 +19,10 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
   const store = useLiveMetrics(live);
   useStoreVersion(store); // re-render on every frame (≈1 Hz)
   const [showVirtual, setShowVirtual] = useState(false);
-  const catalog = useQuery({ queryKey: ["metric-catalog"], queryFn: ({ signal }) => getMetricCatalog(signal), refetchInterval: 30_000 });
+  const qc = useQueryClient();
+  const connected = useEventsConnected(ALL_TOPICS);
+  const catalog = useQuery({ queryKey: ["metric-catalog"], queryFn: ({ signal }) => getMetricCatalog(signal), refetchInterval: connected ? false : 30_000 });
+  useEvents(ALL_TOPICS, () => { void qc.invalidateQueries({ queryKey: ["metric-catalog"] }); });
   useEffect(() => { document.title = `${t("dash.title")} · Yubeos`; }, [t]);
 
   const devices = useMemo(() => catalog.data?.devices ?? [], [catalog.data]);
@@ -66,7 +71,7 @@ export function DashboardPage({ live }: { live?: LiveOptions }) {
               {t("dash.showVirtual")}
             </label>
           )}
-          <span className={`${styles.pill} ${store.connection === "live" ? styles.live : styles.warn}`} role="status">{t(CONN[store.connection])}</span>
+          <Badge role="status" tone={store.connection === "live" ? "ok" : "warn"}>{t(CONN[store.connection])}</Badge>
         </div>
       </div>
 

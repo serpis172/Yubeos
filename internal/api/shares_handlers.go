@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/serpis172/Yubeos/internal/events"
 	"github.com/serpis172/Yubeos/internal/problem"
 	"github.com/serpis172/Yubeos/internal/shares"
 )
@@ -132,6 +133,7 @@ func (s *Server) sharesCreate(w http.ResponseWriter, r *http.Request) {
 		s.writeSharesError(w, r, err)
 		return
 	}
+	s.publishEvent(events.TopicDrift, map[string]any{"drift": svc.Status(r.Context())})
 	writeJSON(w, http.StatusCreated, out)
 }
 
@@ -150,6 +152,7 @@ func (s *Server) sharesUpdate(w http.ResponseWriter, r *http.Request) {
 		s.writeSharesError(w, r, err)
 		return
 	}
+	s.publishEvent(events.TopicDrift, map[string]any{"drift": svc.Status(r.Context())})
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -162,6 +165,7 @@ func (s *Server) sharesDelete(w http.ResponseWriter, r *http.Request) {
 		s.writeSharesError(w, r, err)
 		return
 	}
+	s.publishEvent(events.TopicDrift, map[string]any{"drift": svc.Status(r.Context())})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -175,5 +179,7 @@ func (s *Server) sharesApply(w http.ResponseWriter, r *http.Request) {
 		problem.Write(w, r, http.StatusBadGateway, "apply-failed", "Could not apply the configuration", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"drift": svc.Status(r.Context())})
+	drift := svc.Status(r.Context())
+	s.publishEvent(events.TopicDrift, map[string]any{"drift": drift})
+	writeJSON(w, http.StatusOK, map[string]any{"drift": drift})
 }

@@ -5,6 +5,8 @@ import {
   rollbackSnapshot, setPolicy, type SnapshotPolicy,
 } from "../lib/api";
 import { getLang, useT } from "../i18n";
+import { Field } from "../components";
+import { useEvents, useEventsConnected } from "../lib/events";
 import styles from "../pages/Page.module.css";
 
 const fmt = (n: number): string => {
@@ -72,10 +74,13 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
     onSuccess: (r) => { setError(""); setJobId(r.jobId); },
     onError: fail,
   });
+  const connected = useEventsConnected(["job"]);
   const activeJob = useQuery({
     queryKey: ["job", jobId], queryFn: ({ signal }) => getJob(jobId, signal), enabled: jobId !== "",
-    refetchInterval: (q) => (q.state.data && q.state.data.state !== "queued" && q.state.data.state !== "running" ? false : 2000),
+    refetchInterval: (q) => (connected || (q.state.data && q.state.data.state !== "queued" && q.state.data.state !== "running") ? false : 2000),
   });
+  // A job state change arrives on /ws/events; the 2 s poll above covers a closed socket.
+  useEvents(["job"], () => { void qc.invalidateQueries({ queryKey: ["job", jobId] }); }, jobId !== "");
   const busy = take.isPending || roll.isPending || drop.isPending || save.isPending || remove.isPending || restore.isPending;
 
   const changeKind = (kind: string): string => {
@@ -180,21 +185,18 @@ export function DatasetPanel({ dataset, admin, onChanged }: { dataset: string; a
 
       {admin && (
         <div className={styles.row}>
-          <div className={styles.field}>
-            <label htmlFor={`p-h-${dataset}`}>{t("disks.policyHourly")}</label>
+          <Field label={t("disks.policyHourly")} htmlFor={`p-h-${dataset}`}>
             <input id={`p-h-${dataset}`} type="number" min={0} max={168} value={hourly}
               onChange={(e) => setPolicyDraft((cur) => ({ ...cur, hourly: Math.max(0, Math.min(168, Number(e.target.value) || 0)) }))} />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor={`p-d-${dataset}`}>{t("disks.policyDaily")}</label>
+          </Field>
+          <Field label={t("disks.policyDaily")} htmlFor={`p-d-${dataset}`}>
             <input id={`p-d-${dataset}`} type="number" min={0} max={168} value={daily}
               onChange={(e) => setPolicyDraft((cur) => ({ ...cur, daily: Math.max(0, Math.min(168, Number(e.target.value) || 0)) }))} />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor={`p-w-${dataset}`}>{t("disks.policyWeekly")}</label>
+          </Field>
+          <Field label={t("disks.policyWeekly")} htmlFor={`p-w-${dataset}`}>
             <input id={`p-w-${dataset}`} type="number" min={0} max={168} value={weekly}
               onChange={(e) => setPolicyDraft((cur) => ({ ...cur, weekly: Math.max(0, Math.min(168, Number(e.target.value) || 0)) }))} />
-          </div>
+          </Field>
         </div>
       )}
       {admin && (

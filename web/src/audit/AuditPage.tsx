@@ -5,6 +5,7 @@ import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import { DataTable } from "../components/DataTable";
+import { Badge, Field } from "../components";
 import styles from "../pages/Page.module.css";
 
 const PAGE_SIZE = 50;
@@ -49,22 +50,18 @@ export function AuditPage() {
       <section className={styles.card} aria-label={t("audit.title")}>
         <p className={styles.hint}>{t("audit.hint")}</p>
         <form className={styles.row} onSubmit={apply} role="search">
-          <div className={styles.field}>
-            <label htmlFor="audit-actor">{t("audit.actor")}</label>
+          <Field label={t("audit.actor")} htmlFor="audit-actor">
             <input id="audit-actor" value={draft.actor} onChange={set("actor")} maxLength={80} />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="audit-action">{t("audit.action")}</label>
+          </Field>
+          <Field label={t("audit.action")} htmlFor="audit-action">
             <input id="audit-action" value={draft.action} onChange={set("action")} maxLength={80} placeholder={t("audit.actionPlaceholder")} />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="audit-from">{t("audit.from")}</label>
+          </Field>
+          <Field label={t("audit.from")} htmlFor="audit-from">
             <input id="audit-from" type="datetime-local" value={draft.from} onChange={set("from")} />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="audit-to">{t("audit.to")}</label>
+          </Field>
+          <Field label={t("audit.to")} htmlFor="audit-to">
             <input id="audit-to" type="datetime-local" value={draft.to} onChange={set("to")} />
-          </div>
+          </Field>
           <div className={styles.row}>
             <button type="submit" className={styles.button}>{t("audit.apply")}</button>
             <button type="button" className={styles.secondary} onClick={reset}>{t("audit.reset")}</button>
@@ -98,9 +95,9 @@ export function AuditPage() {
                 { key: "action", header: t("audit.action"), render: (row) => row.action },
                 { key: "target", header: t("audit.target"), render: (row) => row.target || "—" },
                 { key: "result", header: t("audit.result"), render: (row) => (
-                  <span className={`${styles.pill} ${row.result === "ok" ? styles.ok : row.result === "denied" ? styles.warn : styles.fail}`}>
+                  <Badge tone={row.result === "ok" ? "ok" : row.result === "denied" ? "warn" : "danger"}>
                     {row.result}
-                  </span>
+                  </Badge>
                 ) },
                 { key: "ip", header: t("audit.ip"), render: (row) => row.ip || "—" },
               ]}
@@ -140,12 +137,11 @@ function UnitLogsCard() {
       <h2>{t("audit.logs")}</h2>
       <p className={styles.hint}>{t("audit.logsHint")}</p>
       <div className={styles.row}>
-        <div className={styles.field}>
-          <label htmlFor="log-unit">{t("audit.unit")}</label>
+        <Field label={t("audit.unit")} htmlFor="log-unit">
           <select id="log-unit" value={unit} onChange={(e) => setUnit(e.target.value)}>
             {LOG_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
-        </div>
+        </Field>
         <button type="button" className={styles.button} disabled={load.isPending} onClick={() => load.mutate(unit)}>
           {load.isPending ? t("audit.loading") : t("audit.loadLogs")}
         </button>

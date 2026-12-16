@@ -5,6 +5,7 @@ import {
   type ColorKey, type Theme,
 } from "../theme/engine";
 import { usePrefs } from "../prefs/PrefsProvider";
+import { Field } from "../components";
 import { useTheme } from "../theme/useTheme";
 import styles from "./Page.module.css";
 import editor from "./Appearance.module.css";
@@ -32,14 +33,13 @@ export function AppearancePage() {
 
       <section className={styles.card} aria-label={t("app.theme")}>
         <h2>{t("app.theme")}</h2>
-        <div className={styles.field}>
-          <label htmlFor="theme-select">{t("app.theme")}</label>
+        <Field label={t("app.theme")} htmlFor="theme-select">
           <select id="theme-select" value={choice} onChange={(e) => setChoice(e.target.value)}>
             <option value="system">{t("shell.themeSystem")}</option>
             <optgroup label={t("app.presets")}>{PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
             {custom.length > 0 && <optgroup label={t("app.custom")}>{custom.map((c) => <option key={c.id} value={`custom:${c.id}`}>{c.name}</option>)}</optgroup>}
           </select>
-        </div>
+        </Field>
         <div className={styles.row}>
           {current && <button type="button" className={styles.secondary} onClick={() => startFrom(current, !choice.startsWith("custom:"))}>{t("app.customize")}</button>}
           {choice.startsWith("custom:") && current && (
@@ -49,26 +49,23 @@ export function AppearancePage() {
             </>
           )}
         </div>
-        <div className={styles.field}>
-          <label htmlFor="lang-select">{t("app.language")}</label>
+        <Field label={t("app.language")} htmlFor="lang-select">
           <select id="lang-select" value={lang} onChange={(e) => setLang(e.target.value as "en" | "it")}>
             {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
           </select>
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="units-select">{t("app.units")}</label>
+        </Field>
+        <Field label={t("app.units")} htmlFor="units-select">
           <select id="units-select" value={units} onChange={(e) => setUnits(e.target.value as "bytes" | "bits")}>
             <option value="bytes">{t("app.unitsBytes")}</option>
             <option value="bits">{t("app.unitsBits")}</option>
           </select>
-        </div>
-        <div className={styles.field}>
-          <label htmlFor="temp-select">{t("app.temperature")}</label>
+        </Field>
+        <Field label={t("app.temperature")} htmlFor="temp-select">
           <select id="temp-select" value={temperature} onChange={(e) => setTemperature(e.target.value as "c" | "f")}>
             <option value="c">{t("app.tempC")}</option>
             <option value="f">{t("app.tempF")}</option>
           </select>
-        </div>
+        </Field>
       </section>
 
       {draft && <Editor draft={draft} setDraft={setDraft} onClose={() => setDraft(null)} onSaved={(th) => { setChoiceFor(th); setDraft(null); }} />}
@@ -100,17 +97,15 @@ function Editor({ draft, setDraft, onClose, onSaved }: { draft: Theme; setDraft:
   return (
     <section className={styles.card} aria-label={t("app.editor")}>
       <h2>{t("app.editor")}</h2>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-n`}>{t("app.name")}</label>
+      <Field label={t("app.name")} htmlFor={`${uid}-n`}>
         <input id={`${uid}-n`} maxLength={60} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-b`}>{t("app.base")}</label>
+      </Field>
+      <Field label={t("app.base")} htmlFor={`${uid}-b`}>
         <select id={`${uid}-b`} value={draft.base} onChange={(e) => setDraft({ ...draft, base: e.target.value as Theme["base"] })}>
           <option value="dark">{t("app.baseDark")}</option>
           <option value="light">{t("app.baseLight")}</option>
         </select>
-      </div>
+      </Field>
 
       <h3>{t("app.colors")}</h3>
       <div className={editor.colors}>
@@ -129,42 +124,36 @@ function Editor({ draft, setDraft, onClose, onSaved }: { draft: Theme; setDraft:
       ))}
 
       <h3>{t("app.typography")}</h3>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-fu`}>{t("app.fontUi")}</label>
+      <Field label={t("app.fontUi")} htmlFor={`${uid}-fu`}>
         <select id={`${uid}-fu`} value={draft.typography.ui} onChange={(e) => setDraft({ ...draft, typography: { ...draft.typography, ui: e.target.value } })}>
           {FONT_UI.map((f) => <option key={f.id} value={f.value}>{f.label}</option>)}
           {!FONT_UI.some((f) => f.value === draft.typography.ui) && <option value={draft.typography.ui}>{draft.typography.ui}</option>}
         </select>
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-fm`}>{t("app.fontMono")}</label>
+      </Field>
+      <Field label={t("app.fontMono")} htmlFor={`${uid}-fm`}>
         <select id={`${uid}-fm`} value={draft.typography.mono} onChange={(e) => setDraft({ ...draft, typography: { ...draft.typography, mono: e.target.value } })}>
           {FONT_MONO.map((f) => <option key={f.id} value={f.value}>{f.label}</option>)}
           {!FONT_MONO.some((f) => f.value === draft.typography.mono) && <option value={draft.typography.mono}>{draft.typography.mono}</option>}
         </select>
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-s`}>{t("app.fontSize", { n: size })}</label>
+      </Field>
+      <Field label={t("app.fontSize", { n: size })} htmlFor={`${uid}-s`}>
         <input id={`${uid}-s`} type="range" min={12} max={18} step={1} value={size} onChange={(e) => setDraft({ ...draft, typography: { ...draft.typography, baseSizePx: Number(e.target.value) } })} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-l`}>{t("app.lineHeight", { n: lh })}</label>
+      </Field>
+      <Field label={t("app.lineHeight", { n: lh })} htmlFor={`${uid}-l`}>
         <input id={`${uid}-l`} type="range" min={1.2} max={2} step={0.1} value={lh} onChange={(e) => setDraft({ ...draft, typography: { ...draft.typography, lineHeight: Math.round(Number(e.target.value) * 10) / 10 } })} />
-      </div>
+      </Field>
 
       <h3>{t("app.shape")}</h3>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-r`}>{t("app.radius", { n: radius })}</label>
+      <Field label={t("app.radius", { n: radius })} htmlFor={`${uid}-r`}>
         <input id={`${uid}-r`} type="range" min={0} max={16} step={1} value={radius} onChange={(e) => setDraft({ ...draft, shape: { ...draft.shape, radiusPx: Number(e.target.value) } })} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-d`}>{t("app.density")}</label>
+      </Field>
+      <Field label={t("app.density")} htmlFor={`${uid}-d`}>
         <select id={`${uid}-d`} value={draft.shape?.density ?? "comfortable"} onChange={(e) => setDraft({ ...draft, shape: { ...draft.shape, density: e.target.value as "compact" } })}>
           <option value="compact">{t("app.densityCompact")}</option>
           <option value="comfortable">{t("app.densityComfortable")}</option>
           <option value="spacious">{t("app.densitySpacious")}</option>
         </select>
-      </div>
+      </Field>
 
       <h3>{t("app.preview")}</h3>
       <div className={editor.preview} style={themeVars(draft) as CSSProperties} data-testid="theme-preview">
@@ -206,10 +195,9 @@ function ImportCard() {
           <ul>{result.lines.map((l) => <li key={l}>{l}</li>)}</ul>
         </div>
       )}
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-t`}>JSON</label>
+      <Field label="JSON" htmlFor={`${uid}-t`} style={{ maxWidth: "none" }}>
         <textarea id={`${uid}-t`} rows={5} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
-      </div>
+      </Field>
       <div className={styles.row}>
         <label className={styles.secondary}>
           {t("app.importFile")}

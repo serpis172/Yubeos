@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { setupPassword } from "../lib/api";
 import { useT } from "../i18n";
+import { Field } from "../components";
 import { authErrorMessage } from "./messages";
 import styles from "./Auth.module.css";
 
@@ -57,14 +58,12 @@ export function SetupPage() {
           <>
             <p className={styles.hint}>{t("setup.hint", { n: MIN_LENGTH })}</p>
             <div role="alert" aria-live="assertive">{error && <p className={styles.error}>{error}</p>}</div>
-            <div className={styles.field}>
-              <label htmlFor={`${uid}-n`}>{t("setup.newPassword")}</label>
+            <Field className={styles.field} label={t("setup.newPassword")} htmlFor={`${uid}-n`}>
               <input id={`${uid}-n`} type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor={`${uid}-c`}>{t("setup.repeatPassword")}</label>
+            </Field>
+            <Field className={styles.field} label={t("setup.repeatPassword")} htmlFor={`${uid}-c`}>
               <input id={`${uid}-c`} type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-            </div>
+            </Field>
             <button className={styles.button} type="submit" disabled={busy || !password || !confirm}>{busy ? t("setup.saving") : t("setup.save")}</button>
           </>
         )}

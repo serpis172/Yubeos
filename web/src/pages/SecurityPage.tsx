@@ -13,7 +13,10 @@ import {
 import { getLang, useT } from "../i18n";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
+import { Badge, Field, type BadgeTone } from "../components";
 import styles from "./Page.module.css";
+
+const toneFor = (s: string): BadgeTone => (s === "ok" ? "ok" : s === "warn" ? "warn" : s === "fail" ? "danger" : "neutral");
 
 const fmt = (iso: string | undefined) => (iso ? new Date(iso).toLocaleDateString(getLang(), { year: "numeric", month: "short", day: "numeric" }) : "");
 
@@ -74,7 +77,7 @@ function FactorsCard() {
       <ul className={styles.list}>
         <li className={styles.item}>
           <div className={styles.grow}><b>{t("sec.totp")}</b></div>
-          <span className={`${styles.pill} ${f.totp ? styles.ok : ""}`}>{f.totp ? t("sec.totpOn") : t("sec.totpOff")}</span>
+          <Badge tone={f.totp ? "ok" : "neutral"}>{f.totp ? t("sec.totpOn") : t("sec.totpOff")}</Badge>
           {f.totp
             ? <button type="button" className={styles.danger} onClick={() => void act(totpRemove)}>{t("sec.remove")}</button>
             : <button type="button" className={styles.button} onClick={() => setAdding("totp")}>{t("sec.enable")}</button>}
@@ -89,7 +92,7 @@ function FactorsCard() {
                 <b>{p.label}</b>
                 <span className={styles.muted}>{t("sec.created", { date: fmt(p.createdAt) })} · {p.lastUsedAt ? t("sec.lastUsed", { date: fmt(p.lastUsedAt) }) : t("sec.never")}</span>
               </div>
-              {p.flagged && <span className={`${styles.pill} ${styles.fail}`}>{t("sec.passkeyFlagged")}</span>}
+              {p.flagged && <Badge tone="danger">{t("sec.passkeyFlagged")}</Badge>}
               <button type="button" className={styles.danger} onClick={() => void act(() => passkeyRemove(p.id))}>{t("sec.remove")}</button>
             </li>
           ))}
@@ -182,12 +185,15 @@ function PasswordCard() {
     <Card title={t("sec.password")}>
       <form onSubmit={(e) => void submit(e)} className={styles.panel} noValidate>
         {msg && <p className={msg.ok ? styles.success : styles.error} role="alert">{msg.text}</p>}
-        <div className={styles.field}><label htmlFor={`${uid}-c`}>{t("sec.currentPassword")}</label>
-          <input id={`${uid}-c`} type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} /></div>
-        <div className={styles.field}><label htmlFor={`${uid}-n`}>{t("sec.newPassword")}</label>
-          <input id={`${uid}-n`} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></div>
-        <div className={styles.field}><label htmlFor={`${uid}-a`}>{t("sec.confirmPassword")}</label>
-          <input id={`${uid}-a`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></div>
+        <Field label={t("sec.currentPassword")} htmlFor={`${uid}-c`}>
+          <input id={`${uid}-c`} type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        </Field>
+        <Field label={t("sec.newPassword")} htmlFor={`${uid}-n`}>
+          <input id={`${uid}-n`} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+        </Field>
+        <Field label={t("sec.confirmPassword")} htmlFor={`${uid}-a`}>
+          <input id={`${uid}-a`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+        </Field>
         <div className={styles.row}><button type="submit" className={styles.button} disabled={busy || !cur || !next}>{t("sec.changePassword")}</button></div>
       </form>
     </Card>
@@ -285,7 +291,7 @@ function RemoteCard() {
       <ul className={styles.list}>
         {s.checks.map((c) => (
           <li key={c.id} className={styles.item}>
-            <span className={`${styles.pill} ${styles[c.status]}`}>{c.status.toUpperCase()}</span>
+            <Badge tone={toneFor(c.status)}>{c.status.toUpperCase()}</Badge>
             <div className={styles.grow}><b>{c.title}</b>{c.detail && <span className={styles.muted}>{c.detail}</span>}</div>
           </li>
         ))}

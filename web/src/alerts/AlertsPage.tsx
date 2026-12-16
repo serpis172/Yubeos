@@ -5,8 +5,8 @@ import { useMe } from "../auth/useMe";
 import { getLang, useT } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
-import { Badge, DataTable, type DataTableColumn } from "../components";
-import { useEvents } from "../lib/events";
+import { Badge, DataTable, Field, type DataTableColumn } from "../components";
+import { useEvents, useEventsConnected } from "../lib/events";
 import styles from "../pages/Page.module.css";
 
 /**
@@ -24,15 +24,16 @@ export function AlertsPage() {
   const [severity, setSeverity] = useState("all");
   const [rule, setRule] = useState("all");
 
+  const connected = useEventsConnected(["alert"]);
   const q = useQuery({
     queryKey: ["alerts", scope],
     queryFn: ({ signal }) => getAlerts(scope, signal),
-    refetchInterval: 30_000,
+    refetchInterval: connected ? false : 30_000,
     retry: false,
   });
   const refresh = () => qc.invalidateQueries({ queryKey: ["alerts"] });
   // An administrator who checks, acks or silences from another tab sends the event; this tab re-reads at once and keeps
-  // its 30 s poll as the fallback (docs/ROADMAP.md A-20).
+  // its 30 s poll as the fallback when the socket is down (docs/ROADMAP.md A-20).
   useEvents(["alert"], () => { void refresh(); });
   const check = useMutation({ mutationFn: checkAlerts, onSuccess: refresh });
   const ack = useMutation({ mutationFn: (id: number) => acknowledgeAlert(id), onSuccess: refresh });
@@ -123,28 +124,25 @@ export function AlertsPage() {
       <section className={styles.card} aria-label={t("alerts.filters")}>
         <p className={styles.hint}>{t("alerts.pageHint")}</p>
         <div className={styles.row}>
-          <div className={styles.field}>
-            <label htmlFor="alert-scope">{t("alerts.filterState")}</label>
+          <Field label={t("alerts.filterState")} htmlFor="alert-scope">
             <select id="alert-scope" value={scope} onChange={(e) => setScope(e.target.value === "all" ? "all" : "open")}>
               <option value="open">{t("alerts.allStates")}</option>
               <option value="all">{t("alerts.everyState")}</option>
             </select>
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="alert-severity">{t("alerts.filterSeverity")}</label>
+          </Field>
+          <Field label={t("alerts.filterSeverity")} htmlFor="alert-severity">
             <select id="alert-severity" value={severity} onChange={(e) => setSeverity(e.target.value)}>
               <option value="all">{t("alerts.everySeverity")}</option>
               <option value="warning">warning</option>
               <option value="critical">critical</option>
             </select>
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="alert-rule">{t("alerts.filterRule")}</label>
+          </Field>
+          <Field label={t("alerts.filterRule")} htmlFor="alert-rule">
             <select id="alert-rule" value={rule} onChange={(e) => setRule(e.target.value)}>
               <option value="all">{t("alerts.everyRule")}</option>
               {rules.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-          </div>
+          </Field>
           <div className={styles.row}>
             <button type="button" className={styles.secondary} onClick={() => void q.refetch()} disabled={q.isFetching}>
               {t("alerts.refresh")}

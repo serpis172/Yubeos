@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { stepUp, stepUpBegin, type WebAuthnChallenge } from "../lib/api";
 import { useT } from "../i18n";
+import { Field } from "../components";
 import { Dialog } from "../components/Dialog";
 import { authErrorMessage, problemCode } from "./messages";
 import { getPasskey, passkeysSupported } from "./webauthn";
@@ -94,11 +95,10 @@ function StepUpDialog({ onOk, onCancel }: { onOk: () => void; onCancel: () => vo
         <p className={styles.hint}>{password ? t("step.passwordHint") : t("step.hint")}</p>
         <div role="alert" aria-live="assertive">{error && <p className={styles.error}>{error}</p>}</div>
         {(password || canCode || canRecovery) && (
-          <div className={styles.field}>
-            <label htmlFor={`${uid}-v`}>{password ? t("auth.password") : mode === "totp" ? t("auth.code") : t("auth.recoveryCode")}</label>
+          <Field className={styles.field} label={password ? t("auth.password") : mode === "totp" ? t("auth.code") : t("auth.recoveryCode")} htmlFor={`${uid}-v`}>
             <input id={`${uid}-v`} type={password ? "password" : "text"} ref={inputRef} autoComplete={password ? "current-password" : "one-time-code"}
                    inputMode={!password && mode === "totp" ? "numeric" : "text"} value={value} onChange={(e) => setValue(e.target.value)} />
-          </div>
+          </Field>
         )}
         {canPasskey && <button type="button" className={styles.secondary} disabled={busy} onClick={() => void withPasskey()}>{t("auth.usePasskey")}</button>}
         {canCode && canRecovery && (

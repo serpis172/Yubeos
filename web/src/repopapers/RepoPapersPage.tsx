@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useT } from "../i18n";
 import { ApiError, addLibraryItem, getPapers, getRepos, getRepoSources, getTopics, refreshRepoPapers, setRepoSource, setRepoState } from "../lib/api";
 import { LoadError } from "../components/LoadError";
+import { Badge } from "../components";
 import { SkeletonTable } from "../components/Skeleton";
 import styles from "../pages/Page.module.css";
 import { Library } from "./Library";
@@ -139,7 +140,7 @@ export function RepoPapersPage() {
                 {r.license ? ` · ${r.license}` : ""}
               </span>
             </div>
-            <span className={styles.pill}>{Number(r.score).toFixed(2)}</span>
+            <Badge>{Number(r.score).toFixed(2)}</Badge>
             <button className={styles.link} onClick={() => void mark(String(r.id), state[String(r.id)] === "saved" ? "" : "saved")}>
               {state[String(r.id)] === "saved" ? t("rp.saved") : t("rp.save")}
             </button>
@@ -165,7 +166,7 @@ export function RepoPapersPage() {
               </span>
               {p.abstract && <details><summary className={styles.muted}>{t("rp.why")}</summary><p>{p.abstract}</p></details>}
             </div>
-            <span className={styles.pill}>{Number(p.score).toFixed(2)}</span>
+            <Badge>{Number(p.score).toFixed(2)}</Badge>
             {p.pdfUrl && <a className={styles.link} href={p.pdfUrl} target="_blank" rel="noopener noreferrer">PDF</a>}
             <button className={styles.link} onClick={() => void mark(String(p.id), state[String(p.id)] === "saved" ? "" : "saved")}>
               {state[String(p.id)] === "saved" ? t("rp.saved") : t("rp.save")}
@@ -233,10 +234,10 @@ function SourcesButton() {
                           : t("rp.sourcesNever")}
                     </span>
                   </div>
-                  {!s.enabled && <span className={`${styles.pill} ${styles.warn}`}>{t("rp.sourcesDisabled")}</span>}
-                  <span className={`${styles.pill} ${s.lastError ? styles.fail : styles.ok}`}>
+                  {!s.enabled && <Badge tone="warn">{t("rp.sourcesDisabled")}</Badge>}
+                  <Badge tone={s.lastError ? "danger" : "ok"}>
                     {s.lastError ? t("rp.sourcesError") : t("rp.sourcesOk")}
-                  </span>
+                  </Badge>
                   <button
                     type="button"
                     className={styles.secondary}

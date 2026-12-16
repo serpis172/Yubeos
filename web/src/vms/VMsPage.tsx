@@ -5,6 +5,8 @@ import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { ApiError, createVM, deleteVM, getVMHost, listVMs, openVMConsole, vmAction } from "../lib/api";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
+import { Badge, Field } from "../components";
+import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
 import styles from "../pages/Page.module.css";
 
 // xterm.js is heavy: load the console only when someone opens one.
@@ -31,7 +33,9 @@ function VMsPageInner() {
   const stepUp = useStepUp();
   const qc = useQueryClient();
   const host = useQuery({ queryKey: ["vm-host"], queryFn: ({ signal }) => getVMHost(signal), retry: false });
-  const list = useQuery({ queryKey: ["vms"], queryFn: ({ signal }) => listVMs(signal), refetchInterval: 10_000, retry: false });
+  const connected = useEventsConnected(ALL_TOPICS);
+  const list = useQuery({ queryKey: ["vms"], queryFn: ({ signal }) => listVMs(signal), refetchInterval: connected ? false : 10_000, retry: false });
+  useEvents(ALL_TOPICS, () => { void qc.invalidateQueries({ queryKey: ["vms"] }); });
 
   const [name, setName] = useState("");
   const [os, setOS] = useState("");
@@ -142,9 +146,9 @@ function VMsPageInner() {
                   </span>
                 )}
               </div>
-              <span className={`${styles.pill} ${vm.state === "running" ? styles.ok : vm.state === "crashed" ? styles.fail : ""}`}>
+              <Badge tone={vm.state === "running" ? "ok" : vm.state === "crashed" ? "danger" : "neutral"}>
                 {t(stateKey(vm.state))}
-              </span>
+              </Badge>
               <button className={styles.secondary} disabled={vm.state !== "running" || busy === vm.name} onClick={() => void openConsole(vm.name)}>
                 {t("vms.console")}
               </button>
@@ -174,46 +178,37 @@ function VMsPageInner() {
       <form className={styles.card} onSubmit={create}>
         <h2>{t("vms.new")}</h2>
         <div className={styles.row}>
-          <div className={styles.field}>
-            <label htmlFor="vm-name">{t("vms.name")}</label>
+          <Field label={t("vms.name")} htmlFor="vm-name" hint={t("vms.nameHint")}>
             <input id="vm-name" value={name} onChange={(e) => setName(e.target.value)} required placeholder="media-server" />
-            <span className={styles.muted}>{t("vms.nameHint")}</span>
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="vm-os">{t("vms.os")}</label>
+          </Field>
+          <Field label={t("vms.os")} htmlFor="vm-os">
             <input id="vm-os" value={os} maxLength={60} onChange={(e) => setOS(e.target.value)} placeholder={t("vms.osPlaceholder")} />
-          </div>
+          </Field>
         </div>
         <div className={styles.row}>
-          <div className={styles.field}>
-            <label htmlFor="vm-vcpus">{t("vms.vcpus")}</label>
+          <Field label={t("vms.vcpus")} htmlFor="vm-vcpus">
             <input id="vm-vcpus" type="number" min={1} max={32} value={vcpus}
                    onChange={(e) => setVCPUs(Number(e.target.value))} required />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="vm-memory">{t("vms.memory")}</label>
+          </Field>
+          <Field label={t("vms.memory")} htmlFor="vm-memory">
             <input id="vm-memory" type="number" min={256} max={262144} step={128} value={memory}
                    onChange={(e) => setMemory(Number(e.target.value))} required />
-          </div>
-          <div className={styles.field}>
-            <label htmlFor="vm-gpu">{t("vms.gpu")}</label>
+          </Field>
+          <Field label={t("vms.gpu")} htmlFor="vm-gpu">
             <select id="vm-gpu" value={gpu} onChange={(e) => setGPU(e.target.value as "none" | "virtio" | "virgl")}>
               <option value="none">{t("vms.gpu.none")}</option>
               <option value="virtio">{t("vms.gpu.virtio")}</option>
               <option value="virgl">{t("vms.gpu.virgl")}</option>
             </select>
-          </div>
+          </Field>
         </div>
         <div className={styles.row}>
-          <div className={styles.field}>
-            <label htmlFor="vm-disk">{t("vms.disk")}</label>
+          <Field label={t("vms.disk")} htmlFor="vm-disk" hint={t("vms.diskHint")}>
             <input id="vm-disk" type="number" min={1} max={4096} value={disk}
                    onChange={(e) => setDisk(Number(e.target.value))} required />
-            <span className={styles.muted}>{t("vms.diskHint")}</span>
-          </div>
+          </Field>
           {extraDisks.map((size, i) => (
-            <div className={styles.field} key={i}>
-              <label htmlFor={`vm-extra-${i}`}>{t("vms.extraDisk", { n: i + 2 })}</label>
+            <Field key={i} label={t("vms.extraDisk", { n: i + 2 })} htmlFor={`vm-extra-${i}`}>
               <div className={styles.row}>
                 <input id={`vm-extra-${i}`} type="number" min={1} max={4096} value={size}
                        onChange={(e) => setExtraDisks(extraDisks.map((s, j) => (j === i ? Number(e.target.value) : s)))} />
@@ -221,7 +216,7 @@ function VMsPageInner() {
                   {t("vms.removeDisk")}
                 </button>
               </div>
-            </div>
+            </Field>
           ))}
         </div>
         <div className={styles.row}>
@@ -230,16 +225,14 @@ function VMsPageInner() {
             {t("vms.addDisk")}
           </button>
         </div>
-        <div className={styles.field}>
-          <label htmlFor="vm-iso">{t("vms.iso")}</label>
+        <Field label={t("vms.iso")} htmlFor="vm-iso" hint={isos.length === 0 ? t("vms.isoHint") : undefined}>
           <select id="vm-iso" value={iso} onChange={(e) => setISO(e.target.value)}>
             <option value="">{t("vms.noIso")}</option>
             {isos.map((image) => (
               <option key={image.name} value={image.name}>{image.name} ({fmtMiB(Number(image.sizeBytes) / (1024 * 1024))})</option>
             ))}
           </select>
-          {isos.length === 0 && <span className={styles.muted}>{t("vms.isoHint")}</span>}
-        </div>
+        </Field>
         <label className={styles.muted}>
           <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} />
           {t("vms.startNow")}

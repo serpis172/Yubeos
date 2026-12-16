@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { App } from "../app/App";
 import { INFO, jsonRes, ME, routeFetch } from "../test/fetchMock";
 
@@ -28,5 +28,44 @@ describe("Add-ons page", () => {
     render(<App />);
     expect(await screen.findByText("No add-ons installed yet.")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("not reachable");
+  });
+
+  it("pages the app store and loads a card icon only when it scrolls into view (A-E04)", async () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    class FakeIO {
+      root = null;
+      rootMargin = "";
+      thresholds = [];
+      constructor(cb: IntersectionObserverCallback) { callbacks.push(cb); }
+      observe() { /* nothing to observe in jsdom */ }
+      disconnect() { /* nothing to disconnect */ }
+      unobserve() { /* nothing to unobserve */ }
+      takeRecords() { return []; }
+    }
+    vi.stubGlobal("IntersectionObserver", FakeIO);
+    const apps = Array.from({ length: 30 }, (_, i) => ({
+      id: `app-${i}`, name: `App ${i}`, icon: `/api/v1/addons/store/icon/app-${i}`,
+      tagline: { en: "tagline" }, installed: false,
+    }));
+    window.history.pushState({}, "", "/addons");
+    routeFetch({
+      "GET /auth/me": jsonRes(ME), "GET /system/info": jsonRes(INFO),
+      "GET /addons": jsonRes({ items: [] }), "GET /addons/store": jsonRes({ items: apps }),
+    });
+    const { container } = render(<App />);
+    expect(await screen.findByRole("button", { name: /App 0/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /App 24/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Page 1 of 2")).toBeInTheDocument();
+    const icons = () => container.querySelectorAll('img[src*="/addons/store/icon/"]');
+    expect(icons().length).toBe(0);
+
+    act(() => {
+      callbacks.at(-1)?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+    });
+    expect(icons().length).toBe(1);
+
+    await act(async () => { screen.getByRole("button", { name: "Next" }).click(); });
+    expect(await screen.findByRole("button", { name: /App 24/ })).toBeInTheDocument();
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
   });
 });

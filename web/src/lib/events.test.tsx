@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isServerEvent, useEvents } from "./events";
+import { isServerEvent, useEvents, useEventsConnected } from "./events";
 
 /** The smallest WebSocket the hook needs: it records the url and lets a test push a frame. */
 class FakeSocket {
@@ -69,5 +69,25 @@ describe("useEvents", () => {
     expect(isServerEvent({ topic: "dropped", count: 1 })).toBe(false);
     expect(isServerEvent({ topic: "" })).toBe(false);
     expect(isServerEvent({ topic: "job", data: {} })).toBe(true);
+  });
+
+  it("shares one socket for the same topics and reports whether it is open", () => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    const first = renderHook(() => useEvents(["job"], () => {}));
+    const second = renderHook(() => useEvents(["job"], () => {}));
+    const ws = FakeSocket.last;
+    expect(ws?.url).toContain("/ws/events?topics=job");
+    const conn = renderHook(() => useEventsConnected(["job"]));
+    expect(conn.result.current).toBe(false);
+
+    act(() => ws?.onopen?.());
+    expect(conn.result.current).toBe(true);
+
+    first.unmount();
+    expect(ws?.closed).toBe(false); // the second listener still holds the socket open
+    act(() => ws?.onclose?.());
+    expect(conn.result.current).toBe(false);
+    second.unmount();
+    conn.unmount();
   });
 });

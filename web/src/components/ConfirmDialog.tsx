@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { Dialog } from "./Dialog";
+import { Field } from "./Field";
 import styles from "./ConfirmDialog.module.css";
 
 export interface ConfirmDialogProps {
@@ -38,10 +39,9 @@ export function ConfirmDialog({
     }>
       {message && <p className={styles.message}>{message}</p>}
       {confirmText && (
-        <label className={styles.field}>
-          <span>{`Type "${confirmText}" to confirm`}</span>
+        <Field label={`Type "${confirmText}" to confirm`}>
           <input value={value} onChange={(e) => setValue(e.target.value)} />
-        </label>
+        </Field>
       )}
     </Dialog>
   );

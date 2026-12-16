@@ -4,6 +4,7 @@ import { ApiError, createTerminalSession, killTerminalSession, listTerminalSessi
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
 import { useT, type Key } from "../i18n";
+import { ALL_TOPICS, useEvents, useEventsConnected } from "../lib/events";
 import { RecordingsButton } from "./Recordings";
 import { TerminalView, type ConnState } from "./TerminalView";
 import styles from "./TerminalPage.module.css";
@@ -52,12 +53,14 @@ function TerminalPageInner() {
 	const qc = useQueryClient();
   const skipBlur = useRef(false);
   const sendRef = useRef<((data: string) => void) | null>(null);
+  const connected = useEventsConnected(ALL_TOPICS);
   const sessions = useQuery({
     queryKey: ["terminal-sessions"],
     queryFn: ({ signal }) => listTerminalSessions(false, signal),
-    refetchInterval: 20_000,
+    refetchInterval: connected ? false : 20_000,
     retry: false,
   });
+  useEvents(ALL_TOPICS, () => { void qc.invalidateQueries({ queryKey: ["terminal-sessions"] }); });
   const items = sessions.data?.items ?? EMPTY;
   const forbidden = sessions.error instanceof ApiError && sessions.error.status === 403;
 

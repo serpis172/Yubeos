@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getPasskey, passkeysSupported } from "./webauthn";
 import { login, setCsrfToken, verifySecondFactor, webauthnLoginBegin, webauthnLoginFinish, type Me, type SecondFactorChallenge } from "../lib/api";
 import { useT } from "../i18n";
+import { Field } from "../components";
 import { authErrorMessage } from "./messages";
 import { ME_KEY } from "./useMe";
 import styles from "./Auth.module.css";
@@ -77,16 +78,14 @@ function PasswordStep({ busy, run, onDone, onSecond, t }: StepProps & { onSecond
           <p className={styles.divider}><span>{t("auth.or")}</span></p>
         </>
       )}
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-u`}>{t("auth.username")}</label>
+      <Field className={styles.field} label={t("auth.username")} htmlFor={`${uid}-u`}>
         <input id={`${uid}-u`} name="username" autoComplete="username webauthn" autoCapitalize="none" spellCheck={false}
                required value={username} onChange={(e) => setUsername(e.target.value)} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-p`}>{t("auth.password")}</label>
+      </Field>
+      <Field className={styles.field} label={t("auth.password")} htmlFor={`${uid}-p`}>
         <input id={`${uid}-p`} name="password" type="password" autoComplete="current-password"
                required value={password} onChange={(e) => setPassword(e.target.value)} />
-      </div>
+      </Field>
       <button className={styles.button} type="submit" disabled={busy || !username || !password}>
         {busy ? t("auth.signingIn") : t("auth.signIn")}
       </button>
@@ -131,11 +130,10 @@ function SecondStep({ challenge, busy, run, onDone, onBack, t }: StepProps & { c
       <h1>{t("auth.secondTitle")}</h1>
       <p className={styles.hint}>{mode === "totp" ? t("auth.secondHintCode") : t("auth.secondHintRecovery")}</p>
       {(canCode || canRecovery) && (
-        <div className={styles.field}>
-          <label htmlFor={`${uid}-c`}>{mode === "totp" ? t("auth.code") : t("auth.recoveryCode")}</label>
+        <Field className={styles.field} label={mode === "totp" ? t("auth.code") : t("auth.recoveryCode")} htmlFor={`${uid}-c`}>
           <input id={`${uid}-c`} name="code" inputMode={mode === "totp" ? "numeric" : "text"} autoComplete="one-time-code"
                  ref={codeRef} spellCheck={false} required value={code} onChange={(e) => setCode(e.target.value)} />
-        </div>
+        </Field>
       )}
       {(canCode || canRecovery) && (
         <button className={styles.button} type="submit" disabled={busy || !code}>{busy ? t("auth.verifying") : t("auth.verify")}</button>

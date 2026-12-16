@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStepUp } from "../auth/StepUp";
 import { useT } from "../i18n";
 import { ApiError, getSmbUser, setSmbPassword } from "../lib/api";
+import { Badge, Field } from "../components";
 import styles from "../pages/Page.module.css";
 
 const MIN = 8;
@@ -49,19 +50,17 @@ export function SmbPasswordCard() {
       <p className={styles.muted}>{t("smb.intro")}</p>
       {status.data && (
         <p className={styles.muted}>
-          <span className={`${styles.pill} ${status.data.passwordSet ? styles.ok : styles.warn}`}>
+          <Badge tone={status.data.passwordSet ? "ok" : "warn"}>
             {status.data.passwordSet ? t("smb.set", { user: status.data.user }) : t("smb.notSet", { user: status.data.user })}
-          </span>
+          </Badge>
         </p>
       )}
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-p`}>{t("smb.password")}</label>
+      <Field label={t("smb.password")} htmlFor={`${uid}-p`}>
         <input id={`${uid}-p`} type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-      </div>
-      <div className={styles.field}>
-        <label htmlFor={`${uid}-a`}>{t("smb.repeat")}</label>
+      </Field>
+      <Field label={t("smb.repeat")} htmlFor={`${uid}-a`}>
         <input id={`${uid}-a`} type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
-      </div>
+      </Field>
       {error && <p className={styles.error} role="alert">{error}</p>}
       {done && <p className={styles.notice} role="status">{t("smb.done")}</p>}
       <div><button type="submit" className={styles.button} disabled={busy || !pw}>{busy ? t("smb.saving") : status.data?.passwordSet ? t("smb.change") : t("smb.save")}</button></div>
