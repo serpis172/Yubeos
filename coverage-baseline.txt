@@ -3,12 +3,14 @@
 # Each number is a floor, not a goal: `make coverage` fails when the total or a listed package drops below it.
 # Raise a floor in the same commit that raises the figure; never lower one to make a run pass.
 # Targets from docs/TESTING.md §5: total 70 %, internal/auth 80 %, internal/privd 70 %, internal/api 65 %.
-# Measured 2026-12-15 with `make coverage`: every target above is met.
+# Measured 2026-12-17 with `make coverage`: every target above is met, and the five thin packages of A-I03 are now
+# above 70 % (priv 88.9, identity 91.0, backup 78.4, shares 95.7, metrics 82.5).
 total 71.6
 internal/auth 89.7
 internal/api 66.9
 internal/privd 73.6
-internal/metrics 58.0
-internal/shares 57.0
-internal/identity 34.0
-internal/priv 22.2
+internal/metrics 82.0
+internal/shares 95.0
+internal/identity 90.0
+internal/priv 88.0
+internal/backup 78.0

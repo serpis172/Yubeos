@@ -111,6 +111,10 @@ type Options struct {
 	Events *events.Hub
 }
 
+// testContractHook is set only by contract_test.go: it wraps every handler built by New so the whole API test suite
+// validates its JSON responses against api/openapi.yaml.
+var testContractHook func(http.Handler) http.Handler
+
 // Server holds shared state for handlers.
 type Server struct {
 	opts  Options
@@ -120,6 +124,7 @@ type Server struct {
 	ld       *lockdown
 	ws       wsLimiter
 	memPrefs *prefs.Mem
+	idem     *idempotencyStore
 
 	// Serial consoles opened by POST /vms/{name}/console, waiting for their WebSocket (vm_console.go).
 	vmConsMu sync.Mutex
@@ -148,7 +153,7 @@ func New(o Options) http.Handler {
 	if o.Net == nil {
 		o.Net = &netx.Classifier{}
 	}
-	s := &Server{opts: o, start: o.Clock.Now(), cls: o.Net, ld: &lockdown{path: o.LockdownFile}, memPrefs: &prefs.Mem{}}
+	s := &Server{opts: o, start: o.Clock.Now(), cls: o.Net, ld: &lockdown{path: o.LockdownFile}, memPrefs: &prefs.Mem{}, idem: newIdempotencyStore()}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
@@ -183,7 +188,7 @@ func New(o Options) http.Handler {
 	mux.HandleFunc("/ws/", func(w http.ResponseWriter, r *http.Request) { problem.NotFound(w, r) })
 	mux.Handle("/", spa(o.UI))
 
-	return chain(mux,
+	var handler http.Handler = chain(mux,
 		requestID,
 		accessLog(o.Log),
 		recoverer(o.Log),
@@ -194,7 +199,13 @@ func New(o Options) http.Handler {
 		hostGuard(o.Config.Server.AllowedHosts),
 		limitBody,
 		gzipMW,
+		etagMiddleware,
+		s.idem.middleware,
 	)
+	if testContractHook != nil {
+		handler = testContractHook(handler)
+	}
+	return handler
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

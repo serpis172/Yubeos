@@ -33,6 +33,12 @@ jobs:
       # Race detector and coverage run separately: instrumenting both over the whole tree (incl. the huge pure-Go
       # SQLite driver) is slow and was the most fragile step. -coverpkg limits coverage to first-party code.
       - run: go test -race -count=1 ./cmd/... ./internal/... ./web
+      # A-I17: the contract hook validates every JSON 2xx response of the API suite and prints the covered/total count.
+      - name: contract coverage report
+        run: |
+          set -o pipefail
+          go test -v ./internal/api | tee /tmp/contract.log
+          grep -q "documented JSON 2xx operations validated" /tmp/contract.log
       # A-02: the coverage figure is enforced, not printed. The floor lives in coverage-baseline.txt and only goes up.
       - name: coverage gate
         run: bash scripts/check-coverage.sh
@@ -109,7 +115,7 @@ jobs:
       - name: install Chromium with its system libraries
         working-directory: web
         run: npx playwright install --with-deps chromium
-      - name: browser smoke, accessibility scan and keyboard pass
+      - name: browser smoke, accessibility scan, keyboard pass and visual baselines
         working-directory: web
         env: { YUBEOS_URL: "http://127.0.0.1:8443" }
         run: npm run test:e2e

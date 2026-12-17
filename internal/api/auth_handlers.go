@@ -174,7 +174,7 @@ func meOf(sess auth.Session, role string) meResponse {
 	if f == nil {
 		f = []string{}
 	}
-	return meResponse{Username: sess.Username, Role: role, CSRF: sess.CSRF, Factors: f,
+	return meResponse{Username: sess.Username, Role: role, CSRF: sess.CSRF, Factors: f, Modules: []string{},
 		RemoteSession: sess.Origin == netx.Remote, EnrollmentRequired: sess.EnrollmentRequired}
 }
 
@@ -187,6 +187,9 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		resp = meOf(*p.Session, string(p.Role))
 	}
 	resp.Modules = s.modulesOf(r.Context(), p).Allowed
+	if resp.Modules == nil {
+		resp.Modules = []string{}
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

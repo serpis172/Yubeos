@@ -35,7 +35,9 @@ export function DataTable<T>({ columns, rows, rowKey, caption, empty, className,
   }
   const cell = (c: Column<T>) => [c.align ? styles[c.align] : "", c.className ?? ""].filter(Boolean).join(" ") || undefined;
   return (
-    <div className={wrap}>
+    // The wrapper scrolls horizontally on narrow screens; axe requires a scrollable region to be keyboard reachable.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className={wrap} role="region" aria-label={typeof caption === "string" ? caption : undefined} tabIndex={0}>
       <table className={styles.table} style={minWidth ? { minWidth } : undefined}>
         {caption && <caption className={styles.caption}>{caption}</caption>}
         <thead>

@@ -2,6 +2,8 @@
   background: var(--y-surface-1); border: 1px solid var(--y-border); border-radius: var(--y-radius);
   padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0;
 }
+.plain { background: none; border: none; border-radius: 0; padding: 0; }
+.plain .value { font-size: 15px; font-weight: 700; }
 .label { font-size: 12px; color: var(--y-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .value { font-size: 22px; font-weight: 600; color: var(--y-text); }
 .foot { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--y-text-muted); }

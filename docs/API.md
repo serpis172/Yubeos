@@ -14,13 +14,13 @@ Machine-readable contract: [`api/openapi.yaml`](../api/openapi.yaml) (OpenAPI 3.
 | IDs | Opaque strings; disks use the stable device ID from `/dev/disk/by-id`; pools use their ZFS name (`{name}` path segment) | ✅ |
 | Pagination | Only `GET /files/list` pages (`?limit=&after=`, response `{entries, next}`); every other list returns all items | ✅ files only |
 | Sorting/filtering | Per endpoint, not generic: `/files/list?sort=`, `/repopapers/repos|papers?window=&topic=&sort=` | ✅ per endpoint |
-| Idempotency | `Idempotency-Key` dedupe | ❌ not implemented |
+| Idempotency | `Idempotency-Key` on POST `/api/v1/*` except `/auth/*`: the first response is kept in memory for 24 h and replayed with `Idempotency-Replayed: true`; the same key with a different body answers `409 idempotency-conflict`; a key shorter than 8 or longer than 128 characters answers `422 validation`; 5xx responses are not cached | ✅ in-memory, single process |
 | Async | `GET /jobs*`, `POST /jobs/{id}/cancel`, snapshot-policy apply (`202 {jobId, kind}`) and backups (`202` with a job) use the job registry; the other operations that answer `202` (pool scrub, VM action, add-on action, Repo-Papers refresh, restore) run synchronously inside the request without a `jobId` | ✅ partial |
-| Concurrency | `ETag`/`If-Match` on mutable resources | ❌ not implemented |
+| Concurrency | Strong `ETag` on GET and `If-Match` on PUT/PATCH/DELETE for `/me/preferences`, `/settings/notifications` and `/settings/smtp`; a stale `If-Match` answers `412 precondition-failed`; the file save path keeps its own ETag | ✅ partial (three JSON resources) |
 | Rate limits | Login lockout, per-IP bans and the global cool-down; WebSocket connections (`/ws/metrics`, `/ws/events`) share a cap of 8 per user and 64 total; no generic per-endpoint limiter | ✅ partial |
 | Compression | gzip for JSON and the SPA when the client accepts it | ✅ (no brotli) |
 
-Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(403), `csrf`(403), `step-up-required`(403), `local-origin-required`(403), `enrollment-required`(403), `enrollment-required-local`(403), `ip-banned`(403), `host-not-allowed`(403), `not-found`(404), `conflict`(409), `plan-expired`(409), `validation`(422), `payload-too-large`(413), `invalid-json`(400), `locked-out`(429), `not-supported`(501), `priv-unavailable`(503), `source-failed`/`addon-failed`/`apply-failed`(502).
+Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(403), `csrf`(403), `step-up-required`(403), `local-origin-required`(403), `enrollment-required`(403), `enrollment-required-local`(403), `ip-banned`(403), `host-not-allowed`(403), `not-found`(404), `conflict`(409), `plan-expired`(409), `validation`(422), `payload-too-large`(413), `invalid-json`(400), `locked-out`(429), `not-supported`(501), `priv-unavailable`(503), `precondition-failed`(412), `source-failed`/`addon-failed`/`apply-failed`(502).
 
 ## 2. Endpoint overview (served today)
 

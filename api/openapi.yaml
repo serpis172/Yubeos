@@ -4884,6 +4884,7 @@ components:
           - stopped
           - starting
           - unhealthy
+          - failed
           - unknown
         embed:
           type: string

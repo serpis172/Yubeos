@@ -5,6 +5,6 @@
   min-height: 24px;
 }
 .cool { background: var(--y-surface-2); color: var(--y-text); }
-.mid { background: color-mix(in srgb, var(--y-accent) 35%, var(--y-surface-2)); }
-.warm { background: color-mix(in srgb, var(--y-warning) 50%, var(--y-surface-2)); }
+.mid { background: color-mix(in srgb, var(--y-accent) 35%, var(--y-surface-2)); color: var(--y-text); }
+.warm { background: color-mix(in srgb, var(--y-warning) 50%, var(--y-surface-2)); color: var(--y-text); }
 .hot { background: var(--y-danger); }

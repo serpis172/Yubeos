@@ -193,6 +193,16 @@ var ErrInvalid = errors.New("repopapers: invalid")
 
 var topicIDRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
 
+// normalizeTopic gives the matcher lists their JSON array shape (never null).
+func normalizeTopic(t Topic) Topic {
+	for _, list := range []*[]string{&t.GitHubTopics, &t.Keywords, &t.Languages, &t.ArxivCategories} {
+		if *list == nil {
+			*list = []string{}
+		}
+	}
+	return t
+}
+
 // Topics returns the stored topics, seeding the built-ins on first use.
 func (s *Service) Topics(ctx context.Context) ([]Topic, error) {
 	list, err := s.Store.Topics(ctx)
@@ -201,11 +211,15 @@ func (s *Service) Topics(ctx context.Context) ([]Topic, error) {
 	}
 	if len(list) == 0 {
 		for _, t := range BuiltinTopics() {
+			t = normalizeTopic(t)
 			if _, err := s.Store.PutTopic(ctx, t); err != nil {
 				return nil, err
 			}
 			list = append(list, t)
 		}
+	}
+	for i := range list {
+		list[i] = normalizeTopic(list[i])
 	}
 	return list, nil
 }
@@ -244,7 +258,7 @@ func (s *Service) PutTopic(ctx context.Context, t Topic) (Topic, error) {
 			return Topic{}, fmt.Errorf("%w: matcher %q is too long", ErrInvalid, v)
 		}
 	}
-	return s.Store.PutTopic(ctx, t)
+	return s.Store.PutTopic(ctx, normalizeTopic(t))
 }
 
 // DeleteTopic removes a topic.

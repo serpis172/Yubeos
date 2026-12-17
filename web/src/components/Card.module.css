@@ -6,7 +6,7 @@
   min-width: 0;
 }
 .compact { padding: 10px 12px; }
-.head { margin-bottom: 10px; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
 .title { margin: 0; font-size: 15px; font-weight: 600; color: var(--y-text); }
 .subtitle { margin: 2px 0 0; font-size: 12.5px; color: var(--y-text-muted); }
 .body { min-width: 0; }

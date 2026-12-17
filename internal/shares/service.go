@@ -37,16 +37,32 @@ func (s *Service) HasSMBPassword(ctx context.Context, user string) (bool, error)
 	return s.Accounts.HasPassword(ctx, user)
 }
 
+// normalize gives the list fields their JSON array shape (never null), so API clients can iterate them blindly.
+func normalize(s Share) Share {
+	s.ValidUsers = orEmpty(s.ValidUsers)
+	s.ValidGroups = orEmpty(s.ValidGroups)
+	s.HostsAllow = orEmpty(s.HostsAllow)
+	return s
+}
+
 // List returns the stored shares.
 func (s *Service) List(ctx context.Context) ([]Share, error) {
 	if s.Store == nil {
 		return []Share{}, nil
 	}
-	return s.Store.List(ctx)
+	list, err := s.Store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		list[i] = normalize(list[i])
+	}
+	return list, nil
 }
 
 // Save validates and stores a share. An empty ID creates a new one.
 func (s *Service) Save(ctx context.Context, in Share) (Share, error) {
+	in = normalize(in)
 	if err := Validate(&in, s.Roots); err != nil {
 		return Share{}, err
 	}

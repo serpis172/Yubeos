@@ -9,6 +9,9 @@ import { defineConfig } from "@playwright/test";
  * The demo has no authentication and mock hardware, which is why this suite can drive every screen without a lab.
  * It is a smoke test: each case proves a screen opens and its main action reaches the API, not the depth a unit test
  * covers.
+ *
+ * Two viewports (A-M17): `desktop` is 1280x720 and runs every spec; `mobile` is 390x844 and runs the accessibility
+ * scan, the keyboard walk and the visual baselines, so the layout is checked at phone width on every run.
  */
 export default defineConfig({
   testDir: "./e2e",
@@ -24,4 +27,12 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
+  projects: [
+    { name: "desktop", use: { viewport: { width: 1280, height: 720 } } },
+    {
+      name: "mobile",
+      testMatch: /(a11y|keyboard|visual)\.spec\.ts/,
+      use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    },
+  ],
 });

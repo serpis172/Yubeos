@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -146,4 +148,102 @@ func TestInTxRollsBackOnErrorAndCommitsOnSuccess(t *testing.T) {
 	if n != 1 {
 		t.Fatal("successful transaction must commit")
 	}
+}
+
+// TestUpgradeFromEverySchemaVersion builds a database at every migration version with real rows, upgrades it to the
+// current schema and checks that the data and the constraints survive and that the pre-migration backup exists
+// (docs/TESTING.md §2, docs/ROADMAP.md A-I18).
+func TestUpgradeFromEverySchemaVersion(t *testing.T) {
+	all, err := loadMigrations(Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) < 16 {
+		t.Fatalf("expected at least 16 migrations, found %d", len(all))
+	}
+	subset := func(n int) fstest.MapFS {
+		m := fstest.MapFS{}
+		for _, mig := range all[:n] {
+			data, err := fs.ReadFile(Migrations(), mig.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m[mig.name] = &fstest.MapFile{Data: data}
+		}
+		return m
+	}
+	for cutoff := 1; cutoff <= len(all); cutoff++ {
+		t.Run(fmt.Sprintf("from-%04d", all[cutoff-1].version), func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "y.db")
+			d, err := Open(context.Background(), p, subset(cutoff), quiet)
+			if err != nil {
+				t.Fatalf("open at version %d: %v", all[cutoff-1].version, err)
+			}
+			if _, err := d.Exec(`INSERT INTO settings(key,value,updated_at) VALUES('upgrade','{"ok":true}',1)`); err != nil {
+				t.Fatalf("seed settings: %v", err)
+			}
+			if _, err := d.Exec(`INSERT INTO users_meta(username,uid,role,enabled,created_at) VALUES('upgrade',1000,'admin',1,1)`); err != nil {
+				t.Fatalf("seed users_meta: %v", err)
+			}
+			d.Close()
+
+			up, err := Open(context.Background(), p, Migrations(), quiet)
+			if err != nil {
+				t.Fatalf("upgrade to current: %v", err)
+			}
+			defer up.Close()
+			if cutoff < len(all) {
+				bak := fmt.Sprintf("%s.pre-migrate-%04d.bak", p, all[cutoff].version)
+				st, err := os.Stat(bak)
+				if err != nil {
+					t.Fatalf("pre-migration backup missing: %v", err)
+				}
+				if st.Mode().Perm() != 0o600 {
+					t.Fatalf("backup mode %o, want 600", st.Mode().Perm())
+				}
+			}
+			var value, role string
+			if err := up.QueryRow(`SELECT value FROM settings WHERE key='upgrade'`).Scan(&value); err != nil || value != `{"ok":true}` {
+				t.Fatalf("settings row lost: %v %q", err, value)
+			}
+			if err := up.QueryRow(`SELECT role FROM users_meta WHERE username='upgrade'`).Scan(&role); err != nil || role != "admin" {
+				t.Fatalf("users_meta row lost: %v %q", err, role)
+			}
+			// Constraints stay enforced after the upgrade.
+			if _, err := up.Exec(`INSERT INTO users_meta(username,uid,role,enabled,created_at) VALUES('bad',1001,'root',1,1)`); err == nil {
+				t.Fatal("role CHECK constraint lost after upgrade")
+			}
+			var applied int
+			if err := up.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&applied); err != nil || applied != len(all) {
+				t.Fatalf("schema_migrations = %d, want %d (%v)", applied, len(all), err)
+			}
+		})
+	}
+	// A broken pending migration must fail the upgrade and leave the previous database readable.
+	t.Run("broken-next-migration", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "y.db")
+		base := subset(len(all) - 1)
+		d, err := Open(context.Background(), p, base, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec(`INSERT INTO settings(key,value,updated_at) VALUES('upgrade','{"ok":true}',1)`); err != nil {
+			t.Fatal(err)
+		}
+		d.Close()
+		bad := subset(len(all) - 1)
+		bad["9999_broken.sql"] = &fstest.MapFile{Data: []byte(`CREATE TABLE half(x); INSERT INTO nope VALUES(1);`)}
+		if _, err := Open(context.Background(), p, bad, quiet); err == nil {
+			t.Fatal("a broken migration must fail the upgrade")
+		}
+		back, err := Open(context.Background(), p, base, quiet)
+		if err != nil {
+			t.Fatalf("database unreadable after a failed upgrade: %v", err)
+		}
+		defer back.Close()
+		var value string
+		if err := back.QueryRow(`SELECT value FROM settings WHERE key='upgrade'`).Scan(&value); err != nil || value != `{"ok":true}` {
+			t.Fatalf("data damaged by a failed migration: %v %q", err, value)
+		}
+	})
 }

@@ -7,9 +7,11 @@ import {
 } from "./index";
 
 describe("shared components", () => {
-  it("renders Card with title", () => {
-    render(<Card title="T">body</Card>);
+  it("renders Card with title and right slot", () => {
+    render(<Card title="T" subtitle="sub" right={<button>act</button>}>body</Card>);
     expect(screen.getByText("T")).toBeInTheDocument();
+    expect(screen.getByText("sub")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "act" })).toBeInTheDocument();
     expect(screen.getByText("body")).toBeInTheDocument();
   });
   it("renders Badge", () => {
@@ -76,9 +78,17 @@ describe("shared components", () => {
     render(<StatTile label="L" value="42" />);
     expect(screen.getByText("42")).toBeInTheDocument();
   });
-  it("Gauge renders percent", () => {
-    render(<Gauge value={50} />);
-    expect(screen.getByRole("img")).toBeInTheDocument();
+  it("StatTile renders a plain variant", () => {
+    const { container } = render(<StatTile label="L" value="42" plain />);
+    expect(screen.getByText("L")).toBeInTheDocument();
+    expect(container.firstElementChild?.className).toMatch(/plain/);
+  });
+  it("Gauge renders a meter with value and label", () => {
+    render(<Gauge value={50} max={200} label="Load" />);
+    const meter = screen.getByRole("meter", { name: "Load" });
+    expect(meter).toHaveAttribute("aria-valuenow", "50");
+    expect(meter).toHaveAttribute("aria-valuemax", "200");
+    expect(screen.getByText("50%")).toBeInTheDocument();
   });
   it("Sparkline renders svg", () => {
     const { container } = render(<Sparkline values={[1, 2, 3]} />);
@@ -92,9 +102,11 @@ describe("shared components", () => {
     render(<TreeRow>child</TreeRow>);
     expect(screen.getByText("child")).toBeInTheDocument();
   });
-  it("CoreHeatGrid renders cells", () => {
-    const { container } = render(<CoreHeatGrid values={[10, 90]} />);
+  it("CoreHeatGrid renders cells with label and titles", () => {
+    const { container } = render(<CoreHeatGrid values={[10, 90]} label="Per thread" titles={["CPU 0: 10 %", "CPU 1: 90 %"]} />);
     expect(container.querySelectorAll("div > div").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole("img", { name: "Per thread" })).toBeInTheDocument();
+    expect(screen.getByTitle("CPU 1: 90 %")).toBeInTheDocument();
   });
   it("JobProgress renders", () => {
     render(<JobProgress value={40} label="j" />);

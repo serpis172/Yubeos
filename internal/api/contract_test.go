@@ -2,18 +2,28 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/serpis172/Yubeos/internal/audit"
+	"github.com/serpis172/Yubeos/internal/clock"
+	"github.com/serpis172/Yubeos/internal/db"
+	"github.com/serpis172/Yubeos/internal/health"
+	"github.com/serpis172/Yubeos/internal/jobs"
+	"github.com/serpis172/Yubeos/internal/journal"
 )
 
 // Contract tests (docs/ROADMAP.md A-21, A-M10). The OpenAPI document in api/openapi.yaml is the contract the web client
@@ -347,7 +357,9 @@ func (c *contractCheck) middleware(next http.Handler) http.Handler {
 		rec := &contractWriter{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
 		tmpl, op := c.spec.operation(r.Method, r.URL.Path)
-		if op == nil || !strings.Contains(rec.Header().Get("Content-Type"), "json") {
+		media, _, _ := strings.Cut(rec.Header().Get("Content-Type"), ";")
+		media = strings.TrimSpace(media)
+		if op == nil || (media != "application/json" && media != "application/problem+json") {
 			return
 		}
 		schema, code := c.spec.responseSchema(op, rec.status)
@@ -373,11 +385,40 @@ func (c *contractCheck) middleware(next http.Handler) http.Handler {
 }
 
 // TestResponsesMatchOpenAPIContracts drives the real router with a signed-in session and validates every JSON body
-// against api/openapi.yaml. It is the enforcement of A-M10: the document is no longer descriptive only.
+// against api/openapi.yaml. It is the enforcement of A-M10/A-I17: the document is no longer descriptive only. The
+// full-suite hook in TestMain validates the responses of every handler fixture too, so this case focuses on the
+// routes that need the richer fixture (alerts, audit, SMTP settings, jobs).
 func TestResponsesMatchOpenAPIContracts(t *testing.T) {
-	f := newFlow(t, "none", nil)
+	qlog := quietLogger()
+	ctx := context.Background()
+	cdb, err := db.Open(ctx, filepath.Join(t.TempDir(), "contract.db"), db.Migrations(), qlog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cdb.Close() })
+	clk := clock.NewFake(time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC))
+	al := audit.New(cdb, clk, qlog)
+	if err := al.Append(ctx, audit.Entry{Actor: "contract", Role: "admin", Action: "contract.seed", Result: audit.OK}); err != nil {
+		t.Fatal(err)
+	}
+	jobSvc := &jobs.Service{DB: cdb.DB, Log: qlog}
+	if _, err := cdb.Exec(`INSERT INTO jobs(id,kind,actor,state,progress,created_at,finished_at) VALUES('job_contract','contract.seed','alice','succeeded',1,1,2)`); err != nil {
+		t.Fatal(err)
+	}
+	alerts := &health.Service{Store: &health.SQLStore{SQL: cdb.DB}, Settings: health.SQLSettings{SQL: cdb.DB},
+		SMTP: health.SQLSMTP{SQL: cdb.DB}, Log: qlog}
+	collect := func(context.Context) ([]health.Observation, error) {
+		return []health.Observation{{Kind: "pool", Subject: "tank", Health: "DEGRADED", CapacityPct: 97}}, nil
+	}
+	f := newFlow(t, "none", nil, func(o *Options) {
+		o.Audit = al
+		o.Jobs = jobSvc
+		o.Alerts = alerts
+		o.AlertsCollect = collect
+		o.Logs = journal.Demo{}
+	})
 	f.enrol("alice", flowPW)
-	w, _ := f.login("alice", flowPW)
+	w, m := f.login("alice", flowPW)
 	if w.Code != http.StatusOK {
 		t.Fatalf("login: %d %s", w.Code, w.Body)
 	}
@@ -386,41 +427,47 @@ func TestResponsesMatchOpenAPIContracts(t *testing.T) {
 	check := &contractCheck{spec: loadOpenAPI(t)}
 	f.h = check.middleware(f.h)
 
-	requests := []string{
-		"/healthz",
-		"/api/v1/system/info",
-		"/api/v1/auth/me",
-		"/api/v1/auth/factors",
-		"/api/v1/auth/devices",
-		"/api/v1/security/remote-status",
-		"/api/v1/me/preferences",
-		"/api/v1/metrics/catalog",
-		"/api/v1/metrics/snapshot",
-		"/api/v1/metrics/history?series=cpu.*&range=5m",
-		"/api/v1/alerts",
-		"/api/v1/audit?limit=5",
-		"/api/v1/settings/notifications",
-		"/api/v1/settings/smtp",
-		"/api/v1/addons",
-		"/api/v1/jobs",
-		"/api/v1/jobs/missing",
-		"/api/v1/nope",
+	requests := []struct {
+		method, target string
+		opts           []reqOpt
+	}{
+		{"GET", "/healthz", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/system/info", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/auth/me", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/auth/factors", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/auth/devices", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/security/remote-status", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/me/preferences", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/metrics/catalog", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/metrics/snapshot", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/metrics/history?series=cpu.*&range=5m", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/alerts", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/audit?limit=5", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/settings/notifications", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/settings/smtp", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/addons", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/jobs", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/jobs/job_contract", []reqOpt{withCookie(ck)}},
+		{"GET", "/api/v1/jobs/missing", []reqOpt{withCookie(ck)}},
+		{"POST", "/api/v1/alerts/check", []reqOpt{withCookie(ck), withCSRF(m.CSRF)}},
+		{"GET", "/api/v1/nope", []reqOpt{withCookie(ck)}},
 	}
-	for _, target := range requests {
-		f.do(http.MethodGet, target, nil, withCookie(ck))
+	for _, q := range requests {
+		f.do(q.method, q.target, nil, q.opts...)
 	}
 
 	if len(check.problems) > 0 {
 		sort.Strings(check.problems)
 		t.Fatalf("responses do not match api/openapi.yaml:\n%s", strings.Join(check.problems, "\n"))
 	}
-	// A silent pass is worse than a failure: the document must have covered what we called. 11 of the 18 targets are
-	// checked in this fixture; alerts, audit, the SMTP settings and the job routes need services this fixture does not
-	// build, and they answer a status the document does not describe, so there is no schema to check them against.
-	if len(check.checked) < 11 {
-		t.Fatalf("only %d responses were validated against the contract (want >= 11): %v", len(check.checked), check.checked)
+	// A silent pass is worse than a failure: the document must have covered what we called. Every 2xx JSON answer of
+	// this fixture must be validated (18 of the 20 targets; the two 404 problems are checked by their handler tests).
+	if len(check.checked) < 18 {
+		t.Fatalf("only %d responses were validated against the contract (want >= 18): %v", len(check.checked), check.checked)
 	}
-	for _, want := range []string{"GET /system/info 200", "GET /auth/me 200", "GET /metrics/snapshot 200"} {
+	for _, want := range []string{"GET /system/info 200", "GET /auth/me 200", "GET /metrics/snapshot 200", "GET /alerts 200",
+		"GET /audit 200", "GET /settings/notifications 200", "GET /settings/smtp 200", "GET /jobs 200", "GET /jobs/{id} 200",
+		"POST /alerts/check 200"} {
 		if check.checked[want] == 0 {
 			t.Errorf("%s was never validated: %v", want, check.checked)
 		}

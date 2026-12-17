@@ -6,12 +6,14 @@ export interface StatTileProps {
   value: ReactNode;
   hint?: ReactNode;
   trend?: "up" | "down" | "flat";
+  /** Inline label/value pair without the tile surface (inside cards that already have a panel). */
+  plain?: boolean;
   className?: string;
 }
 
-export function StatTile({ label, value, hint, trend, className }: StatTileProps) {
+export function StatTile({ label, value, hint, trend, plain, className }: StatTileProps) {
   return (
-    <div className={[styles.tile, className ?? ""].filter(Boolean).join(" ")}>
+    <div className={[styles.tile, plain ? styles.plain : "", className ?? ""].filter(Boolean).join(" ")}>
       <span className={styles.label}>{label}</span>
       <span className={styles.value}>{value}</span>
       {(hint || trend) && (

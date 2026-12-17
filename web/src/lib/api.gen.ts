@@ -4012,7 +4012,7 @@ export interface components {
             icon?: string;
             categories?: string[];
             /** @enum {string} */
-            state: "running" | "stopped" | "starting" | "unhealthy" | "unknown";
+            state: "running" | "stopped" | "starting" | "unhealthy" | "failed" | "unknown";
             /** @enum {string} */
             embed: "iframe" | "link" | "none";
             sidebar: boolean;

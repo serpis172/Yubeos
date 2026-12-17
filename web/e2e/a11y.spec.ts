@@ -56,8 +56,9 @@ async function scan(page: Page): Promise<Violation[]> {
 
 /** The palette writes the theme choice through the shell, which also saves it for the next page load. */
 async function useTheme(page: Page, id: string) {
-  await page.goto("/");
-  await page.getByLabel("Theme").first().selectOption(id);
+  // The shell hides its theme select below 1180 px; the Appearance page select works at every width.
+  await page.goto("/settings/appearance");
+  await page.locator("#theme-select").selectOption(id);
   await expect(page.locator("html")).toHaveAttribute("data-theme", id);
 }
 
