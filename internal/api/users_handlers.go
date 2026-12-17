@@ -65,6 +65,9 @@ func (s *Server) writeAccountError(w http.ResponseWriter, r *http.Request, err e
 	case errors.Is(err, auth.ErrWeakPassword):
 		problem.Write(w, r, http.StatusUnprocessableEntity, "weak-password", "The password does not meet the policy",
 			"at least 12 characters, at most 256")
+	case errors.Is(err, auth.ErrBreachedPassword):
+		problem.Write(w, r, http.StatusUnprocessableEntity, "breached-password", "This password appears in a data breach",
+			"choose a password that is not in a public breach corpus")
 	default:
 		s.opts.Log.Error("account operation failed", "reqId", RequestID(r.Context()), "err", err)
 		problem.Internal(w, r)
@@ -183,6 +186,10 @@ func (s *Server) usersCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Hashing first keeps the window between creating the Linux account and storing the row as small as it can be.
+	if err := s.opts.Auth.CheckNewPassword(r.Context(), req.Password); err != nil {
+		s.writeAccountError(w, r, err)
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		s.writeAccountError(w, r, err)
@@ -352,6 +359,10 @@ func (s *Server) usersPassword(w http.ResponseWriter, r *http.Request) {
 	if acct.Source != identity.SourceYubeos {
 		problem.Write(w, r, http.StatusConflict, "os-managed-account", "This password lives in the operating system",
 			"change it with `sudo passwd "+target+"`, or create a Yubeos account")
+		return
+	}
+	if err := s.opts.Auth.CheckNewPassword(r.Context(), req.Password); err != nil {
+		s.writeAccountError(w, r, err)
 		return
 	}
 	hash, err := auth.HashPassword(req.Password)

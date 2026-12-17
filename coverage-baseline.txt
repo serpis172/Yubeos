@@ -6,9 +6,9 @@
 # Measured 2026-12-17 with `make coverage`: every target above is met, and the five thin packages of A-I03 are now
 # above 70 % (priv 88.9, identity 91.0, backup 78.4, shares 95.7, metrics 82.5).
 total 71.6
-internal/auth 89.7
+internal/auth 89.8
 internal/api 66.9
-internal/privd 73.6
+internal/privd 74.2
 internal/metrics 82.0
 internal/shares 95.0
 internal/identity 90.0

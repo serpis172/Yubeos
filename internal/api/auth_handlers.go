@@ -103,6 +103,9 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err erro
 		we *auth.WeakPasswordError
 	)
 	switch {
+	case errors.Is(err, auth.ErrBreachedPassword):
+		problem.Write(w, r, http.StatusUnprocessableEntity, "breached-password", "This password appears in a data breach",
+			"choose a password that is not in a public breach corpus")
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		problem.Write(w, r, http.StatusUnauthorized, "invalid-credentials", "Invalid credentials", "check the username and password")
 	case errors.As(err, &le):

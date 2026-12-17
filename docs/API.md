@@ -48,6 +48,8 @@ Common problem codes: `unauthenticated`(401), `invalid-token`(401), `forbidden`(
 | PUT | `/settings/notifications` | admin + step-up; `{webhookUrl?, minSeverity?}`, `""` disables delivery |
 | GET | `/settings/smtp` | admin; `{configured, host, port, from, to, security, minSeverity}` — the password is never returned |
 | PUT | `/settings/smtp` | admin + step-up; full channel as above plus optional `{username, password}`; an empty `host` disables mail, an empty `password` keeps the stored one |
+| GET | `/settings/alerts/rules` | admin; every alert rule with `enabled`, effective thresholds and defaults, `silencedUntil` (Unix ms, `0` = not silenced) |
+| PUT | `/settings/alerts/rules/{rule}` | admin + step-up; `{enabled, warnThreshold, critThreshold, silencedUntil}`; threshold `0` uses the default, silencing stops delivery while the alert stays in the inbox; audited as `alerts.rule` |
 
 Long-running work is registered in `internal/jobs` and visible through `GET /jobs` (§2, System): the registry writes the existing `jobs` table, so a reloaded page follows the same run.
 
@@ -66,7 +68,7 @@ Long-running work is registered in `internal/jobs` and visible through `GET /job
 | POST | `/auth/webauthn/register/begin` · `/finish` · DELETE `/auth/webauthn/{id}` | passkeys; removal needs step-up |
 | POST | `/auth/recovery-codes:regenerate` | step-up |
 | GET | `/auth/devices` · DELETE `/auth/devices/{id}` · POST `/auth/devices:revokeAll` | sessions and trusted devices of the caller |
-| POST | `/auth/setup` | consume a one-time setup link (local origin only) |
+| POST | `/auth/setup` | consume a one-time setup link (local origin only); `422 breached-password` when `auth.breachCheck` is on and the HIBP lookup finds the password |
 | GET/POST | `/auth/tokens` · DELETE `/auth/tokens/{id}` | API tokens; step-up to create, not to revoke; scopes `read|files|admin` are stored but only `admin` changes the effective role |
 | GET | `/security/remote-status` | admin: readiness checklist ([REMOTE-ACCESS §7](REMOTE-ACCESS.md#7-remote-access-readiness-check)) |
 | POST | `/security/lockdown` | admin, step-up: `{enabled}` deny all remote-origin requests |

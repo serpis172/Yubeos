@@ -100,6 +100,9 @@ export type SnapshotPolicy = Schema<"SnapshotPolicy">;
 export type SnapshotChange = Schema<"SnapshotChange">;
 export type SnapshotFileRestore = Schema<"SnapshotFileRestore">;
 export type RepoPaperSource = Schema<"RepoPaperSource">;
+export type AlertRule = Schema<"AlertRule">;
+export type AlertRuleInput = Schema<"AlertRuleInput">;
+export type AlertRuleList = Schema<"AlertRuleList">;
 
 // ---- inline response shapes, derived from the operation itself ------------------------------------------------
 type AuditQuery = NonNullable<paths["/audit"]["get"]["parameters"]["query"]>;
@@ -173,6 +176,10 @@ export const getNotificationSettings = (signal?: AbortSignal) =>
 /** An omitted `webhookUrl` keeps the current one; "" disables delivery. */
 export const setNotificationSettings = (input: ApiInput<"/settings/notifications", "put">) =>
   api<NotificationSettings>("/settings/notifications", { ...json(input), method: "PUT" });
+export const getAlertRules = (signal?: AbortSignal) => api<AlertRuleList>("/settings/alerts/rules", { signal });
+/** Replaces one rule's setting: enabled flag, thresholds (0 = defaults) and the silence deadline in Unix ms. */
+export const setAlertRule = (rule: string, input: AlertRuleInput) =>
+  api<AlertRule>(`/settings/alerts/rules/${encodeURIComponent(rule)}`, { ...json(input), method: "PUT" });
 export const getSMTPSettings = (signal?: AbortSignal) => api<SMTPSettings>("/settings/smtp", { signal });
 /** An empty `host` disables mail; an empty `password` keeps the stored one. */
 export const setSMTPSettings = (input: SMTPSettingsInput) =>

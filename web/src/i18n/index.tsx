@@ -27,7 +27,16 @@ let current: Lang = detect();
 let dict: Dict | null = null;
 let dictLang: Lang | null = null;
 let switchId = 0;
+// The language request that could not be downloaded (A-I21): kept so the app can show a message with Retry and keep
+// the stored preference untouched.
+let failed: Lang | null = null;
 const listeners = new Set<() => void>();
+
+function setFailed(l: Lang | null): void {
+  if (failed === l) return;
+  failed = l;
+  listeners.forEach((fn) => fn());
+}
 
 function apply(l: Lang, d: Dict): void {
   current = l;
@@ -35,18 +44,33 @@ function apply(l: Lang, d: Dict): void {
   dictLang = l;
   try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
   if (typeof document !== "undefined") document.documentElement.lang = l;
+  setFailed(null);
   listeners.forEach((fn) => fn());
 }
 
-/** Loads the active language before the first render (`main.tsx`); no other dictionary is fetched. */
+/**
+ * Loads the active language before the first render (`main.tsx`); no other dictionary is fetched. When the active
+ * chunk fails and the language is not English, the English dictionary is used as a safe fallback so the interface
+ * stays usable, the failure is kept for the banner with Retry and the stored preference is not overwritten.
+ */
 export async function initI18n(): Promise<void> {
   if (dict && dictLang === current) return;
   const l = current;
-  const mod = await loaders[l]();
-  if (current !== l) return; // a language switch won while this chunk was loading
-  dict = mod.default;
-  dictLang = l;
-  if (typeof document !== "undefined") document.documentElement.lang = l;
+  try {
+    const mod = await loaders[l]();
+    if (current !== l) return; // a language switch won while this chunk was loading
+    dict = mod.default;
+    dictLang = l;
+    if (typeof document !== "undefined") document.documentElement.lang = l;
+  } catch (err) {
+    if (l === "en") throw err;
+    const fallback = await loaders.en();
+    current = "en";
+    dict = fallback.default;
+    dictLang = "en";
+    if (typeof document !== "undefined") document.documentElement.lang = "en";
+    setFailed(l);
+  }
 }
 
 export function getLang(): Lang { return current; }
@@ -63,17 +87,29 @@ export async function setLang(l: Lang): Promise<boolean> {
   const id = ++switchId;
   if (l === current && dict) {
     try { localStorage.setItem(KEY, l); } catch { /* ignore */ }
+    setFailed(null);
     return true;
   }
   let mod: { default: Dict };
   try {
     mod = await loaders[l]();
   } catch {
+    setFailed(l);
     return false;
   }
   if (id !== switchId) return false; // a newer request superseded this one
   apply(l, mod.default);
   return true;
+}
+
+/** The language whose chunk failed to load, or null (A-I21). */
+export function useI18nFailure(): Lang | null {
+  return useSyncExternalStore((cb) => { listeners.add(cb); return () => listeners.delete(cb); }, () => failed);
+}
+
+/** Retries the download of the language that failed, then switches to it. */
+export async function retryFailedLang(): Promise<boolean> {
+  return failed ? setLang(failed) : true;
 }
 
 /**

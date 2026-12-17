@@ -56,9 +56,13 @@ export function formatIops(v: number, lang?: string): string {
   return Number.isFinite(v) ? `${num(v, v >= 100 ? 0 : 1, lang)} IOPS` : "–";
 }
 
-export function formatUptime(seconds: number, lang?: string): string {
-  if (!Number.isFinite(seconds)) return "–";
+/** Locale-aware duration (A-E16): two largest units, plural handled by `Intl.NumberFormat` unit formatting. */
+export function formatUptime(seconds: number, lang = "en"): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "–";
+  const part = (value: number, unit: "day" | "hour" | "minute") =>
+    new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "narrow", maximumFractionDigits: 0 }).format(value);
   const d = Math.floor(seconds / 86400), h = Math.floor((seconds % 86400) / 3600), m = Math.floor((seconds % 3600) / 60);
-  const unit = lang === "it" ? ["g", "h", "m"] : ["d", "h", "m"];
-  return d > 0 ? `${d}${unit[0]} ${h}${unit[1]}` : h > 0 ? `${h}${unit[1]} ${m}${unit[2]}` : `${m}${unit[2]}`;
+  if (d > 0) return `${part(d, "day")} ${part(h, "hour")}`;
+  if (h > 0) return `${part(h, "hour")} ${part(m, "minute")}`;
+  return part(m, "minute");
 }

@@ -46,15 +46,16 @@ type Server struct {
 }
 
 type TLS struct {
-	Mode        string   `json:"mode"` // selfsigned | files | acme
-	CertFile    string   `json:"certFile"`
-	KeyFile     string   `json:"keyFile"`
-	ACMEDomains []string `json:"acmeDomains"`
-	ACMEEmail   string   `json:"acmeEmail"`
+	Mode          string   `json:"mode"` // selfsigned | files | acme
+	CertFile      string   `json:"certFile"`
+	KeyFile       string   `json:"keyFile"`
+	ACMEDomains   []string `json:"acmeDomains"`
+	ACMEEmail     string   `json:"acmeEmail"`
+	ACMEDirectory string   `json:"acmeDirectory"` // optional ACME directory URL (staging or Pebble; empty = Let's Encrypt production)
 }
 
 type Auth struct {
-	Mode                         string `json:"mode"` // native (Yubeos credentials) | pam (LAN only)
+	Mode                         string `json:"mode"` // native only; pam is rejected by validation
 	AdminGroup                   string `json:"adminGroup"`
 	UserGroup                    string `json:"userGroup"`
 	AllowRoot                    bool   `json:"allowRoot"`
@@ -352,6 +353,9 @@ func (c Config) Validate() error {
 		if c.Server.BehindProxy {
 			bad("server.tls.mode=acme cannot be combined with behindProxy=true: the proxy terminates TLS")
 		}
+		if d := c.Server.TLS.ACMEDirectory; d != "" && !strings.HasPrefix(d, "https://") {
+			bad("server.tls.acmeDirectory must be an https:// URL, got %q", d)
+		}
 	}
 	for _, h := range c.Server.AllowedHosts {
 		if !validHostEntry(h) {
@@ -361,8 +365,8 @@ func (c Config) Validate() error {
 	if c.Addons.BaseDomain != "" && !validHostEntry(c.Addons.BaseDomain) {
 		bad("addons.baseDomain %q must be a bare hostname", c.Addons.BaseDomain)
 	}
-	if !oneOf(c.Auth.Mode, "native", "pam") {
-		bad("auth.mode must be native|pam, got %q", c.Auth.Mode)
+	if c.Auth.Mode != "native" {
+		bad("auth.mode must be native: %q is not implemented (PAM is not supported)", c.Auth.Mode)
 	}
 	if !oneOf(c.Auth.Require2FA, "none", "admins", "all") {
 		bad("auth.require2fa must be none|admins|all, got %q", c.Auth.Require2FA)
@@ -574,12 +578,6 @@ func (c Config) Warnings() []string {
 	notEnforced("providers.*", c.Providers, d.Providers, "Phase 2/5")
 	notEnforced("addons.*", c.Addons, d.Addons, "only addons.enabled (list visibility) and addons.baseDomain are used; portRange and catalogues[].verify are not enforced")
 	notEnforced("repopapers.*", c.RepoPapers, d.RepoPapers, "only repopapers.githubTokenFile is used; the sources are fixed to GitHub Search and arXiv")
-	if c.Auth.Mode == "pam" {
-		w = append(w, "auth.mode=pam is not implemented: native credentials are always used")
-	}
-	if c.Auth.BreachCheck {
-		w = append(w, "auth.breachCheck is not used yet (the breached-password check is planned)")
-	}
 	for _, p := range c.Server.TrustedProxies {
 		if _, n, err := net.ParseCIDR(p); err == nil {
 			if ones, bits := n.Mask.Size(); (bits == 32 && ones < 16) || (bits == 128 && ones < 48) {

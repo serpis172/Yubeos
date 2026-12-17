@@ -7,7 +7,7 @@ import { TerminalPage } from "./TerminalPage";
 // xterm needs a real canvas/layout engine; the page logic is what is under test here.
 vi.mock("./TerminalView", () => ({ TerminalView: ({ id }: { id: string }) => <div data-testid="view">{id}</div> }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 const SESSION = { id: "t1", createdAt: "2026-01-01T00:00:00Z", lastActivity: "2026-01-01T00:00:00Z", cols: 120, rows: 32, pid: 1, attached: false };
 
@@ -52,5 +52,22 @@ describe("Terminal page", () => {
     fireEvent.keyDown(again, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "build box" })).toBeInTheDocument();
+  });
+
+  it("restores a tab name after a reload (A-11)", async () => {
+    routeFetch({ "GET /terminal/sessions": jsonRes({ items: [SESSION] }) });
+    const first = page();
+    const tab = await screen.findByRole("button", { name: "Terminal 1" });
+    fireEvent.doubleClick(tab);
+    const input = await screen.findByRole("textbox");
+    fireEvent.change(input, { target: { value: "logs" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByRole("button", { name: "logs" })).toBeInTheDocument();
+    first.unmount();
+
+    // A fresh page with the same session list renders the stored name instead of "Terminal 1".
+    page();
+    expect(await screen.findByRole("button", { name: "logs" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Terminal 1" })).not.toBeInTheDocument();
   });
 });

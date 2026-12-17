@@ -37,6 +37,70 @@ test("loads only the active language and fetches the other one on switch", async
   expect(scripts.some((p) => /\/it-[^/]+\.js$/.test(p))).toBe(true);
 });
 
+test("a blocked language chunk keeps the UI usable and offers a retry (A-I21)", async ({ page }) => {
+  const prefs = { theme: "system", language: "it", units: "bytes", temperature: "c", customThemes: [], updatedAt: 0 };
+  await page.route("**/api/v1/me/preferences", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(prefs) }),
+  );
+  await page.addInitScript(() => localStorage.setItem("yubeos.lang", "it"));
+  const blockIt = (route: { abort: () => Promise<void> }) => route.abort();
+  await page.route(/\/it-[^/]+\.js$/, blockIt);
+  await page.goto("/");
+  // The English fallback renders the app and the banner explains what failed, with a Retry button.
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  const banner = page.getByRole("alert").filter({ hasText: /Could not load the language/ });
+  await expect(banner).toBeVisible();
+  await page.unroute(/\/it-[^/]+\.js$/, blockIt);
+  await banner.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("link", { name: "Esplora file" })).toBeVisible();
+  await expect(banner).toHaveCount(0);
+});
+
+test("shows the static boot placeholder while the language chunk loads (A-E17)", async ({ page }) => {
+  const prefs = { theme: "system", language: "en", units: "bytes", temperature: "c", customThemes: [], updatedAt: 0 };
+  await page.route("**/api/v1/me/preferences", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(prefs) }),
+  );
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const delay = async (route: { continue: () => Promise<void> }) => { await held; await route.continue(); };
+  await page.route(/\/en-[^/]+\.js$/, delay);
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("[data-boot-skeleton]")).toBeVisible();
+  release();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.locator("[data-boot-skeleton]")).toHaveCount(0);
+});
+
+test("all 14 pages render in Italian when that language is selected (A-I16)", async ({ page }) => {
+  test.setTimeout(60_000);
+  const prefs = { theme: "system", language: "it", units: "bytes", temperature: "c", customThemes: [], updatedAt: 0 };
+  await page.route("**/api/v1/me/preferences", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(prefs) }),
+  );
+  await page.addInitScript(() => localStorage.setItem("yubeos.lang", "it"));
+  const pages: [string, string][] = [
+    ["/", "Dashboard"],
+    ["/files", "Esplora file"],
+    ["/disks", "Gestione dischi"],
+    ["/terminal", "Terminale"],
+    ["/addons", "Add-on"],
+    ["/repo-papers", "Repo-Papers"],
+    ["/vms", "Macchine virtuali"],
+    ["/alerts", "Avvisi"],
+    ["/sharing", "Condivisione"],
+    ["/settings/appearance", "Aspetto"],
+    ["/settings/security", "Sicurezza"],
+    ["/settings/access", "Accessi"],
+    ["/settings/system", "Sistema"],
+    ["/audit", "Registro audit"],
+  ];
+  for (const [route, heading] of pages) {
+    await page.goto(route);
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+  }
+});
+
 test("the command palette opens a page", async ({ page }) => {
   await page.goto("/");
   // The shortcut is a document listener that the shell installs on mount: press only after the page is there.

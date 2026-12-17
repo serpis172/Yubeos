@@ -25,7 +25,8 @@ func newAlertsHandler(t *testing.T) (http.Handler, *health.Service) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	svc := &health.Service{Store: &health.SQLStore{SQL: d.DB}, Settings: health.SQLSettings{SQL: d.DB}, SMTP: health.SQLSMTP{SQL: d.DB}, Log: quietLogger()}
+	svc := &health.Service{Store: &health.SQLStore{SQL: d.DB}, Settings: health.SQLSettings{SQL: d.DB},
+		RuleStore: health.SQLRules{SQL: d.DB}, SMTP: health.SQLSMTP{SQL: d.DB}, Log: quietLogger()}
 	collect := func(context.Context) ([]health.Observation, error) {
 		return []health.Observation{
 			{Kind: "pool", Subject: "backup", Health: "DEGRADED", CapacityPct: 97},
@@ -186,6 +187,35 @@ func TestUnitLogsHandler(t *testing.T) {
 	bare := New(Options{Config: config.Default(), Log: quietLogger(), Demo: true, UI: testUI()})
 	if w := do(bare, "GET", "/api/v1/system/logs?unit=yubeosd", nil); w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("no reader = %d, want 503", w.Code)
+	}
+}
+
+func TestAlertRuleSettingsAPI(t *testing.T) {
+	h, _ := newAlertsHandler(t)
+	w := do(h, "GET", "/api/v1/settings/alerts/rules", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"rule":"pool.capacity"`) ||
+		!strings.Contains(w.Body.String(), `"defaultWarn":90`) {
+		t.Fatalf("rules list: %d %s", w.Code, w.Body)
+	}
+	w = doBody(h, "PUT", "/api/v1/settings/alerts/rules/pool.capacity", `{"enabled":true,"warnThreshold":70,"critThreshold":85}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"warnThreshold":70`) {
+		t.Fatalf("save rule: %d %s", w.Code, w.Body)
+	}
+	for _, bad := range []struct{ rule, body string }{
+		{"pool.capacity", `{"enabled":true,"warnThreshold":90,"critThreshold":80}`},
+		{"no.such.rule", `{"enabled":true}`},
+		{"disk.smart", `{"enabled":true,"warnThreshold":1,"critThreshold":2}`},
+	} {
+		if w := doBody(h, "PUT", "/api/v1/settings/alerts/rules/"+bad.rule, bad.body); w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("invalid rule %s = %d, want 422: %s", bad.rule, w.Code, w.Body)
+		}
+	}
+	// The saved thresholds are what the next evaluation uses: 80 % capacity is now a warning.
+	h2, _ := newAlertsHandler(t)
+	_ = doBody(h2, "PUT", "/api/v1/settings/alerts/rules/pool.capacity", `{"enabled":true,"warnThreshold":70,"critThreshold":85}`)
+	w = do(h2, "POST", "/api/v1/alerts/check", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"opened":`) {
+		t.Fatalf("check after rule change: %d %s", w.Code, w.Body)
 	}
 }
 

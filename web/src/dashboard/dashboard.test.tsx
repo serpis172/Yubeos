@@ -14,7 +14,12 @@ describe("format", () => {
     expect(formatRate(125_000_000, "bits", "en")).toBe("1.00 Gbit/s");
     expect(formatTemp(60, "c", "en")).toBe("60 °C");
     expect(formatTemp(60, "f", "en")).toBe("140 °F");
-    expect(formatUptime(3 * 86400 + 3600)).toBe("3d 1h");
+    expect(formatUptime(3 * 86400 + 3600, "en")).toBe("3d 1h");
+    expect(formatUptime(3 * 86400 + 3600, "it")).toBe("3gg 1h");
+    expect(formatUptime(3 * 3600 + 5 * 60, "en")).toBe("3h 5m");
+    expect(formatUptime(0, "en")).toBe("0m");
+    expect(formatUptime(-5, "en")).toBe("–");
+    expect(formatUptime(NaN)).toBe("–");
     expect(formatBytes(NaN)).toBe("–");
   });
 });

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -33,6 +34,8 @@ type PTY struct {
 	log      *slog.Logger
 	mu       sync.Mutex
 	sessions map[string]*pty.Session
+	// systemdRun is a test override for the systemd-run binary path; empty looks it up on PATH (A-11).
+	systemdRun string
 }
 
 func NewPTY(log *slog.Logger) *PTY {
@@ -149,10 +152,28 @@ func (p *PTY) spawn(ctx context.Context, meta priv.Meta, raw json.RawMessage) (a
 		spec.UID, spec.GID, spec.Groups = acct.uid, acct.gid, acct.groups
 		spec.ChownSlave, spec.ChownSlaveGID = acct.uid, acct.gid
 	}
-	sess, err := pty.Spawn(spec)
-	if err != nil {
-		p.log.Error("pty: spawn failed", "user", acct.name, "reqId", meta.ReqID, "err", err)
-		return nil, priv.Errorf(priv.CodeInternal, "cannot start the shell")
+	var sess *pty.Session
+	// Preferred path on a real host (A-11, ADR-0014): a transient systemd service opens a PAM login session for the
+	// account, so sudo, loginctl and writes under $HOME work even though the helper itself is sandboxed. The direct
+	// fork remains the fallback when systemd-run is absent, the helper is not root, or the transient unit fails.
+	if euid == 0 {
+		if sr := p.systemdRunPath(); sr != "" {
+			unit := "yubeos-term-" + randomID()[:12]
+			var serr error
+			sess, serr = pty.Spawn(systemdRunSpec(sr, acct, shell, home, unit, req.Cols, req.Rows))
+			if serr != nil {
+				p.log.Warn("pty: systemd-run spawn failed; using the direct spawner", "user", acct.name, "unit", unit, "err", serr)
+				sess = nil
+			}
+		}
+	}
+	if sess == nil {
+		var serr error
+		sess, serr = pty.Spawn(spec)
+		if serr != nil {
+			p.log.Error("pty: spawn failed", "user", acct.name, "reqId", meta.ReqID, "err", serr)
+			return nil, priv.Errorf(priv.CodeInternal, "cannot start the shell")
+		}
 	}
 	// Duplicate the master for the wire: the session keeps its own descriptor and may exit at any moment.
 	dup, err := syscall.Dup(int(sess.Master.Fd()))
@@ -230,6 +251,37 @@ func randomID() string {
 
 // loginEnv is built here, never supplied by the daemon: no LD_*/PAM_* injection into a shell the helper
 // starts, and no secrets. A login shell (-l) then sources /etc/profile for the account's own PATH.
+// systemdRunPath returns the systemd-run binary to use: an explicit test override or the one on PATH ("" if absent).
+func (p *PTY) systemdRunPath() string {
+	if p.systemdRun != "" {
+		return p.systemdRun
+	}
+	path, err := exec.LookPath("systemd-run")
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
+// systemdRunSpec builds the PTY declaration that runs `systemd-run --pty` on our slave for the account. It runs as
+// root (the helper) and drops to the target account inside the transient service (`--uid`, `--gid`), which gets a
+// PAM session from systemd-logind; the login environment reaches the service through `--setenv`.
+func systemdRunSpec(sr string, acct *account, shell, home, unit string, cols, rows uint16) pty.Request {
+	env := loginEnv(acct)
+	args := []string{
+		"--pty", "--quiet", "--collect", "--unit=" + unit, "--description=Yubeos terminal",
+		"--uid=" + acct.name, "--gid=" + strconv.Itoa(acct.gid), "--working-directory=" + home,
+	}
+	for _, kv := range env {
+		args = append(args, "--setenv="+kv)
+	}
+	args = append(args, "--", shell, "-l")
+	return pty.Request{
+		Shell: sr, Args: args, Env: []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root"},
+		Dir: "/", Cols: cols, Rows: rows, UID: -1, GID: -1, ChownSlave: acct.uid, ChownSlaveGID: acct.gid,
+	}
+}
+
 func loginEnv(a *account) []string {
 	return []string{
 		"HOME=" + a.home,

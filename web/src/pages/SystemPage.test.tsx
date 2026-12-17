@@ -9,6 +9,12 @@ const SMTP = {
   configured: true, host: "smtp.example.com", port: 587, from: "nas@example.com",
   to: ["ops@example.com"], security: "starttls" as const, minSeverity: "warning" as const,
 };
+const RULES = {
+  items: [
+    { rule: "pool.capacity", enabled: true, warnThreshold: 0, critThreshold: 0, defaultWarn: 90, defaultCrit: 95 },
+    { rule: "disk.smart", enabled: true, warnThreshold: 0, critThreshold: 0 },
+  ],
+};
 
 /** Routes every card SystemPage renders for an administrator; tests override the SMTP calls they exercise. */
 function systemRoutes(extra: Record<string, Response | ((init?: RequestInit) => Response)> = {}) {
@@ -17,6 +23,7 @@ function systemRoutes(extra: Record<string, Response | ((init?: RequestInit) => 
     "GET /system/info": jsonRes(INFO),
     "GET /settings/notifications": jsonRes({ configured: false, minSeverity: "warning" }),
     "GET /settings/smtp": jsonRes(SMTP),
+    "GET /settings/alerts/rules": jsonRes(RULES),
     ...extra,
   });
 }
@@ -92,5 +99,39 @@ describe("System page — alert email", () => {
     await waitFor(() => expect(mailCard().getByRole("button", { name: "Save" })).toBeEnabled());
     // Nothing to disable while no channel is stored.
     expect(mailCard().queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
+  });
+});
+
+describe("System page — alert rules (A-09)", () => {
+  it("saves a threshold override and a 24-hour rule silence", async () => {
+    const saves: { url: string; body: Record<string, unknown> }[] = [];
+    systemRoutes({
+      "PUT /settings/alerts/rules/pool.capacity": (init) => {
+        saves.push({ url: "pool.capacity", body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
+        return jsonRes(RULES.items[0]);
+      },
+      "PUT /settings/alerts/rules/disk.smart": (init) => {
+        saves.push({ url: "disk.smart", body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
+        return jsonRes(RULES.items[1]);
+      },
+    });
+    openSystemPage();
+    const card = await screen.findByRole("region", { name: "Alert rules" });
+    const pool = await within(card).findByRole("listitem", { name: "Pool capacity" });
+    expect(within(pool).getByLabelText("Enabled")).toBeChecked();
+
+    fireEvent.change(within(pool).getByLabelText("Warning threshold — Pool capacity"), { target: { value: "70" } });
+    fireEvent.change(within(pool).getByLabelText("Critical threshold — Pool capacity"), { target: { value: "85" } });
+    fireEvent.click(within(pool).getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0]).toMatchObject({ url: "pool.capacity", body: { enabled: true, warnThreshold: 70, critThreshold: 85, silencedUntil: 0 } });
+    expect(await within(pool).findByText("Saved.")).toBeInTheDocument();
+
+    const smart = within(card).getByRole("listitem", { name: "Disk SMART" });
+    expect(within(smart).queryByLabelText("Warning threshold — Disk SMART")).not.toBeInTheDocument();
+    fireEvent.click(within(smart).getByRole("button", { name: "Silence 24 h" }));
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1]!.url).toBe("disk.smart");
+    expect(Number(saves[1]!.body.silencedUntil)).toBeGreaterThan(Date.now() + 23 * 3600 * 1000);
   });
 });

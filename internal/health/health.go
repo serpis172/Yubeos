@@ -13,6 +13,16 @@ import (
 	"strings"
 )
 
+// sortFindings orders findings by rule then subject, so two evaluations are comparable.
+func sortFindings(out []Finding) {
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Rule != out[j].Rule {
+			return out[i].Rule < out[j].Rule
+		}
+		return out[i].Subject < out[j].Subject
+	})
+}
+
 // Errors returned to the API layer.
 var (
 	ErrNotFound = errors.New("health: alert not found")
@@ -154,8 +164,8 @@ func hasDataErrors(errors string) bool {
 	return e != "" && !strings.EqualFold(e, "No known data errors")
 }
 
-// Evaluate applies every rule to the snapshot and returns the findings, sorted so two runs are comparable.
-func Evaluate(obs []Observation) []Finding {
+// evaluateDefaults applies every rule with the built-in thresholds. EvaluateWith adds the per-rule settings (A-09).
+func evaluateDefaults(obs []Observation) []Finding {
 	var out []Finding
 	for _, o := range obs {
 		if o.Subject == "" {

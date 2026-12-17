@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acknowledgeAlert, checkAlerts, getAlerts, silenceAlert, type Alert } from "../lib/client";
 import { useMe } from "../auth/useMe";
-import { getLang, useT } from "../i18n";
+import { getLang, hasKey, useT, type Key } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { SkeletonTable } from "../components/Skeleton";
 import { Badge, DataTable, Field, type DataTableColumn } from "../components";
@@ -44,6 +44,7 @@ export function AlertsPage() {
   // The rule list comes from the rows on screen: it needs no extra endpoint and never offers a rule that has no rows.
   const rules = useMemo(() => [...new Set(items.map((a) => a.rule))].sort(), [items]);
   const shown = items.filter((a) => (severity === "all" || a.severity === severity) && (rule === "all" || a.rule === rule));
+  const ruleLabel = (r: string) => { const k = `alerts.rule.${r}` as Key; return hasKey(k) ? t(k) : r; };
 
   const when = (ms?: number) =>
     ms ? new Date(ms).toLocaleString(getLang(), { year: "numeric", month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -85,7 +86,7 @@ export function AlertsPage() {
       key: "state",
       header: t("alerts.colState"),
       render: (a) => (
-        <Badge tone={a.state === "resolved" ? "ok" : a.state === "acknowledged" ? "warn" : "danger"}>{a.state}</Badge>
+        <Badge tone={a.state === "resolved" ? "ok" : a.state === "acknowledged" ? "warn" : "danger"}>{t(`alerts.state.${a.state}` as Key)}</Badge>
       ),
     },
     {
@@ -140,7 +141,7 @@ export function AlertsPage() {
           <Field label={t("alerts.filterRule")} htmlFor="alert-rule">
             <select id="alert-rule" value={rule} onChange={(e) => setRule(e.target.value)}>
               <option value="all">{t("alerts.everyRule")}</option>
-              {rules.map((r) => <option key={r} value={r}>{r}</option>)}
+              {rules.map((r) => <option key={r} value={r}>{ruleLabel(r)}</option>)}
             </select>
           </Field>
           <div className={styles.row}>

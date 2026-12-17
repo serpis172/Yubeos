@@ -16,6 +16,8 @@ const MaxSilenceHours = 168
 type Service struct {
 	Store    Store
 	Settings SettingsStore
+	// RuleStore holds the per-rule settings (A-09): enabled flag, thresholds and rule-level silence.
+	RuleStore RuleSettingsStore
 	// SMTP is the mail channel (nil: no mail). It is independent from the webhook: every configured channel whose
 	// minimum severity an alert meets receives it.
 	SMTP SMTPStore
@@ -58,7 +60,11 @@ func (s *Service) Sync(ctx context.Context, observations []Observation) (SyncRes
 		return res, nil
 	}
 	now := s.now()
-	findings := Evaluate(observations)
+	ruleSettings, err := s.ruleSettings(ctx)
+	if err != nil {
+		return res, err
+	}
+	findings := EvaluateWith(observations, ruleSettings)
 	active, err := s.Store.OpenAll(ctx)
 	if err != nil {
 		return res, err
@@ -76,6 +82,9 @@ func (s *Service) Sync(ctx context.Context, observations []Observation) (SyncRes
 		res.Opened++
 		if a.SilencedUntil > now.UnixMilli() {
 			continue // muted on purpose: keep it in the inbox, do not send it
+		}
+		if st, ok := ruleSettings[a.Rule]; ok && st.SilencedUntil > now.UnixMilli() {
+			continue // rule-level silence (A-09): inbox only until the time passes
 		}
 		sent, err := s.deliver(ctx, a)
 		if err != nil {

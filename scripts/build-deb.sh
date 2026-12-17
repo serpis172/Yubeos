@@ -82,6 +82,21 @@ cat > "$stage/DEBIAN/conffiles" <<'EOF'
 /etc/yubeos/config.yaml
 EOF
 
+# Upgrade/rollback path (A-04): before dpkg unpacks a new version, keep a copy of the database as the previous
+# version left it. Rolling back means installing the previous .deb and restoring this copy.
+cat > "$stage/DEBIAN/preinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = "upgrade" ] && [ -f /var/lib/yubeos/yubeos.db ]; then
+  backup="/var/lib/yubeos/yubeos.db.pre-upgrade-${2:-unknown}"
+  cp -p /var/lib/yubeos/yubeos.db "$backup" 2>/dev/null || true
+  [ -f /var/lib/yubeos/yubeos.db-wal ] && cp -p /var/lib/yubeos/yubeos.db-wal "$backup-wal" 2>/dev/null || true
+  [ -f /var/lib/yubeos/yubeos.db-shm ] && cp -p /var/lib/yubeos/yubeos.db-shm "$backup-shm" 2>/dev/null || true
+  echo "yubeos: database copy saved to $backup (use it to roll back after installing the previous package)" >&2
+fi
+exit 0
+EOF
+
 cat > "$stage/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
@@ -169,7 +184,7 @@ fi
 systemctl daemon-reload 2>/dev/null || true
 exit 0
 EOF
-chmod 0755 "$stage/DEBIAN/postinst" "$stage/DEBIAN/prerm" "$stage/DEBIAN/postrm"
+chmod 0755 "$stage/DEBIAN/preinst" "$stage/DEBIAN/postinst" "$stage/DEBIAN/prerm" "$stage/DEBIAN/postrm"
 
 # Deterministic output: fixed mtimes and no owner leakage from the build user.
 find "$stage" -exec touch -h -d "@${SOURCE_DATE_EPOCH:-0}" {} +

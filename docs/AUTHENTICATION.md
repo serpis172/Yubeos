@@ -18,7 +18,8 @@ Goal: a login system that is safe to expose to the internet, usable daily (passk
 | TOTP, recovery codes, WebAuthn passkeys, trusted devices, step-up windows | ✅ implemented (see `internal/auth/factors.go`, `devices.go`) |
 | API tokens (`read`, `files`, `admin`; 1–365 d; step-up to create; bearer auth) | ✅ implemented; `admin` gives the administrator role and may mutate any route, `files` adds mutating `/files/*` on top of read access, and `read` (or any token without the required scope) is refused on mutations with `403 token-scope`; enforced per route in `internal/api` (TD-021 closed) |
 | Global login cool-down, `lockdown`, `yubeosctl doctor --remote`, readiness endpoint | ✅ implemented |
-| Built-in ACME | ⏳ not implemented: `tls.mode: acme` is rejected by config validation (TD-013) |
+| Built-in ACME | ✅ implemented (`internal/tlsutil/acme.go`): autocert with HTTP-01/TLS-ALPN-01, disk certificate cache, renewal through the 6 h/SIGHUP loop; custom CA with `server.tls.acmeDirectory`; unit-tested against a test CA (TD-013 closed), not yet issued on a public domain |
+| HIBP breached-password check | ✅ implemented when `auth.breachCheck: true` (`internal/auth/breach.go`): k-anonymity lookup of the first 5 SHA-1 hex characters with only the suffix compared locally, fail-open on network errors, enforced on setup and password change (`422 breached-password`); tested with a fake HIBP server |
 | Login, setup/enrolment and Security pages, theme editor, i18n en/it | ✅ implemented (step-up and enrollment-only sessions are covered by HTTP-flow tests) |
 
 Password change requires the **current password** and, when a second factor is enrolled, a fresh step-up window (TD-019 closed); accounts without a factor keep the password-only path. Other sensitive actions use the second-factor step-up window.
@@ -36,13 +37,12 @@ Password change requires the **current password** and, when a second factor is e
 
 ## 2. Why not simply "log in with the Linux password"?
 
-`auth.mode: pam` (Linux password via PAM) is **not implemented**: the value is accepted but native credentials are always used and the daemon warns at startup (TD-037). The default and only mode is `native`, because an internet-reachable login that checks real system passwords would turn a web brute-force into a system compromise. With `native`:
+`auth.mode: pam` (Linux password via PAM) is **not implemented and is rejected by config validation** (TD-037 closed): `native` is the only accepted mode, because an internet-reachable login that checks real system passwords would turn a web brute-force into a system compromise. With `native`:
 
 - The web password is **separate from the Linux password** (an attacker who phishes or guesses it still cannot SSH in or `sudo`).
 - Passkeys and TOTP can be attached to the account (not possible with PAM alone).
 - Password hashing parameters, lockout and rate limiting are under Yubeos' control.
 
-`pam` mode is **rejected by config validation** when `server.exposure: remote`.
 
 ## 3. Credential storage and verification
 
@@ -58,7 +58,7 @@ Password change requires the **current password** and, when a second factor is e
 
 The helper exposes the credential-side `auth.*` methods: `auth.password.verify|change`, `auth.epoch.get`, `auth.setup.create|consume`, `auth.totp.begin|confirm|verify|remove`, `auth.recovery.verify|regenerate`, `auth.factors.get`. There is no `auth.webauthn.*` method (assertions are verified in the daemon) and no `auth.stepup.issue`: the step-up window is a session field, see §7. The helper also rate-limits its own methods (defence in depth).
 
-**Password policy:** minimum 12 characters (no composition rules), maximum 1 024, must differ from the username, checked against an embedded denylist of ~180 common stems expanded over 20 suffixes and numbers (entries of at least 12 characters; a few leet spellings are listed explicitly, there is no algorithmic leet expansion). `auth.breachCheck` is validated and stored, but the k-anonymity HIBP lookup itself is **not implemented** (the daemon warns at startup when the setting is enabled). Unicode NFKC-normalised before hashing. Changing the password revokes all sessions except the current one, and all trusted devices.
+**Password policy:** minimum 12 characters (no composition rules), maximum 1 024, must differ from the username, checked against an embedded denylist of ~180 common stems expanded over 20 suffixes and numbers (entries of at least 12 characters; a few leet spellings are listed explicitly, there is no algorithmic leet expansion). When `auth.breachCheck` is enabled, the password is checked against Have I Been Pwned with k-anonymity (`internal/auth/breach.go`: only the 5-character SHA-1 prefix is sent, the suffix is compared locally; a network error lets the password through and logs the failure). A breached password is refused with `422 breached-password` on setup and password change. Unicode NFKC-normalised before hashing. Changing the password revokes all sessions except the current one, and all trusted devices.
 
 **No user enumeration:** unknown usernames run a dummy Argon2id verification, identical response bodies and similar timing, identical lockout behaviour.
 

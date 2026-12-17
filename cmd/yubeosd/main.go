@@ -268,7 +268,7 @@ func run(args []string, environ []string) int {
 	addonMgr = &addons.Manager{Caller: priv.NewClient(*privSocket), Dir: filepath.Join(state, "addons"), Demo: *demo}
 	backupDir := filepath.Join(state, "backups")
 	alertSvc := &health.Service{Store: &health.SQLStore{SQL: database.DB}, Settings: health.SQLSettings{SQL: database.DB},
-		SMTP: health.SQLSMTP{SQL: database.DB}, Log: log}
+		RuleStore: health.SQLRules{SQL: database.DB}, SMTP: health.SQLSMTP{SQL: database.DB}, Log: log}
 	alertCollect := func(ctx context.Context) ([]health.Observation, error) {
 		obs, err := health.Observe(ctx, storageSvc)
 		// Failed sign-ins are the one security signal the daemon already records; the rule reads the throttle's
@@ -440,7 +440,7 @@ func run(args []string, environ []string) int {
 	case *noTLS:
 		scheme = "http"
 	case cfg.Server.TLS.Mode == "acme": // Let's Encrypt: TLS-ALPN-01 on the HTTPS port, HTTP-01 on the redirect port
-		acmeMgr = tlsutil.NewACME(filepath.Join(state, "tls", "acme"), cfg.Server.TLS.ACMEDomains, cfg.Server.TLS.ACMEEmail)
+		acmeMgr = tlsutil.NewACME(filepath.Join(state, "tls", "acme"), cfg.Server.TLS.ACMEDomains, cfg.Server.TLS.ACMEEmail, cfg.Server.TLS.ACMEDirectory)
 		srv.TLSConfig = acmeMgr.TLSConfig()
 		srv.TLSConfig.MinVersion = tls.VersionTLS12
 		log.Info("tls certificates via ACME", "domains", cfg.Server.TLS.ACMEDomains)
@@ -539,8 +539,16 @@ func newAuthService(cfg config.Config, d *db.DB, p priv.Caller, log *slog.Logger
 		Throttle: auth.NewThrottle(d, clock.Real{}, auth.ThrottleConfig{
 			LockoutThreshold: cfg.Auth.LockoutThreshold, LockoutDuration: time.Duration(cfg.Auth.LockoutMinutes) * time.Minute,
 			GlobalWindow: time.Duration(cfg.Auth.GlobalFailureWindowMinutes) * time.Minute, GlobalMaxFailures: cfg.Auth.GlobalFailureLimit}),
-		Audit: audit.New(d, clock.Real{}, log), Clock: clock.Real{}, Log: log,
+		Audit: audit.New(d, clock.Real{}, log), Clock: clock.Real{}, Log: log, Breach: breachChecker(cfg),
 	})
+}
+
+// breachChecker returns the HIBP k-anonymity client when auth.breachCheck is on, nil otherwise (A-12).
+func breachChecker(cfg config.Config) auth.PasswordBreachChecker {
+	if !cfg.Auth.BreachCheck {
+		return nil
+	}
+	return &auth.HIBP{}
 }
 
 // rpRefreshLoop refreshes Repo-Papers sources every 6 hours (docs/modules/repo-papers.md §5).
@@ -585,7 +593,7 @@ func newLogger(c config.Logging) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stderr, opts))
 }
 
-// newCertManager selects the certificate source from config. "acme" is rejected by config validation until implemented.
+// newCertManager selects the certificate source from config outside the ACME path (handled by autocert in main).
 // withACMEChallenge lets the ACME manager answer HTTP-01 challenges on the redirect listener (nil: unchanged).
 func withACMEChallenge(m *autocert.Manager, next http.Handler) http.Handler {
 	if m == nil {

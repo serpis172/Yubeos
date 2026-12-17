@@ -480,6 +480,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/alerts/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-rule alert settings with defaults (admin) */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Every alert rule with its saved setting and built-in thresholds */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AlertRuleList"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                503: components["responses"]["Problem"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/alerts/rules/{rule}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Enable, set thresholds or silence one alert rule (admin, step-up) */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    rule: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AlertRuleInput"];
+                };
+            };
+            responses: {
+                /** @description The saved rule with its built-in defaults */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AlertRule"];
+                    };
+                };
+                401: components["responses"]["Problem"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Problem"];
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backups": {
         parameters: {
             query?: never;
@@ -3715,6 +3799,26 @@ export interface components {
             opened: number;
             resolved: number;
             notified: number;
+        };
+        AlertRule: {
+            rule: string;
+            enabled: boolean;
+            warnThreshold: number;
+            critThreshold: number;
+            /** @description Unix milliseconds; omitted when not silenced */
+            silencedUntil?: number;
+            defaultWarn?: number;
+            defaultCrit?: number;
+        };
+        AlertRuleInput: {
+            enabled: boolean;
+            warnThreshold?: number;
+            critThreshold?: number;
+            /** @description Unix milliseconds; 0 clears the silence */
+            silencedUntil?: number;
+        };
+        AlertRuleList: {
+            items: components["schemas"]["AlertRule"][];
         };
         AlertSilenceInput: {
             hours: number;

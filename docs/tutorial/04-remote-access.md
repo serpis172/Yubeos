@@ -1,6 +1,6 @@
 # 4. Remote access ✅
 
-> **Status:** implemented in Phase 1d — origin classification, `exposure: remote` guard rails, HSTS, IP bans, the global login cool-down, `lockdown`, the readiness checklist and `doctor --remote`. **Built-in ACME is not implemented**: `tls.mode: acme` is rejected by config validation ([TD-013](../engineering/TECH-DEBT.md)), so option C uses `tls.mode: files` with a certificate from certbot/Caddy/`tailscale cert`.
+> **Status:** implemented in Phase 1d — origin classification, `exposure: remote` guard rails, HSTS, IP bans, the global login cool-down, `lockdown`, the readiness checklist and `doctor --remote`. Since A-12 (2026-12-17) built-in ACME is implemented (`tls.mode: acme`, autocert HTTP-01/TLS-ALPN-01, custom CA with `server.tls.acmeDirectory`; [TD-013](../engineering/TECH-DEBT.md) closed); option C can also use `tls.mode: files` with a certificate from certbot/Caddy/`tailscale cert`. Issuance on a public domain still needs a real host with DNS and ports 80/443.
 
 Yubeos manages disks, files, containers and a shell, so an internet-exposed instance is a high-value target. It supports remote access properly (mandatory 2FA, trusted TLS, brute-force defences, device management, audit), but the safest design is still **not** to publish the login page to the whole internet. Full design: [Remote access](../REMOTE-ACCESS.md).
 
@@ -19,7 +19,7 @@ flowchart TD
 |---|---|---|
 | **A. Overlay** | None to the internet | Keep `server.exposure: lan`. Overlay addresses (100.64.0.0/10) count as *local* by default. |
 | **B. Tunnel / proxy** | Public hostname | `exposure: remote`, `behindProxy: true`, `trustedProxies`, `allowedHosts` |
-| **C. Direct** | Public hostname + open port | `exposure: remote`, `tls.mode: files` (ACME not implemented), `allowedHosts` |
+| **C. Direct** | Public hostname + open port | `exposure: remote`, `tls.mode: acme` (or `files`), `allowedHosts` |
 
 ## 4.2 Examples
 
@@ -59,7 +59,7 @@ auth:
   trustedDeviceDays: 30
 ```
 
-The certificate is reloaded on `SIGHUP` and every 6 h. Built-in ACME (`tls.mode: acme`, TLS-ALPN-01/HTTP-01) is **not implemented yet** and is refused by config validation; the planned behaviour is described in [REMOTE-ACCESS §6](../REMOTE-ACCESS.md#6-tls-options).
+The certificate is reloaded on `SIGHUP` and every 6 h. Built-in ACME (`tls.mode: acme`, HTTP-01/TLS-ALPN-01, certificates cached on disk) is implemented; use `server.tls.acmeDirectory` for a staging or private CA while testing. Issuance on a public domain requires this host to resolve and ports 80/443 to be reachable — see [REMOTE-ACCESS §6](../REMOTE-ACCESS.md#6-tls-options).
 
 ## 4.3 The safety net
 

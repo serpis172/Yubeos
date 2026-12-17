@@ -153,11 +153,11 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
 
 - Add-on UIs are opened as separate origins/direct links; the isolated subdomain reverse proxy needs wildcard
   DNS-01 certificates (ADR-0018, TD-006). Catalogue signatures and image-digest pinning are not enforced either.
-- Terminal sessions use the ADR-0014 fallback spawner unless spike S-3 passes on the target distro (TD-033).
+- Terminal sessions prefer `systemd-run --pty` when the helper runs as root and fall back to the ADR-0014 spawner when `systemd-run` is unavailable; the `systemd-run` path is unit-tested, not yet observed on a real systemd host (TD-033).
 - Session recording writes asciicast v2 files under `<state-dir>/recordings` and includes keystrokes by design; the
-  admin Recordings panel plays the output events only (the playback route strips keystrokes server-side), and tab
-  titles still live only in the browser (TD-034 residual).
-- `auth.mode: pam` is not implemented (TD-037).
+  admin Recordings panel plays the output events only (the playback route strips keystrokes server-side). Tab titles
+  are remembered per browser in `localStorage`, not per account on the server.
+- `auth.mode: pam` is rejected by config validation; `native` is the only mode (TD-037 closed).
 - File operations, the ZIP download included, run as the signed-in user through `cmd/yubeos-fsworker`, and the
   generated `ReadWritePaths=` drop-in belongs to `yubeos-priv.service`. A Yubeos-only account with no Linux identity
   stays in-process, so it gets the application filter but not the kernel check. The two-account acceptance test in the
@@ -170,7 +170,7 @@ These are verified gaps, not bugs: they are listed here so the release notes sta
   closes them (TD-022, TD-038, TD-040, TD-041).
 - The job registry drives the snapshot-policy apply; scrub and pool creation still run synchronously. A restore
   uploaded from Settings → System is applied at the next start, not while the daemon runs.
-- The release `.deb` is unsigned and there is no apt repository yet (ROADMAP Item 13).
+- The release `.deb` attached to GitHub is unsigned; signing the repository metadata (`packaging/apt/publish.sh`) does not sign the package file itself. No apt repository is hosted or published automatically yet, and the install → upgrade → rollback cycle has not run on Ubuntu 24.04/Debian 13 (ROADMAP Item 13).
 - The `.deb` has not been installed, upgraded, downgraded or purged on a systemd host from this environment (TD-044):
   the packaging changes of 2026-12-10 are checked with `dpkg-deb`, the rootless tests and `apparmor_parser -Q` only.
 - `apt purge` keeps the `yubeos` system user and the `yubeos-admin`/`yubeos-user` groups (sysusers accounts are not

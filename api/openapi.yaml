@@ -361,6 +361,54 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Problem'
+  /settings/alerts/rules:
+    get:
+      tags:
+      - alerts
+      summary: Per-rule alert settings with defaults (admin)
+      responses:
+        '200':
+          description: Every alert rule with its saved setting and built-in thresholds
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRuleList'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/Problem'
+  /settings/alerts/rules/{rule}:
+    put:
+      tags:
+      - alerts
+      summary: Enable, set thresholds or silence one alert rule (admin, step-up)
+      parameters:
+      - name: rule
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRuleInput'
+      responses:
+        '200':
+          description: The saved rule with its built-in defaults
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRule'
+        '401':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Problem'
   /backups:
     post:
       tags:
@@ -4137,6 +4185,55 @@ components:
           type: integer
         notified:
           type: integer
+    AlertRule:
+      type: object
+      required:
+      - rule
+      - enabled
+      - warnThreshold
+      - critThreshold
+      properties:
+        rule:
+          type: string
+        enabled:
+          type: boolean
+        warnThreshold:
+          type: number
+        critThreshold:
+          type: number
+        silencedUntil:
+          type: integer
+          description: Unix milliseconds; omitted when not silenced
+        defaultWarn:
+          type: number
+        defaultCrit:
+          type: number
+    AlertRuleInput:
+      type: object
+      required:
+      - enabled
+      properties:
+        enabled:
+          type: boolean
+        warnThreshold:
+          type: number
+          minimum: 0
+        critThreshold:
+          type: number
+          minimum: 0
+        silencedUntil:
+          type: integer
+          minimum: 0
+          description: Unix milliseconds; 0 clears the silence
+    AlertRuleList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AlertRule'
     AlertSilenceInput:
       type: object
       required:

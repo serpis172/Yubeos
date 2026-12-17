@@ -23,6 +23,8 @@ func (s *Server) registerAlertRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/settings/notifications", s.require(RoleAdmin, s.notificationsPut, stepUp()))
 	mux.Handle("GET /api/v1/settings/smtp", s.require(RoleAdmin, s.smtpGet))
 	mux.Handle("PUT /api/v1/settings/smtp", s.require(RoleAdmin, s.smtpPut, stepUp()))
+	mux.Handle("GET /api/v1/settings/alerts/rules", s.require(RoleAdmin, s.alertRulesGet))
+	mux.Handle("PUT /api/v1/settings/alerts/rules/{rule}", s.require(RoleAdmin, s.alertRulesPut, stepUp()))
 }
 
 type alertSummary struct {
@@ -245,6 +247,49 @@ func (s *Server) notificationsPut(w http.ResponseWriter, r *http.Request) {
 	// The URL itself is a secret: the audit trail records that the channel changed, never where it points.
 	s.auditAccess(r, "settings.notifications", "", map[string]any{"configured": saved.WebhookURL != "", "minSeverity": string(saved.MinSeverity)})
 	writeJSON(w, http.StatusOK, saved.Public())
+}
+
+// alertRulesGet lists every rule with its saved setting and the built-in thresholds (A-09).
+func (s *Server) alertRulesGet(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.alertsSvc(w, r)
+	if !ok {
+		return
+	}
+	items, err := svc.RuleInfos(r.Context())
+	if err != nil {
+		s.writeAlertError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// alertRulesPut replaces one rule's setting: enabled flag, thresholds (0 = defaults) and the silence deadline.
+func (s *Server) alertRulesPut(w http.ResponseWriter, r *http.Request) {
+	svc, ok := s.alertsSvc(w, r)
+	if !ok {
+		return
+	}
+	rule := r.PathValue("rule")
+	var in struct {
+		Enabled       bool    `json:"enabled"`
+		WarnThreshold float64 `json:"warnThreshold"`
+		CritThreshold float64 `json:"critThreshold"`
+		SilencedUntil int64   `json:"silencedUntil"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	saved, err := svc.SetRule(r.Context(), health.RuleSetting{
+		Rule: rule, Enabled: in.Enabled, WarnThreshold: in.WarnThreshold, CritThreshold: in.CritThreshold,
+		SilencedUntil: in.SilencedUntil,
+	})
+	if err != nil {
+		s.writeAlertError(w, r, err)
+		return
+	}
+	s.auditAccess(r, "settings.alert-rule", rule, map[string]any{"enabled": saved.Enabled,
+		"warnThreshold": saved.WarnThreshold, "critThreshold": saved.CritThreshold, "silenced": saved.SilencedUntil > 0})
+	writeJSON(w, http.StatusOK, saved)
 }
 
 func (s *Server) smtpGet(w http.ResponseWriter, r *http.Request) {

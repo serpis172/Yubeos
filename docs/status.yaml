@@ -8,16 +8,16 @@
 # tested and verifiable on this tree. A feature that exists but was never run against
 # the real system is capped at 80 %.
 updated: 2026-12-17
-overall: 87
-features: 83
+overall: 90
+features: 87
 gate: 64
 areas:
   - name: "Core platform: config, DB, migrations, API spine, middleware, jobs, backup"
     percent: 88
-    basis: "117 documented paths, 148 registrations, 16 migrations, `problem`/`origin`/`require` tests green; every JSON 2xx response of the API suite is validated against the OpenAPI document (77/104 documented operations, 27 allowlisted with a reason, A-I17); `Idempotency-Key` on retryable POSTs and `ETag`/`If-Match` on preferences, notification and SMTP settings (A-M18); `GET /ws/events` with all four topics published (`job`, `alert`, `addon`, `drift`), one shared socket per topic set per tab, every poll runs only while the socket is closed"
+    basis: "119 documented paths, 150 registrations, 17 migrations, `problem`/`origin`/`require` tests green; every JSON 2xx response of the API suite is validated against the OpenAPI document (79/106 documented operations, 27 allowlisted with a reason, A-I17); per-rule alert settings and rule-level silence API and UI (A-09); `Idempotency-Key` on retryable POSTs and `ETag`/`If-Match` on preferences, notification and SMTP settings (A-M18); `GET /ws/events` with all four topics published (`job`, `alert`, `addon`, `drift`), one shared socket per topic set per tab, every poll runs only while the socket is closed"
   - name: "Auth & security"
-    percent: 80
-    basis: "Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); coverage 89.7 %, ACME absent, no helper-side step-up ticket"
+    percent: 84
+    basis: "Argon2id, TOTP, passkeys, trusted devices, tokens, bans, step-up, audit chain, epoch fails closed for remote origins (TD-023); built-in ACME (autocert HTTP-01/TLS-ALPN-01, custom directory, TD-013 closed), HIBP k-anonymity breach check, `auth.mode: pam` rejected in validation (TD-037 closed); coverage 89.8 %; no helper-side step-up ticket"
   - name: "Storage (ZFS)"
     percent: 72
     basis: "Pools, datasets, snapshots, policies, single-file restore, export, scrub, destroy; SMART test jobs, replace and import absent, never run on real ZFS"
@@ -28,8 +28,8 @@ areas:
     percent: 84
     basis: "Every operation, ZIP included, runs in the per-user worker (TD-039, TD-042 closed); labelled per-row Actions menu with keyboard support (A-E10); no drag-and-drop, no sortable columns, no virtualisation"
   - name: "Terminal"
-    percent: 78
-    basis: "PTY, tabs, replay, recordings, phone key bar; ADR-0014 fallback spawner, no persisted tab titles"
+    percent: 84
+    basis: "PTY, tabs, replay, recordings, phone key bar; `systemd-run --pty` preferred when root with the ADR-0014 fallback (unit-tested, spike S-3 on a real host pending); tab names persisted per browser in `localStorage` (A-11)"
   - name: "Virtual Machines"
     percent: 60
     basis: "List/create/start/stop/delete/serial console; no snapshots, autostart, VNC proxy, extra disks, cloud-init"
@@ -40,20 +40,20 @@ areas:
     percent: 85
     basis: "Snapshots, ranking, topics, sources switch; star growth needs own history (TD-008), no rate-limit telemetry"
   - name: "Dashboard"
-    percent: 91
-    basis: "Live WS + polling fallback, 30-day history, draggable cards; history prefill asks only for the visible card families and waits for the catalog (A-E09); card reorder and reset now work from the keyboard (A-I20); cards subscribe individually and the page no longer re-renders at 1 Hz, with updates paused while the tab is hidden (A-E14); cards use the shared `Card`, `Gauge`, `StatTile` and `CoreHeatGrid` primitives (A-I19); axe clean in both themes and viewports; NVIDIA only, no per-card range selector"
-  - name: "Frontend platform"
-    percent: 84
-    basis: "TS strict, zero `any`, fresh generated types, one endpoint facade (`client.ts`) over the transport-only `api.ts` with request/response types derived from `api.gen.ts` (A-E07); lazy routes and lazy language dictionaries (A-E08: active language only, 13.7 kB gz en / 14.7 kB gz it, initial chunk 118.4 kB gz of 150), 21 chunks within budget; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`, `Menu`) plus `Skeleton`, `Toast` and `LoadError`; every table but the CSV preview, every dialog, every status badge and every form field uses them; dashboard cards use the shared `Card`/`Gauge`/`StatTile`/`CoreHeatGrid` (A-I19); the app store is paged (24 cards) and fetches icons on intersection"
-  - name: "UX, accessibility, i18n"
-    percent: 86
-    basis: "axe-core clean on 14 pages × 2 themes at 1280×720 and 390×844 (serious and critical), a Tab walk of six pages at both widths, a row action menu, a dialog focus trap and a command palette in the `web-e2e` job; five visual baselines per viewport (dashboard, files, alerts, appearance, login) and a horizontal-scroll check on every page at 390 px (A-M17); every control ≥ 32 px; skeletons, toast and retry on every data page; labelled row actions instead of icon-only buttons (A-E10); active language loads before the first render and switching fetches only the other dictionary, tested in Playwright (A-E08); dashboard cards can be reordered and reset from the keyboard (A-I20); alert severity, shell role/demo badge, custom-theme suffix and uptime units are translated; a failed language chunk now reports an error with retry; no `g d`/`?` shortcuts"
-  - name: "Tests & QA"
-    percent: 84
-    basis: "73.7 % Go coverage against a 70 % target, enforced by a ratchet in CI; every 1.0 target met (`auth` 89.7 %, `api` 67.7 %, `privd` 73.6 %), `metrics` 82.5 %, `priv` 88.9 %, `identity` 91.0 %, `backup` 78.4 %, `shares` 95.7 % (A-I03); response contracts validated against OpenAPI for 77/104 documented JSON 2xx operations with 27 allowlisted (A-I17); upgrade test from every schema version 0001–0016 (A-I18); 121 web tests in about 10 s; Playwright runs 45 cases (9 smoke, 4 axe, 20 keyboard, 12 visual) in the `web-e2e` job"
-  - name: "Release & packaging"
-    percent: 52
-    basis: "`.deb`, units, AppArmor, SBOM, `install.sh`; no apt repository, no signatures/attestation, no upgrade/rollback run, no VM lab"
-  - name: "Documentation"
     percent: 93
-    basis: "Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; `make lab` writes a real-host report; full review pass on 2026-12-16 aligned API, architecture, security, deployment, modules and tutorials with the code, plus audit A.17 with the current gaps and acceptance criteria; the UI-DESIGN performance promises are still unmeasured"
+    basis: "Live WS + polling fallback, 30-day history, draggable cards; history prefill asks only for the visible card families and waits for the catalog (A-E09), widening to virtual interfaces only requests the new series (A-E15, covered by tests); one shared `formatUptime` with en/it tests (A-E16); card reorder and reset now work from the keyboard (A-I20); cards subscribe individually and the page no longer re-renders at 1 Hz, with updates paused while the tab is hidden (A-E14); cards use the shared `Card`, `Gauge`, `StatTile` and `CoreHeatGrid` primitives (A-I19); axe clean in both themes and viewports; NVIDIA only, no per-card range selector"
+  - name: "Frontend platform"
+    percent: 86
+    basis: "TS strict, zero `any`, fresh generated types, one endpoint facade (`client.ts`) over the transport-only `api.ts` with request/response types derived from `api.gen.ts` (A-E07); lazy routes and lazy language dictionaries (A-E08: active language only, en 14.3 kB gz / it 15.4 kB gz, initial chunk 121.3 kB gz of 150), static boot skeleton in `index.html` while the first dictionary loads (A-E17), 21 chunks within budget; shared component library (`Card`, `Badge`, `EmptyState`, `Tabs`, `Dialog`, `ConfirmDialog`, `Drawer`, `Field`, `Breadcrumb`, `Tooltip`, `HoverCard`, `StatTile`, `Gauge`, `Sparkline`/`TimeChart`, `DataTable`, `TreeRow`, `CoreHeatGrid`, `JobProgress`, `Menu`) plus `Skeleton`, `Toast` and `LoadError`; every table but the CSV preview, every dialog, every status badge and every form field uses them; dashboard cards use the shared `Card`/`Gauge`/`StatTile`/`CoreHeatGrid` (A-I19); the app store is paged (24 cards) and fetches icons on intersection"
+  - name: "UX, accessibility, i18n"
+    percent: 90
+    basis: "axe-core clean on 14 pages × 2 themes at 1280×720 and 390×844 (serious and critical), a Tab walk of six pages at both widths, a row action menu, a dialog focus trap and a command palette in the `web-e2e` job; five visual baselines per viewport (dashboard, files, alerts, appearance, login) and a horizontal-scroll check on every page at 390 px (A-M17); every control ≥ 32 px; skeletons, toast and retry on every data page; labelled row actions instead of icon-only buttons (A-E10); active language loads before the first render and switching fetches only the other dictionary (A-E08), a blocked dictionary falls back to English with a banner and Retry (A-I21), all 14 pages render in Italian in the Playwright walk and the key gate flags literal JSX/option text (A-I16); dashboard cards can be reordered and reset from the keyboard (A-I20); alert states, rule labels, job states, shell role/demo badge, custom-theme suffix and uptime units are translated; no `g d`/`?` shortcuts"
+  - name: "Tests & QA"
+    percent: 85
+    basis: "73.7 % Go coverage against a 70 % target, enforced by a ratchet in CI; every 1.0 target met (`auth` 89.8 %, `api` 67.7 %, `privd` 74.2 %), `metrics` 82.5 %, `priv` 88.9 %, `identity` 91.0 %, `backup` 78.4 %, `shares` 95.7 % (A-I03); response contracts validated against OpenAPI for 79/106 documented JSON 2xx operations with 27 allowlisted (A-I17); upgrade test from every schema version 0001–0017 (A-I18); 126 web tests; Playwright runs 48 cases (12 smoke, 4 axe, 20 keyboard, 12 visual) in the `web-e2e` job; apt publisher and maintainer scripts covered by local Go tests"
+  - name: "Release & packaging"
+    percent: 58
+    basis: "`.deb`, units, AppArmor, SBOM, `install.sh`; `packaging/apt/publish.sh` builds a signed apt repository (`Release`, `Release.gpg`, `InRelease`, checksums, mandatory GPG key, `dpkg-scanpackages` fallback) and `preinst` saves the database before an upgrade for rollback, both covered by local Go tests; still no hosted repository, the `.deb` file itself is unsigned, no install/upgrade/rollback run on Ubuntu 24.04/Debian 13, no VM lab"
+  - name: "Documentation"
+    percent: 94
+    basis: "Specs, ADRs, tutorial (linked from both READMEs); status tables are generated from this file; `make lab` writes a real-host report; full review pass on 2026-12-16 aligned API, architecture, security, deployment, modules and tutorials with the code, plus audit A.17 and the 2026-12-17 A.19 pass (ACME, HIBP, rule settings, apt publisher, terminal titles, boot placeholder); the UI-DESIGN performance promises are still unmeasured"

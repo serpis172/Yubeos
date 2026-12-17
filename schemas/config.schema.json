@@ -36,7 +36,7 @@
                 "acme"
               ],
               "default": "selfsigned",
-              "description": "acme is reserved and rejected until Phase 1d."
+              "description": "acme uses built-in Let's Encrypt (TLS-ALPN-01 and HTTP-01) with renewal and a cache under <state-dir>/tls/acme."
             },
             "certFile": {
               "type": "string"
@@ -52,6 +52,10 @@
             },
             "acmeEmail": {
               "type": "string"
+            },
+            "acmeDirectory": {
+              "type": "string",
+              "description": "Optional ACME directory URL (staging or Pebble); empty uses Let's Encrypt production."
             }
           }
         },

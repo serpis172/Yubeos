@@ -262,17 +262,38 @@ func TestWarningsFlagUnenforcedSettings(t *testing.T) {
 	c := Default()
 	c.Terminal.RecordSessions = true
 	c.Auth.BreachCheck = true
-	c.Auth.Mode = "pam"
 	c.Server.TrustedProxies = []string{"10.0.0.0/8"}
 	joined := strings.Join(c.Warnings(), "\n")
-	for _, want := range []string{"breachCheck", "not implemented: native", "very broad"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("warnings missing %q:\n%s", want, joined)
+	if !strings.Contains(joined, "very broad") {
+		t.Errorf("warnings missing the broad trusted proxy notice:\n%s", joined)
+	}
+	// Implemented settings must not warn: session recording, the HIBP breach check and ACME do real work now.
+	for _, gone := range []string{"recordSessions", "breachCheck", "not implemented: native"} {
+		if strings.Contains(joined, gone) {
+			t.Errorf("%s must not warn anymore:\n%s", gone, joined)
 		}
 	}
-	// Session recording is implemented now: enabling it must not be reported as an unenforced setting.
-	if strings.Contains(joined, "recordSessions") {
-		t.Errorf("recordSessions must not warn anymore:\n%s", joined)
+}
+
+// auth.mode=pam is not implemented: config validation rejects it instead of accepting a setting that does nothing.
+func TestPamModeIsRejected(t *testing.T) {
+	c := Default()
+	c.Auth.Mode = "pam"
+	err := c.Validate()
+	if err == nil || !strings.Contains(err.Error(), "auth.mode must be native") {
+		t.Fatalf("pam config = %v, want validation error", err)
+	}
+}
+
+func TestACMEDirectoryValidation(t *testing.T) {
+	c := Default()
+	c.Server.TLS = TLS{Mode: "acme", ACMEDomains: []string{"nas.example.org"}, ACMEDirectory: "https://acme-staging-v02.api.letsencrypt.org/directory"}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("staging directory rejected: %v", err)
+	}
+	c.Server.TLS.ACMEDirectory = "http://insecure.example/directory"
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "acmeDirectory") {
+		t.Fatalf("http directory = %v, want acmeDirectory error", err)
 	}
 }
 

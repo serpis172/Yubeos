@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cancelJob, getNotificationSettings, getSMTPSettings, getSystemInfo, listJobs, setNotificationSettings, setSMTPSettings, uploadRestore } from "../lib/client";
+import { cancelJob, getAlertRules, getNotificationSettings, getSMTPSettings, getSystemInfo, listJobs, setAlertRule, setNotificationSettings, setSMTPSettings, uploadRestore, type AlertRule } from "../lib/client";
 import { StepUpProvider, useStepUp } from "../auth/StepUp";
 import { useMe } from "../auth/useMe";
-import { getLang, useT } from "../i18n";
+import { getLang, hasKey, useT, type Key } from "../i18n";
 import { formatUptime } from "../dashboard/format";
 import { Skeleton } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
@@ -66,6 +66,7 @@ function SystemBody() {
           <JobsCard />
           <NotificationsCard />
           <SmtpCard />
+          <AlertRulesCard />
         </>
       )}
 
@@ -173,7 +174,7 @@ function JobsCard() {
               )}
               {j.error && <span className={styles.muted}>{j.error}</span>}
             </div>
-            <Badge tone={JOB_TONE[j.state] ?? "warn"}>{j.state}</Badge>
+            <Badge tone={JOB_TONE[j.state] ?? "warn"}>{t(`jobs.state.${j.state}` as Key)}</Badge>
             {(j.state === "queued" || j.state === "running") && (
               <button type="button" className={styles.secondary} disabled={cancel.isPending} onClick={() => cancel.mutate(j.id)}>
                 {t("system.jobsCancel")}
@@ -241,6 +242,94 @@ function NotificationsCard() {
       </div>
       {notice && <p className={styles.muted} role="status">{notice}</p>}
     </section>
+  );
+}
+
+/** A-09: per-rule enable flag, thresholds and rule-level silence (the alert rules card). */
+function AlertRulesCard() {
+  const t = useT();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["alert-rules"], queryFn: ({ signal }) => getAlertRules(signal), retry: false });
+
+  return (
+    <section className={styles.card} aria-label={t("system.alertRules")}>
+      <h2>{t("system.alertRules")}</h2>
+      <p className={styles.hint}>{t("system.alertRulesHint")}</p>
+      {q.isError && <LoadError message={t("system.failed")} onRetry={() => void q.refetch()} />}
+      {q.data && (
+        <ul className={styles.list}>
+          {q.data.items.map((rule) => (
+            <AlertRuleRow key={rule.rule} rule={rule} onSaved={() => void qc.invalidateQueries({ queryKey: ["alert-rules"] })} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AlertRuleRow({ rule, onSaved }: { rule: AlertRule; onSaved: () => void }) {
+  const t = useT();
+  const stepUp = useStepUp();
+  const key = `alerts.rule.${rule.rule}` as Key;
+  const label = hasKey(key) ? t(key) : rule.rule;
+  const hasThresholds = (rule.defaultWarn ?? 0) > 0;
+  const [enabled, setEnabled] = useState(rule.enabled);
+  const [warn, setWarn] = useState(rule.warnThreshold > 0 ? String(rule.warnThreshold) : "");
+  const [crit, setCrit] = useState(rule.critThreshold > 0 ? String(rule.critThreshold) : "");
+  const [notice, setNotice] = useState("");
+  const save = useMutation({
+    mutationFn: (opts: { silencedUntil?: number } = {}) =>
+      stepUp(() => setAlertRule(rule.rule, {
+        enabled,
+        warnThreshold: hasThresholds ? Number(warn) || 0 : 0,
+        critThreshold: hasThresholds ? Number(crit) || 0 : 0,
+        silencedUntil: opts.silencedUntil ?? rule.silencedUntil ?? 0,
+      })),
+    onSuccess: () => { setNotice(t("system.ruleSaved")); onSaved(); },
+    onError: (e) => { if (!isCancelled(e)) { setNotice(""); setNotice(t("system.ruleFailed")); } },
+  });
+  const until = rule.silencedUntil ?? 0;
+
+  return (
+    <li className={styles.item} aria-label={label}>
+      <div className={styles.grow}>
+        <b>{label}</b>
+        <div className={styles.row}>
+          <label className={styles.muted}>
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />{" "}
+            {t("system.ruleEnabled")}
+          </label>
+          {hasThresholds && (
+            <>
+              <input type="number" min={0} step="any" style={{ width: 90 }} value={warn}
+                aria-label={`${t("system.ruleWarn")} — ${label}`} placeholder={String(rule.defaultWarn ?? "")}
+                onChange={(e) => setWarn(e.target.value)} />
+              <input type="number" min={0} step="any" style={{ width: 90 }} value={crit}
+                aria-label={`${t("system.ruleCrit")} — ${label}`} placeholder={String(rule.defaultCrit ?? "")}
+                onChange={(e) => setCrit(e.target.value)} />
+            </>
+          )}
+          <button type="button" className={styles.secondary} disabled={save.isPending} onClick={() => save.mutate({})}>
+            {save.isPending ? t("system.saving") : t("system.ruleSave")}
+          </button>
+          <button type="button" className={styles.secondary} disabled={save.isPending}
+            onClick={() => save.mutate({ silencedUntil: Date.now() + 24 * 3600 * 1000 })}>
+            {t("system.ruleSilence24")}
+          </button>
+          {until > 0 && (
+            <button type="button" className={styles.link} disabled={save.isPending} onClick={() => save.mutate({ silencedUntil: 0 })}>
+              {t("system.ruleClearSilence")}
+            </button>
+          )}
+        </div>
+        {until > 0 && (
+          <span className={styles.muted}>
+            {t("system.ruleSilencedUntil", { when: new Date(until).toLocaleString(getLang(), { dateStyle: "short", timeStyle: "short" }) })}
+          </span>
+        )}
+        {notice && <p className={styles.muted} role="status">{notice}</p>}
+      </div>
+    </li>
   );
 }
 

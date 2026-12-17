@@ -128,7 +128,7 @@ Never run `tailscale funnel` for Yubeos unless you have read §2 and §3: Funnel
 
 | Mode | Notes |
 |---|---|
-| `acme` | **Not implemented yet — rejected by config validation (TD-013).** Planned built-in ACME client (`golang.org/x/crypto/acme/autocert`): HTTP-01 (needs :80) or TLS-ALPN-01 (needs :443 reachable by the CA). Renewal automatic, certificates cached in `/var/lib/yubeos/acme` (`0700`). DNS-01 providers (Cloudflare, etc.) are a v1.1 add-on for NAS behind CGNAT. |
+| `acme` | **Implemented 2026-12-17 (A-12, TD-013 closed).** Built-in ACME client (`golang.org/x/crypto/acme/autocert`): HTTP-01 (needs :80) or TLS-ALPN-01 (needs :443 reachable by the CA); certificates cached on disk and renewed by the 6 h/`SIGHUP` loop; `server.tls.acmeDirectory` selects a staging or private CA (`https://` only). Tested against a local test CA; public issuance needs a host with DNS and ports 80/443. DNS-01 providers (Cloudflare, etc.) are a v1.1 add-on for NAS behind CGNAT. |
 | `files` | Bring your own certificate (e.g. from `certbot`, Caddy, Tailscale `cert`); reloaded on `SIGHUP`/file change. |
 | `selfsigned` | LAN only; certificate fingerprint printed at first start; refused in remote mode. |
 | `behindProxy` | TLS ends at the proxy/tunnel; Yubeos listens on loopback or a private interface and trusts only `trustedProxies`. |
@@ -176,7 +176,7 @@ daemon (`X-Forwarded-Proto: https` from the trusted peer). Not a packaged instal
 2. Remote login without 2FA: `403 enrollment-required-local`; the same account from loopback: `200`. ✅
 3. Config validation: the remote combination started; a request with `Host: localhost` (not in `allowedHosts`)
    answered `403 host-not-allowed`. ✅
-4. ACME: not implemented (TD-013) — **deferred**.
+4. ACME: implemented 2026-12-17 (A-12, TD-013 closed); issuance on a public domain is a VM-lab step.
 5. Rate limit / ban: 20 failures from `203.0.113.9` → `403 ip-banned`, `Retry-After: 3598`; another remote address
    was not banned (it answered the enrollment rule instead); loopback unaffected. Escalation ×2 not exercised. ◐
 6. HSTS `max-age=31536000; includeSubDomains` and the CSP on every response; `http://127.0.0.1:18080/setup?token=x`

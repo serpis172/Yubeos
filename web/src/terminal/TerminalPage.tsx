@@ -12,6 +12,25 @@ import styles from "./TerminalPage.module.css";
 const EMPTY: TerminalSession[] = [];
 const COLS = 120;
 const ROWS = 32;
+// Tab names survive a reload (A-11): keyed by session id in localStorage, like the theme preferences. Session ids are
+// random and scoped to the signed-in account, so another account never sees or reuses one.
+const NAMES_KEY = "yubeos.terminal.names";
+
+function readNames(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(NAMES_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [id, name] of Object.entries(parsed)) if (typeof name === "string" && name.trim()) out[id] = name;
+    return out;
+  } catch { return {}; }
+}
+
+function writeNames(names: Record<string, string>): void {
+  try { localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch { /* storage unavailable */ }
+}
 
 const stateKey: Record<ConnState, "terminal.connecting" | "terminal.live" | "terminal.reconnecting" | "terminal.ended"> = {
   connecting: "terminal.connecting",
@@ -66,7 +85,7 @@ function TerminalPageInner() {
 
   const [picked, setActive] = useState<string | null>(null);
   const [conn, setConn] = useState<ConnState>("connecting");
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, string>>(readNames);
   const [renaming, setRenaming] = useState<string | null>(null);
   // The open tab is derived, not stored: a session that left the list falls back to the first one.
   const active = picked && items.some((s) => s.id === picked) ? picked : (items[0]?.id ?? null);
@@ -85,6 +104,7 @@ function TerminalPageInner() {
       setNames((prev) => {
         const next = { ...prev };
         delete next[id];
+        writeNames(next);
         return next;
       });
       if (active === id) setActive(null);
@@ -96,7 +116,11 @@ function TerminalPageInner() {
   // dependent), so the outcome must not depend on it.
   const commitRename = (id: string, index: number, raw: string) => {
     const name = raw.trim();
-    setNames((n) => ({ ...n, [id]: name || `${t("terminal.tab")} ${index + 1}` }));
+    setNames((prev) => {
+      const next = { ...prev, [id]: name || `${t("terminal.tab")} ${index + 1}` };
+      writeNames(next);
+      return next;
+    });
     setRenaming(null);
   };
 

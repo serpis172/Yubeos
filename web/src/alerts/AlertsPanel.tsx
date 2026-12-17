@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acknowledgeAlert, checkAlerts, getAlerts, silenceAlert } from "../lib/client";
 import { useMe } from "../auth/useMe";
-import { getLang, useT } from "../i18n";
+import { getLang, useT, type Key } from "../i18n";
 import { LoadError } from "../components/LoadError";
 import { Skeleton } from "../components/Skeleton";
 import { Badge } from "../components";
@@ -72,7 +72,7 @@ export function AlertsPanel() {
                 <span className={styles.muted}>{a.rule} · {a.subject}{a.detail ? ` — ${a.detail}` : ""}</span>
               </div>
               <Badge tone={a.severity === "critical" ? "danger" : "warn"}>{a.severity === "critical" ? t("alerts.severityCritical") : t("alerts.severityWarning")}</Badge>
-              <Badge tone={a.state === "open" ? "warn" : "ok"}>{a.state}</Badge>
+              <Badge tone={a.state === "open" ? "warn" : "ok"}>{t(`alerts.state.${a.state}` as Key)}</Badge>
               {(a.silencedUntil ?? 0) > 0 && <span className={styles.muted}>{t("alerts.silenced", { until: when(a.silencedUntil ?? 0) })}</span>}
               {admin && a.state === "open" && (
                 <button type="button" className={styles.secondary} disabled={busy} onClick={() => ack.mutate(a.id)}>

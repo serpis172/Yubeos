@@ -8,7 +8,7 @@ import { PrefsProvider } from "../prefs/PrefsProvider";
 import { Placeholder } from "../pages/Placeholder";
 import { Shell } from "../shell/Shell";
 import { allNavItems } from "../shell/nav";
-import { useT } from "../i18n";
+import { retryFailedLang, useI18nFailure, useT } from "../i18n";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { Skeleton } from "../components/Skeleton";
 import { ToastProvider } from "../components/Toast";
@@ -39,6 +39,20 @@ const page = (element: ReactNode) => <Suspense fallback={<PageFallback />}>{elem
 
 const newClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: 5_000, refetchOnWindowFocus: false } } });
 
+/** A language chunk that failed to load leaves the UI usable and offers an actionable retry (A-I21). */
+function I18nBanner() {
+  const t = useT();
+  const failed = useI18nFailure();
+  if (!failed) return null;
+  return (
+    <div role="alert" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "center", padding: "8px 12px",
+      background: "var(--y-surface-2)", color: "var(--y-text)", borderBottom: "1px solid var(--y-border)" }}>
+      <span>{t("i18n.loadFailed")}</span>
+      <button type="button" onClick={() => void retryFailedLang()}>{t("shell.retry")}</button>
+    </div>
+  );
+}
+
 export function App() {
   const [queryClient] = useState(newClient); // one cache per app instance (isolated in tests, discarded on sign-out)
   return (
@@ -46,6 +60,7 @@ export function App() {
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <ToastProvider>
+            <I18nBanner />
             <Routes>
             <Route path="/setup" element={<SetupPage />} />
             <Route element={<RequireAuth />}>

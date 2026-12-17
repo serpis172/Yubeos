@@ -2,7 +2,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
-const root = new URL("..", import.meta.url).pathname;
+// YUBEOS_I18N_ROOT lets the gate test point it at a temporary tree (web/src/i18n/gate.test.ts).
+const root = process.env.YUBEOS_I18N_ROOT || new URL("..", import.meta.url).pathname;
 const i18n = join(root, "web/src/i18n");
 const src = join(root, "web/src");
 

@@ -79,6 +79,7 @@ type Service struct {
 	log      *slog.Logger
 	factors  FactorStatus
 	accounts identity.AccountStore // accounts whose credentials live in Yubeos (nil: none configured)
+	breach   PasswordBreachChecker // HIBP lookup when auth.breachCheck is on (nil: off)
 
 	chMu       sync.Mutex
 	challenges map[string]*pending
@@ -98,11 +99,12 @@ type Deps struct {
 	Log      *slog.Logger
 	Factors  FactorStatus
 	Accounts identity.AccountStore
+	Breach   PasswordBreachChecker
 }
 
 func NewService(d Deps) *Service {
 	s := &Service{cfg: d.Config, priv: d.Priv, ident: d.Identity, Sessions: d.Sessions, throttle: d.Throttle, audit: d.Audit,
-		clk: d.Clock, log: d.Log, factors: d.Factors, accounts: d.Accounts, epochCheck: map[string]time.Time{}, challenges: map[string]*pending{}}
+		clk: d.Clock, log: d.Log, factors: d.Factors, accounts: d.Accounts, breach: d.Breach, epochCheck: map[string]time.Time{}, challenges: map[string]*pending{}}
 	if s.clk == nil {
 		s.clk = clock.Real{}
 	}
@@ -414,6 +416,10 @@ func (s *Service) Setup(ctx context.Context, token, newPassword string, c Client
 	if _, banned, _ := s.throttle.IPBanned(ctx, c.IP); banned {
 		return &BannedError{}
 	}
+	if err := s.checkBreached(ctx, newPassword); err != nil {
+		s.auditEv(ctx, c, "", "", "auth.setup-link.consume", "", audit.Fail, map[string]any{"reason": "breached-password"})
+		return err
+	}
 	var out struct {
 		Username string `json:"username"`
 	}
@@ -437,6 +443,10 @@ func (s *Service) ChangePassword(ctx context.Context, a *Authenticated, current,
 	user := a.Session.Username
 	if until, locked, _ := s.throttle.AccountLocked(ctx, user); locked {
 		return &LockedError{Until: until}
+	}
+	if err := s.checkBreached(ctx, next); err != nil {
+		s.auditEv(ctx, c, user, a.Role, "auth.password.change", "", audit.Fail, map[string]any{"reason": "breached-password"})
+		return err
 	}
 	if a.Source == identity.SourceYubeos {
 		return s.changeYubeosPassword(ctx, a, current, next, c)

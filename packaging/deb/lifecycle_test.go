@@ -179,3 +179,54 @@ func TestPurgeUndoesWhatThePackageCreated(t *testing.T) {
 		t.Error("purge must keep /var/lib/yubeos-userd")
 	}
 }
+
+func maintainerScript(t *testing.T, name string) string {
+	t.Helper()
+	script := readRepoFile(t, "scripts/build-deb.sh")
+	pattern := regexp.MustCompile(`(?s)cat > "\$stage/DEBIAN/` + regexp.QuoteMeta(name) + `" <<'EOF'\n(.*?)\nEOF\n`)
+	m := pattern.FindStringSubmatch(script)
+	if m == nil {
+		t.Fatalf("%s heredoc not found in build-deb.sh", name)
+	}
+	return m[1]
+}
+
+// Rolling back means installing the previous .deb and restoring the database copy preinst saved before dpkg unpacked
+// the new version. Only an upgrade touches it; a fresh install has no database yet.
+func TestPreinstSavesTheDatabaseBeforeUpgrade(t *testing.T) {
+	preinst := maintainerScript(t, "preinst")
+	for _, want := range []string{
+		`"$1" = "upgrade"`,
+		`[ -f /var/lib/yubeos/yubeos.db ]`,
+		`backup="/var/lib/yubeos/yubeos.db.pre-upgrade-${2:-unknown}"`,
+		`cp -p /var/lib/yubeos/yubeos.db "$backup"`,
+		`cp -p /var/lib/yubeos/yubeos.db-wal "$backup-wal"`,
+		`cp -p /var/lib/yubeos/yubeos.db-shm "$backup-shm"`,
+	} {
+		if !strings.Contains(preinst, want) {
+			t.Errorf("preinst is missing %q", want)
+		}
+	}
+	if strings.Contains(preinst, "rm ") {
+		t.Error("preinst must not delete anything before the new package is unpacked")
+	}
+}
+
+// Removing the package must undo the allow-listed include in smb.conf while the helper still exists; an upgrade must
+// leave the include line in place, because Samba keeps reading the generated shares across the upgrade.
+func TestPrermDetachesSambaIncludeOnlyOnRemoval(t *testing.T) {
+	prerm := maintainerScript(t, "prerm")
+	removeAt := strings.Index(prerm, `if [ "$1" = "remove" ]; then`)
+	sambaAt := strings.Index(prerm, "/usr/libexec/yubeos/yubeos-samba-include remove")
+	if removeAt < 0 || sambaAt < removeAt {
+		t.Errorf("prerm does not call yubeos-samba-include remove inside the remove branch")
+	}
+	upgradeAt := strings.Index(prerm, `if [ "$1" = "remove" ] || [ "$1" = "upgrade" ]; then`)
+	if upgradeAt < 0 || sambaAt < upgradeAt {
+		t.Error("prerm must stop the services on remove/upgrade before touching Samba")
+	}
+	postinst := maintainerScript(t, "postinst")
+	if !strings.Contains(postinst, "/usr/libexec/yubeos/yubeos-samba-include add") {
+		t.Error("postinst does not restore the Samba include")
+	}
+}

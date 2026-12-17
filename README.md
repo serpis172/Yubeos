@@ -4,11 +4,11 @@
 
 <!-- status:begin (generated from docs/status.yaml by `make status`; do not edit by hand) -->
 
-**Overall 87 %** · planned features 83 % · 1.0 gate 64 % · updated 2026-12-17
+**Overall 90 %** · planned features 87 % · 1.0 gate 64 % · updated 2026-12-17
 
 Weakest areas (the full scorecard is in [ROADMAP A.2](docs/ROADMAP.md#a2-scorecard)):
 
-- Release & packaging — 52 %
+- Release & packaging — 58 %
 - Virtual Machines — 60 %
 - Add-ons — 68 %
 <!-- status:end -->
@@ -82,7 +82,7 @@ make dev                   # hot reload: backend (plain HTTP) + Vite on http://l
 make test lint             # Go (race) + web tests, vet, tsc, eslint, schema checks
 ```
 
-Needs Go ≥ 1.26 and Node ≥ 22 (the CI uses Node 22; `npm ci` installs the locked versions). `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload), the File Explorer, the Disk Manager, SMB/NFS sharing, the Add-ons catalogue and lifecycle (opened as direct links in a new tab), Repo-Papers, appearance preferences, and the security page with the remote-access checklist and lockdown. Built-in ACME is **not** implemented yet: use `tls.mode: files` or a reverse proxy ([TD-013](docs/engineering/TECH-DEBT.md)). The remaining gaps are listed in the [ROADMAP](docs/ROADMAP.md#a3-missing-nothing-exists): SMART self-test jobs, pool replace and import, VM snapshots and the add-on reverse proxy.
+Needs Go ≥ 1.26 and Node ≥ 22 (the CI uses Node 22; `npm ci` installs the locked versions). `--demo` refuses non-loopback addresses unless you pass `--allow-demo-public` (it has no login). Available: the shell, login with password plus a second factor (authenticator app, passkeys, recovery codes, trusted devices, step-up), the dashboard (live host metrics over WebSocket, history up to 30 days), the terminal (multiple tabs on real PTYs that survive a page reload, names restored per browser), the File Explorer, the Disk Manager, SMB/NFS sharing, the Add-ons catalogue and lifecycle (opened as direct links in a new tab), Repo-Papers, appearance preferences, alert rules with per-rule thresholds and silence, and the security page with the remote-access checklist and lockdown. TLS can use built-in ACME (`tls.mode: acme`, HTTP-01/TLS-ALPN-01; `server.tls.acmeDirectory` for a staging/private CA), files from certbot/Caddy, or a reverse proxy; `auth.mode: pam` is rejected (`native` only) and `auth.breachCheck` uses HIBP k-anonymity. A signed apt repository can be built with `packaging/apt/publish.sh`. The remaining gaps are listed in the [ROADMAP](docs/ROADMAP.md#a3-missing-nothing-exists): SMART self-test jobs, pool replace and import, VM snapshots and the add-on reverse proxy.
 
 ## License
 
